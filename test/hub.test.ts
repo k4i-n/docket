@@ -352,6 +352,7 @@ describe("items", () => {
     now = new Date("2026-07-31T08:00:00Z");
     assert.match(ok("items"), /alert-991/);
     assert.match(hub("item", "snooze", "alert-991", "--for", "soon").err, /--for takes a duration/);
+    assert.match(ok("item", "snooze", "alert-991", "--for", "tomorrow"), /snoozed until 2026-08-01 09:00$/);
 
     ok("item", "attach", "alert-991", "ENG-42");
     assert.match(ok("events", "ENG-42", "-n", "1"), /Attached Alert API 5xx above 2%$/);
