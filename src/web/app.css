@@ -1319,9 +1319,6 @@ button.busy::after {
 .file-view {
   padding: 18px 24px 40px;
 }
-.file-doc {
-  max-width: 920px;
-}
 .file-frame {
   display: block;
   width: 100%;
