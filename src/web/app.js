@@ -201,6 +201,8 @@ const leaving = new Map();
 function foldGroups() {
   const closed = new Set(stored("hub.closedGroups", []));
   for (const g of app.querySelectorAll("details.ngroup")) g.open = !closed.has(g.dataset.group);
+  const shut = new Set(stored("hub.closedTicketGroups", []));
+  for (const g of app.querySelectorAll("details.tgroup")) g.open = !shut.has(g.dataset.group);
 }
 
 function foldFolders() {
@@ -866,11 +868,15 @@ function layoutFromDom() {
 }
 
 async function saveOrder(row) {
-  const rows = [...row.parentElement.querySelectorAll(".ticket[draggable]")].filter(
-    (r) => r.dataset.dir === row.dataset.dir,
-  );
+  const folder = [...row.closest("[data-tab-panel]").querySelectorAll(".ticket[draggable]")]
+    .filter((r) => r !== row)
+    .sort((a, b) => a.dataset.place - b.dataset.place);
+  const next = row.nextElementSibling;
+  const at = next ? folder.indexOf(next) : folder.indexOf(row.previousElementSibling) + 1;
+  folder.splice(at, 0, row);
+  for (const [i, r] of folder.entries()) r.dataset.place = String(i + 1);
   try {
-    await api("PUT", `/tickets/${encodeURIComponent(row.dataset.id)}/order`, { place: rows.indexOf(row) + 1 });
+    await api("PUT", `/tickets/${encodeURIComponent(row.dataset.id)}/order`, { place: at + 1 });
   } catch (error) {
     fail(error.message);
     refresh();
@@ -912,7 +918,7 @@ function clearDrop() {
 function dropTarget(e) {
   if (dragging.matches(".ticket")) {
     const row = e.target.closest?.(".ticket[draggable]");
-    if (!row || row === dragging || row.dataset.dir !== dragging.dataset.dir) return null;
+    if (!row || row === dragging || row.parentElement !== dragging.parentElement) return null;
     const r = row.getBoundingClientRect();
     return { el: row, place: e.clientY < r.top + r.height / 2 ? "before" : "after" };
   }
@@ -984,11 +990,16 @@ document.addEventListener(
       store("hub.openFolders", [...open]);
       return;
     }
-    if (!g.classList.contains("ngroup")) return;
-    const closed = new Set(stored("hub.closedGroups", []));
+    const key = g.classList.contains("ngroup")
+      ? "hub.closedGroups"
+      : g.classList.contains("tgroup")
+        ? "hub.closedTicketGroups"
+        : null;
+    if (key === null) return;
+    const closed = new Set(stored(key, []));
     if (g.open) closed.delete(g.dataset.group);
     else closed.add(g.dataset.group);
-    store("hub.closedGroups", [...closed]);
+    store(key, [...closed]);
   },
   true,
 );
