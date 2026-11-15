@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+import { type GroupRule, groupRules } from "./groups.ts";
 import { HORIZONS } from "./horizon.ts";
 import { intervalError, isInterval, KEEP_RANGE } from "./intervals.ts";
 import { HubError, nowIso } from "./util.ts";
@@ -11,6 +12,7 @@ export type Config = {
   localIdPrefixes: string[];
   taskDirs: string[];
   openDirs: string[];
+  ticketGroups: GroupRule[];
   stateFields: string[];
   limits: Record<string, number>;
   sections: Record<string, string>;
@@ -196,6 +198,7 @@ export const DEFAULTS: Config = {
   localIdPrefixes: ["DRAFT-", "NEW-"],
   taskDirs: ["inprogress", "todo", "triage", "backlog", "done"],
   openDirs: ["inprogress", "todo", "triage", "backlog", "unfiled"],
+  ticketGroups: [],
   stateFields: ["Status", "Repo", "Gate", "Next", "Owner", "Order", "Linear"],
   limits: { status: 240, repo: 240, gate: 240, next: 240, owner: 120 },
   sections: { body: "Ticket body as filed", detail: "Detail", log: "Log", messages: "Messages" },
@@ -426,7 +429,9 @@ export function setConfig(db: DatabaseSync, key: string, raw: string, now: Date)
     throw new HubError(`config value must be JSON, e.g. '"Europe/Berlin"' or '["a","b"]'`);
   }
   if (isChannelKey(key)) value = channelList(key, value);
-  const error = isChannelKey(key) ? undefined : (shapeError(key, DEFAULTS[key], value) ?? semanticError(key, value));
+  if (key === "ticketGroups") value = groupRules(value);
+  const parsed = isChannelKey(key) || key === "ticketGroups";
+  const error = parsed ? undefined : (shapeError(key, DEFAULTS[key], value) ?? semanticError(key, value));
   if (error) throw new HubError(error);
   db.prepare(
     "INSERT INTO config(key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",

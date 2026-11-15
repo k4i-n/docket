@@ -24,6 +24,7 @@ import {
   type WaitRow,
 } from "./db.ts";
 import * as files from "./files.ts";
+import { groupTickets, isGrouped } from "./groups.ts";
 import { span } from "./horizon.ts";
 import { prBodyTitle } from "./items.ts";
 import { fileTitle, splitResume } from "./parse.ts";
@@ -235,18 +236,22 @@ export function board(ctx: Ctx, pattern: string | undefined): Result {
   const tickets = openTickets(ctx).filter(
     (t) => !filter || filter.test(t.id) || filter.test(t.title ?? "") || filter.test(t.path ?? ""),
   );
+  const rules = ctx.config.ticketGroups;
+  const grouped = isGrouped(rules, openTickets(ctx));
   const lines: string[] = [];
-  const groups: Record<string, (Ticket & { pulls: ItemRow[] })[]> = {};
+  const dirs: Record<string, (Ticket & { group: string; pulls: ItemRow[] })[]> = {};
   for (const dir of ctx.config.openDirs) {
-    const group = tickets
-      .filter((t) => t.dir === dir)
-      .sort(byOrder)
-      .map((t) => ({ ...t, pulls: pullItems(ctx, t.id) }));
-    if (group.length === 0) continue;
-    groups[dir] = group;
-    lines.push(`== ${dir}`, ...group.map((t) => boardLine(t, t.pulls)));
+    const sorted = tickets.filter((t) => t.dir === dir).sort(byOrder);
+    if (sorted.length === 0) continue;
+    lines.push(`== ${dir}`);
+    dirs[dir] = groupTickets(rules, sorted).flatMap((g) => {
+      const rows = g.tickets.map((t) => ({ ...t, group: g.name, pulls: pullItems(ctx, t.id) }));
+      if (grouped) lines.push(`  -- ${g.name}`);
+      lines.push(...rows.map((t) => boardLine(t, t.pulls)));
+      return rows;
+    });
   }
-  return { text: lines.join("\n") || "no open tickets", json: groups };
+  return { text: lines.join("\n") || "no open tickets", json: dirs };
 }
 
 export function next(ctx: Ctx): Result {

@@ -1136,6 +1136,36 @@ describe("reads", () => {
     assert.doesNotMatch(await ok("board"), /ENG-99/);
   });
 
+  test("board splits a folder into ticket groups: config rules first, else the id prefix", async () => {
+    await ok("ticket-new", "ENG-1", "Sync login sessions", "--dir", "inprogress");
+    assert.doesNotMatch(await ok("board"), /--/);
+    await ok("ticket-new", "OPS-2", "Rotate keys", "--dir", "inprogress");
+    await ok("ticket-new", "ENG-3", "Dependency PRs November", "--dir", "inprogress");
+    await ok("ticket-new", "OPS-4", "Dependency PRs November", "--dir", "todo");
+    await ok("order", "OPS-2", "1");
+    await ok("order", "ENG-1", "2");
+    await ok("order", "ENG-3", "3");
+    await ok("config", "ticketGroups", '[{"name":"Dependencies","match":"^dependency prs"}]');
+    const lines = (await ok("board")).split("\n").filter((l) => /^(==| {2}--)/.test(l));
+    assert.deepEqual(lines, [
+      "== inprogress",
+      "  -- OPS",
+      "  -- ENG",
+      "  -- Dependencies",
+      "== todo",
+      "  -- Dependencies",
+    ]);
+    const dirs = await json<Record<string, { id: string; group: string }[]>>("board");
+    assert.deepEqual(
+      dirs.inprogress?.map((t) => `${t.id}:${t.group}`),
+      ["OPS-2:OPS", "ENG-1:ENG", "ENG-3:Dependencies"],
+    );
+    assert.deepEqual(
+      (await ok("board", "OPS")).split("\n").filter((l) => l.startsWith("  --")),
+      ["  -- OPS", "  -- Dependencies"],
+    );
+  });
+
   test("next orders by dir, then tracker priority, then most recent", async () => {
     await imported();
     now = new Date("2026-07-31T06:00:00Z");
@@ -1265,6 +1295,22 @@ describe("config", () => {
       (await hub("config", "recordActions", '["deploy("]')).err,
       /recordActions has deploy\(, which is not a valid regular expression/,
     );
+  });
+
+  test("ticketGroups takes named regex rules and refuses bad ones", async () => {
+    const rules = '[{"name":"Family","match":"^FML-"},{"name":"Deps","match":"Dependency PRs"}]';
+    assert.equal(await ok("config", "ticketGroups", rules), `ticketGroups = ${rules}`);
+    assert.match((await hub("config", "ticketGroups", '["FML"]')).err, /array of \{"name","match"\}/);
+    assert.match((await hub("config", "ticketGroups", '[{"name":" ","match":"x"}]')).err, /one line of 1 to 40/);
+    assert.match(
+      (await hub("config", "ticketGroups", '[{"name":"A","match":"("}]')).err,
+      /ticket group A has match \(, which is not a valid regular expression/,
+    );
+    assert.match(
+      (await hub("config", "ticketGroups", '[{"name":"A","match":"x"},{"name":"A","match":"y"}]')).err,
+      /names a group twice/,
+    );
+    assert.equal(await ok("config", "ticketGroups"), `ticketGroups = ${rules}`);
   });
 
   test("intervals take any duration in their range; the old choices stay valid", async () => {
