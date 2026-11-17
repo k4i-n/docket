@@ -1,10 +1,10 @@
 import type { Ctx, Result } from "./commands.ts";
 import { setConfig, WORKSPACE } from "./config.ts";
-import { HubError } from "./util.ts";
+import { DocketError } from "./util.ts";
 
 export function addWorkspace(ctx: Ctx, name: string): Result {
   if (!WORKSPACE.test(name)) {
-    throw new HubError(`a Slack workspace name is lowercase letters, digits and -, e.g. acme, not ${name}`);
+    throw new DocketError(`a Slack workspace name is lowercase letters, digits and -, e.g. acme, not ${name}`);
   }
   const source = `slack-${name}`;
   const list = ctx.config.slackWorkspaces;
@@ -19,7 +19,7 @@ export function addWorkspace(ctx: Ctx, name: string): Result {
 export function removeWorkspace(ctx: Ctx, name: string): Result {
   const list = ctx.config.slackWorkspaces;
   if (!list.includes(name)) {
-    throw new HubError(`no Slack workspace ${name} (${list.length === 0 ? "none added" : list.join(", ")})`);
+    throw new DocketError(`no Slack workspace ${name} (${list.length === 0 ? "none added" : list.join(", ")})`);
   }
   const source = `slack-${name}`;
   const { [source]: _, ...fetch } = ctx.config.fetch;

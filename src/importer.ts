@@ -4,7 +4,7 @@ import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import type { Config } from "./config.ts";
 import { LIMITED_FIELDS, one, type Ticket, transaction } from "./db.ts";
 import { fileTitle, type ParsedDraft, type ParsedNote, parseTicket, splitResume, type Tracker } from "./parse.ts";
-import { HubError, linkKind, linkSource, nowIso, today } from "./util.ts";
+import { DocketError, linkKind, linkSource, nowIso, today } from "./util.ts";
 
 const TICKET_COLUMNS = [
   "title",
@@ -235,7 +235,7 @@ function emptyPlan(root: string): ImportPlan {
 }
 
 function requireRoot(root: string): void {
-  if (!existsSync(root) || !statSync(root).isDirectory()) throw new HubError(`--root ${root} is not a folder`);
+  if (!existsSync(root) || !statSync(root).isDirectory()) throw new DocketError(`--root ${root} is not a folder`);
 }
 
 export function collectImport(db: DatabaseSync, root: string, config: Config, now: Date): ImportPlan {
@@ -399,7 +399,7 @@ export function formatSummary(plan: ImportPlan, changes: number | null): string 
   if (r.noState.length > 0) lines.push(`no State block: ${r.noState.join(", ")}`);
   if (r.fileTitles.length > 0) {
     lines.push(
-      `title from file name (no "# <id> - <title>" heading; hub set <id> title fixes it): ${r.fileTitles.map((t) => `${t.id} "${t.title}"`).join("; ")}`,
+      `title from file name (no "# <id> - <title>" heading; docket set <id> title fixes it): ${r.fileTitles.map((t) => `${t.id} "${t.title}"`).join("; ")}`,
     );
   }
   if (changes !== null) lines.push(`changes: ${changes}`);

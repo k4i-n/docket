@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { HubError } from "./util.ts";
+import { DocketError } from "./util.ts";
 
 export type Ran = { code: number; stdout: string; stderr: string; timedOut?: true };
 export type Run = (
@@ -11,11 +11,11 @@ export type Http = (url: string, init: RequestInit) => Promise<{ status: number;
 export type System = { platform: NodeJS.Platform; env: NodeJS.ProcessEnv; run: Run; http: Http };
 
 export type KeySpec = { source: string; host: string; header: string; allow: string[] };
-export type Way = { kind: "sealcall"; route: string } | { kind: "hub"; key: string } | { kind: "missing" };
+export type Way = { kind: "sealcall"; route: string } | { kind: "docket"; key: string } | { kind: "missing" };
 
 const RUN_TIMEOUT_MS = 60_000;
 const MAX_OUTPUT = 8_000_000;
-export const KEYCHAIN_SERVICE = "engineer-hub";
+export const KEYCHAIN_SERVICE = "docket";
 
 export const run: Run = (program, args, options = {}) =>
   new Promise((resolve) => {
@@ -53,7 +53,7 @@ export function system(env: NodeJS.ProcessEnv): System {
 }
 
 function envName(source: string): string {
-  return `HUB_${source.toUpperCase().replaceAll("-", "_")}_KEY`;
+  return `DOCKET_${source.toUpperCase().replaceAll("-", "_")}_KEY`;
 }
 
 export function lastLine(text: string): string {
@@ -67,16 +67,16 @@ export async function findWay(sys: System, source: string): Promise<Way> {
   }
   if (sys.platform === "darwin") {
     const item = await sys.run("security", ["find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", source, "-w"]);
-    if (item.code === 0 && item.stdout.trim() !== "") return { kind: "hub", key: item.stdout.trim() };
+    if (item.code === 0 && item.stdout.trim() !== "") return { kind: "docket", key: item.stdout.trim() };
   }
   const key = sys.env[envName(source)];
-  return key ? { kind: "hub", key } : { kind: "missing" };
+  return key ? { kind: "docket", key } : { kind: "missing" };
 }
 
-export function storeCommands(spec: KeySpec, platform: NodeJS.Platform): { hub: string; sealcall: string } {
+export function storeCommands(spec: KeySpec, platform: NodeJS.Platform): { docket: string; sealcall: string } {
   const allow = spec.allow.map((a) => ` --allow '${a}'`).join("");
   return {
-    hub:
+    docket:
       platform === "darwin"
         ? `security add-generic-password -U -s ${KEYCHAIN_SERVICE} -a ${spec.source} -w`
         : `export ${envName(spec.source)}=<key>`,
@@ -86,11 +86,11 @@ export function storeCommands(spec: KeySpec, platform: NodeJS.Platform): { hub: 
 
 export function wayText(way: Way): string {
   if (way.kind === "sealcall") return `sealcall route ${way.route}`;
-  if (way.kind === "hub") return "hub's own key";
+  if (way.kind === "docket") return "docket's own key";
   return "no key";
 }
 
-export class HttpError extends HubError {
+export class HttpError extends DocketError {
   readonly status: number;
   constructor(host: string, status: number) {
     super(`${host} answered ${status}`);
@@ -107,7 +107,7 @@ export async function keyedCall(
   body?: unknown,
 ): Promise<string> {
   const data = body === undefined ? undefined : JSON.stringify(body);
-  if (way.kind === "missing") throw new HubError(`no key for ${spec.source}`);
+  if (way.kind === "missing") throw new DocketError(`no key for ${spec.source}`);
   if (way.kind === "sealcall") {
     const json = data === undefined ? [] : ["--data", "-", "-H", "Content-Type: application/json"];
     const r = await sys.run(
@@ -117,7 +117,9 @@ export async function keyedCall(
     );
     const status = /HTTP (\d{3})/.exec(r.stderr)?.[1];
     if (r.code !== 0)
-      throw status ? new HttpError(spec.host, Number(status)) : new HubError(lastLine(r.stderr) || "sealcall failed");
+      throw status
+        ? new HttpError(spec.host, Number(status))
+        : new DocketError(lastLine(r.stderr) || "sealcall failed");
     return r.stdout;
   }
   const [name, template] = spec.header.split(/:\s*/, 2) as [string, string];

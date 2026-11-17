@@ -13,7 +13,7 @@ import {
   type WaitRow,
 } from "./db.ts";
 import { findItem } from "./items.ts";
-import { githubRef, HubError, isDate, nowIso, nowTs, shiftDate, startOfDayIso, today } from "./util.ts";
+import { DocketError, githubRef, isDate, nowIso, nowTs, shiftDate, startOfDayIso, today } from "./util.ts";
 
 const MAX_TEXT = 240;
 const MAX_WHY = 240;
@@ -63,17 +63,18 @@ function resolveOne(ctx: Ctx, input: string): Ref {
   const colon = input.indexOf(":");
   const kind = url ? "item" : input.slice(0, colon);
   const value = url ? input : input.slice(colon + 1);
-  if (colon < 1 && !url) throw new HubError(`ref ${input} needs a kind: ${REF_KINDS.map((k) => `${k}:`).join(", ")}`);
-  if (!isKind(kind)) throw new HubError(`ref kind ${kind} is not one of ${REF_KINDS.join(", ")}`);
-  if (value === "") throw new HubError(`ref ${input} names nothing after ${kind}:`);
+  if (colon < 1 && !url)
+    throw new DocketError(`ref ${input} needs a kind: ${REF_KINDS.map((k) => `${k}:`).join(", ")}`);
+  if (!isKind(kind)) throw new DocketError(`ref kind ${kind} is not one of ${REF_KINDS.join(", ")}`);
+  if (value === "") throw new DocketError(`ref ${input} names nothing after ${kind}:`);
   if (kind === "step") {
     const hash = value.lastIndexOf("#");
     const ticket = value.slice(0, hash);
     const n = Number(value.slice(hash + 1));
-    if (hash < 1 || !Number.isInteger(n)) throw new HubError(`step ref is step:<ticket>#<n>, not step:${value}`);
+    if (hash < 1 || !Number.isInteger(n)) throw new DocketError(`step ref is step:<ticket>#<n>, not step:${value}`);
     getTicket(ctx.db, ticket);
     const step = one<StepRow>(ctx.db, "SELECT * FROM step WHERE ticket_id = ? AND n = ?", ticket, n);
-    if (!step) throw new HubError(`no step ${n} on ${ticket} (hub steps ${ticket} lists them)`);
+    if (!step) throw new DocketError(`no step ${n} on ${ticket} (docket steps ${ticket} lists them)`);
     return { kind, id: step.id };
   }
   if (kind === "draft") {
@@ -82,7 +83,7 @@ function resolveOne(ctx: Ctx, input: string): Ref {
       "SELECT * FROM draft WHERE coalesce(ticket_id, item) || '/' || label = ? ORDER BY id LIMIT 1",
       value,
     );
-    if (!draft) throw new HubError(`no draft ${value} (draft ref is draft:<ticket or item url>/<label>)`);
+    if (!draft) throw new DocketError(`no draft ${value} (draft ref is draft:<ticket or item url>/<label>)`);
     return { kind, id: draft.id };
   }
   if (kind === "item") return { kind, id: findItem(ctx.db, value).id };
@@ -90,7 +91,7 @@ function resolveOne(ctx: Ctx, input: string): Ref {
     const wait = /^\d+$/.test(value)
       ? one<WaitRow>(ctx.db, "SELECT * FROM wait WHERE id = ?", Number(value))
       : undefined;
-    if (!wait) throw new HubError(`no wait ${value} (hub waits lists them)`);
+    if (!wait) throw new DocketError(`no wait ${value} (docket waits lists them)`);
     return { kind, id: wait.id };
   }
   return { kind, id: getTicket(ctx.db, value).id };
@@ -320,24 +321,24 @@ export function todayMarkdown(ctx: Ctx, date: string): string {
 
 function planDate(ctx: Ctx, date: string | null): string {
   if (date === null) return today(ctx.now, ctx.config.timezone);
-  if (!isDate(date)) throw new HubError(`date must be YYYY-MM-DD, not ${date}`);
+  if (!isDate(date)) throw new DocketError(`date must be YYYY-MM-DD, not ${date}`);
   return date;
 }
 
 function checkText(text: string): void {
-  if (!text.trim()) throw new HubError("plan line text is empty");
-  if (text.length > MAX_TEXT) throw new HubError(`plan line text is ${text.length} chars (max ${MAX_TEXT})`);
+  if (!text.trim()) throw new DocketError("plan line text is empty");
+  if (text.length > MAX_TEXT) throw new DocketError(`plan line text is ${text.length} chars (max ${MAX_TEXT})`);
 }
 
 function checkTime(time: string | null): void {
-  if (time !== null && time !== "" && !TIME.test(time)) throw new HubError(`time is HH:MM, not ${time}`);
+  if (time !== null && time !== "" && !TIME.test(time)) throw new DocketError(`time is HH:MM, not ${time}`);
 }
 
 function lineAt(ctx: Ctx, date: string, n: string | number): PlanLineRow {
   const list = rows(ctx, date);
   const line = list[Number(n) - 1];
   if (!Number.isInteger(Number(n)) || line === undefined) {
-    throw new HubError(`no plan line ${n} on ${date} (hub day ${date} lists them)`);
+    throw new DocketError(`no plan line ${n} on ${date} (docket day ${date} lists them)`);
   }
   return line;
 }
@@ -383,7 +384,7 @@ export function add(ctx: Ctx, input: AddInput): Result {
   const date = planDate(ctx, input.date);
   const refs = resolveRefs(ctx, input.ref);
   if (input.at !== null && !(Number.isInteger(input.at) && input.at >= 1))
-    throw new HubError("at takes a line number from 1");
+    throw new DocketError("at takes a line number from 1");
   const at = nowIso(ctx.now);
   const line = transaction(ctx.db, () => {
     const list = rows(ctx, date);
@@ -405,7 +406,7 @@ export type EditInput = { text: string | null; ref: string | null; time: string 
 
 export function edit(ctx: Ctx, n: string, input: EditInput): Result {
   if (input.text === null && input.ref === null && input.time === null)
-    throw new HubError("give text, ref or time to change");
+    throw new DocketError("give text, ref or time to change");
   if (input.text !== null) checkText(input.text);
   checkTime(input.time);
   const line = lineAt(ctx, planDate(ctx, input.date), n);
@@ -420,7 +421,7 @@ export function edit(ctx: Ctx, n: string, input: EditInput): Result {
 }
 
 export function move(ctx: Ctx, n: string, to: number, date: string | null): Result {
-  if (!(Number.isInteger(to) && to >= 1)) throw new HubError("to takes a line number from 1");
+  if (!(Number.isInteger(to) && to >= 1)) throw new DocketError("to takes a line number from 1");
   const day = planDate(ctx, date);
   const line = lineAt(ctx, day, n);
   transaction(ctx.db, () => {
@@ -435,7 +436,7 @@ function refuseRefs(ctx: Ctx, line: PlanLineRow, verb: string): void {
   const refs = refsOf(line);
   if (refs.length === 0) return;
   const actions = refs.map((r) => refState(ctx, r, line, null).action).filter((a) => a !== "");
-  throw new HubError(
+  throw new DocketError(
     `plan line ${verb} works only on a line without refs; this one ticks from its refs: ${actions.join("; ")}`,
   );
 }
@@ -443,7 +444,7 @@ function refuseRefs(ctx: Ctx, line: PlanLineRow, verb: string): void {
 export function done(ctx: Ctx, n: string, date: string | null): Result {
   const line = lineAt(ctx, planDate(ctx, date), n);
   refuseRefs(ctx, line, "done");
-  if (line.done_at !== null) throw new HubError(`plan line ${n} is already done`);
+  if (line.done_at !== null) throw new DocketError(`plan line ${n} is already done`);
   const at = nowIso(ctx.now);
   ctx.db.prepare("UPDATE plan_line SET done_at = ?, updated_at = ? WHERE id = ?").run(at, at, line.id);
   return result(ctx, line, "done");
@@ -457,16 +458,16 @@ export function undo(ctx: Ctx, n: string, date: string | null): Result {
     return result(ctx, line, "back in the plan");
   }
   refuseRefs(ctx, line, "undo");
-  if (line.done_at === null) throw new HubError(`plan line ${n} is not done`);
+  if (line.done_at === null) throw new DocketError(`plan line ${n} is not done`);
   ctx.db.prepare("UPDATE plan_line SET done_at = NULL, updated_at = ? WHERE id = ?").run(at, line.id);
   return result(ctx, line, "not done");
 }
 
 export function drop(ctx: Ctx, n: string, why: string, date: string | null): Result {
-  if (!why.trim()) throw new HubError("drop needs a why: slipped, cancelled, moved to tomorrow...");
-  if (why.length > MAX_WHY) throw new HubError(`why is ${why.length} chars (max ${MAX_WHY})`);
+  if (!why.trim()) throw new DocketError("drop needs a why: slipped, cancelled, moved to tomorrow...");
+  if (why.length > MAX_WHY) throw new DocketError(`why is ${why.length} chars (max ${MAX_WHY})`);
   const line = lineAt(ctx, planDate(ctx, date), n);
-  if (line.dropped_at !== null) throw new HubError(`plan line ${n} is already dropped`);
+  if (line.dropped_at !== null) throw new DocketError(`plan line ${n} is already dropped`);
   const at = nowIso(ctx.now);
   ctx.db.prepare("UPDATE plan_line SET dropped_at = ?, why = ?, updated_at = ? WHERE id = ?").run(at, why, at, line.id);
   return result(ctx, line, "dropped");
@@ -498,22 +499,22 @@ export function carry(ctx: Ctx, date: string): string[] {
     .map((s) => lineText(ctx, s));
 }
 
-export const FROM_HUB = "From hub";
+export const FROM_DOCKET = "From docket";
 
-export type HubLine = { kind: "pr" | "wait" | "draft" | "gate"; name: string; text: string; href: string | null };
+export type DocketLine = { kind: "pr" | "wait" | "draft" | "gate"; name: string; text: string; href: string | null };
 
 function asksQuestion(value: string | null): value is string {
   return value !== null && /[?？]$/.test(value.trim());
 }
 
-export function fromHub(ctx: Ctx): HubLine[] {
+export function fromDocket(ctx: Ctx): DocketLine[] {
   const now = nowIso(ctx.now);
   const date = today(ctx.now, ctx.config.timezone);
   const prs = all<ItemRow>(
     ctx.db,
     `SELECT * FROM item WHERE kind = 'pr' AND closed_at IS NULL AND ignored IS NULL
        AND state IS NOT NULL AND state NOT IN ('merged', 'closed') ORDER BY first_seen`,
-  ).map((i): HubLine => {
+  ).map((i): DocketLine => {
     const url = i.url ?? (/^https?:/.test(i.ref) ? i.ref : null);
     return {
       kind: "pr",
@@ -526,7 +527,7 @@ export function fromHub(ctx: Ctx): HubLine[] {
     ctx.db,
     "SELECT * FROM wait WHERE closed_at IS NULL ORDER BY coalesce(ping_after, asked_at)",
   ).map(
-    (w): HubLine => ({
+    (w): DocketLine => ({
       kind: "wait",
       name: `${w.who} (${w.ticket_id})`,
       text: w.ping_after === null ? "no ping set" : `ping ${clock(ctx, w.ping_after, date)}`,
@@ -538,7 +539,7 @@ export function fromHub(ctx: Ctx): HubLine[] {
     "SELECT * FROM draft WHERE status = 'draft' AND internal = 0 AND send_at > ? ORDER BY send_at",
     now,
   ).map(
-    (d): HubLine => ({
+    (d): DocketLine => ({
       kind: "draft",
       name: `${draftOwner(d)}/${d.label}`,
       text: `send ${clock(ctx, d.send_at ?? now, date)}`,
@@ -547,12 +548,12 @@ export function fromHub(ctx: Ctx): HubLine[] {
   );
   const gates = all<Ticket>(ctx.db, "SELECT * FROM ticket WHERE gate IS NOT NULL ORDER BY id")
     .filter((t) => asksQuestion(t.gate))
-    .map((t): HubLine => ({ kind: "gate", name: t.id, text: t.gate ?? "", href: `/t/${encodeURIComponent(t.id)}` }));
+    .map((t): DocketLine => ({ kind: "gate", name: t.id, text: t.gate ?? "", href: `/t/${encodeURIComponent(t.id)}` }));
   return [...prs, ...waits, ...drafts, ...gates];
 }
 
-export function fromHubMarkdown(ctx: Ctx): string {
-  return fromHub(ctx)
+export function fromDocketMarkdown(ctx: Ctx): string {
+  return fromDocket(ctx)
     .map((l) => `- ${l.kind} ${l.name}: ${l.text}`)
     .join("\n");
 }

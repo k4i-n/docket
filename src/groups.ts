@@ -1,4 +1,4 @@
-import { HubError } from "./util.ts";
+import { DocketError } from "./util.ts";
 
 export type GroupRule = { name: string; match: string };
 
@@ -10,21 +10,24 @@ const MAX_NAME = 40;
 
 export function groupRules(value: unknown): GroupRule[] {
   const usage = 'ticketGroups takes a JSON array of {"name","match"}, e.g. [{"name":"Family","match":"^FML-"}]';
-  if (!Array.isArray(value)) throw new HubError(usage);
+  if (!Array.isArray(value)) throw new DocketError(usage);
   const rules = value.map((v: unknown): GroupRule => {
     const { name, match } = (v ?? {}) as { name?: unknown; match?: unknown };
-    if (typeof name !== "string" || typeof match !== "string") throw new HubError(usage);
+    if (typeof name !== "string" || typeof match !== "string") throw new DocketError(usage);
     const label = name.trim();
     if (label === "" || label.length > MAX_NAME || /\n/.test(label))
-      throw new HubError(`a ticket group name is one line of 1 to ${MAX_NAME} characters, not ${JSON.stringify(name)}`);
+      throw new DocketError(
+        `a ticket group name is one line of 1 to ${MAX_NAME} characters, not ${JSON.stringify(name)}`,
+      );
     try {
       new RegExp(match, "i");
     } catch {
-      throw new HubError(`ticket group ${label} has match ${match}, which is not a valid regular expression`);
+      throw new DocketError(`ticket group ${label} has match ${match}, which is not a valid regular expression`);
     }
     return { name: label, match };
   });
-  if (new Set(rules.map((r) => r.name)).size !== rules.length) throw new HubError("ticketGroups names a group twice");
+  if (new Set(rules.map((r) => r.name)).size !== rules.length)
+    throw new DocketError("ticketGroups names a group twice");
   return rules;
 }
 

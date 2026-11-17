@@ -30,7 +30,7 @@ import { prBodyTitle } from "./items.ts";
 import { fileTitle, splitResume } from "./parse.ts";
 import * as plan from "./plan.ts";
 import { progress } from "./steps.ts";
-import { cut, HubError, nowIso, nowTs, pastTime, sendTime, sinceDate, startOfDayIso, today } from "./util.ts";
+import { cut, DocketError, nowIso, nowTs, pastTime, sendTime, sinceDate, startOfDayIso, today } from "./util.ts";
 
 export type Ctx = { db: DatabaseSync; config: Config; now: Date; files: string };
 export type Result = { text: string; json: unknown; exitCode?: number };
@@ -42,7 +42,7 @@ const PRIORITY_RANK: Record<string, number> = { urgent: 0, high: 1, medium: 2, l
 const CLOSED_TRACKER_STATES = ["done", "canceled", "cancelled", "duplicate"];
 
 function oneOf(name: string, value: string, allowed: readonly string[]): void {
-  if (!allowed.includes(value)) throw new HubError(`${name} must be one of ${allowed.join(", ")}, not ${value}`);
+  if (!allowed.includes(value)) throw new DocketError(`${name} must be one of ${allowed.join(", ")}, not ${value}`);
 }
 
 export function has(value: string | null): value is string {
@@ -103,7 +103,7 @@ function findDraft(ctx: Ctx, owner: Owner, label: string): DraftRow | undefined 
   }
   const rows = all<DraftRow>(ctx.db, "SELECT * FROM draft WHERE item = ? AND label = ?", owner.item, label);
   if (rows.length > 1) {
-    throw new HubError(
+    throw new DocketError(
       `${rows.length} drafts "${label}" on ${owner.item}: name the ticket (${rows.map(draftOwner).join(", ")})`,
     );
   }
@@ -112,7 +112,7 @@ function findDraft(ctx: Ctx, owner: Owner, label: string): DraftRow | undefined 
 
 function getDraft(ctx: Ctx, id: string, label: string): DraftRow {
   const draft = findDraft(ctx, draftOwnerOf(ctx, id), label);
-  if (!draft) throw new HubError(`no draft "${label}" on ${id} (hub drafts ${id} lists them)`);
+  if (!draft) throw new DocketError(`no draft "${label}" on ${id} (docket drafts ${id} lists them)`);
   return draft;
 }
 
@@ -231,7 +231,7 @@ export function board(ctx: Ctx, pattern: string | undefined): Result {
   try {
     filter = pattern ? new RegExp(pattern, "i") : null;
   } catch {
-    throw new HubError(`board filter ${pattern} is not a valid regular expression`);
+    throw new DocketError(`board filter ${pattern} is not a valid regular expression`);
   }
   const tickets = openTickets(ctx).filter(
     (t) => !filter || filter.test(t.id) || filter.test(t.title ?? "") || filter.test(t.path ?? ""),
@@ -284,7 +284,7 @@ export function gates(ctx: Ctx): Result {
 }
 
 export function changed(ctx: Ctx, since: string | undefined): Result {
-  if (!since) throw new HubError("usage: hub changed --since <YYYY-MM-DD|yesterday|today>");
+  if (!since) throw new DocketError("usage: docket changed --since <YYYY-MM-DD|yesterday|today>");
   const date = sinceDate(since, ctx.now, ctx.config.timezone);
   const from = startOfDayIso(date, ctx.config.timezone);
   const events = all<EventRow & { ticket_id: string; created_at: string }>(
@@ -558,7 +558,7 @@ export function notes(ctx: Ctx, id: string): Result {
 
 export function noteShow(ctx: Ctx, id: string, title: string): Result {
   const note = one<NoteRow>(ctx.db, "SELECT * FROM note WHERE ticket_id = ? AND title = ?", id, title);
-  if (!note) throw new HubError(`no note "${title}" on ${id} (hub notes ${id} lists them)`);
+  if (!note) throw new DocketError(`no note "${title}" on ${id} (docket notes ${id} lists them)`);
   return { text: note.body, json: note };
 }
 
@@ -660,12 +660,14 @@ export function day(ctx: Ctx, date: string | undefined, full: boolean): Result {
   const found =
     shownDate === undefined ? undefined : one<DayRow>(ctx.db, "SELECT * FROM day WHERE date = ?", shownDate);
   if (shownDate === undefined || (found === undefined && !plan.hasLines(ctx, shownDate)))
-    throw new HubError(date ? `no day plan for ${date}` : "no day plan yet (hub day set <date> --file <plan.md>)");
+    throw new DocketError(
+      date ? `no day plan for ${date}` : "no day plan yet (docket day set <date> --file <plan.md>)",
+    );
   const row = found ?? { date: shownDate, resume: null, body: "", updated_at: null };
   const lines = plan.todayMarkdown(ctx, row.date);
   const resume = row.resume ?? `(no ## ${ctx.config.resumeHeading} block)`;
-  const hub = row.date === today(ctx.now, ctx.config.timezone) ? plan.fromHubMarkdown(ctx) : "";
-  const tail = hub === "" ? "" : `\n\n## ${plan.FROM_HUB}\n${hub}`;
+  const docket = row.date === today(ctx.now, ctx.config.timezone) ? plan.fromDocketMarkdown(ctx) : "";
+  const tail = docket === "" ? "" : `\n\n## ${plan.FROM_DOCKET}\n${docket}`;
   const short = lines === "" ? resume : `${resume}\n\n## ${plan.TODAY}\n${lines}`;
   const shown = full
     ? `${plan.withLines(row.body, lines)}${tail === "" ? "" : `${tail.slice(1)}\n`}`
@@ -707,7 +709,7 @@ export function lint(ctx: Ctx): Result {
 function priorityLabel(value: string): string | null {
   if (!value.trim()) return null;
   const label = PRIORITIES.find((p) => p.toLowerCase() === value.trim().toLowerCase());
-  if (!label) throw new HubError(`priority must be one of ${PRIORITIES.join(", ")} or empty, not ${value}`);
+  if (!label) throw new DocketError(`priority must be one of ${PRIORITIES.join(", ")} or empty, not ${value}`);
   return label;
 }
 
@@ -722,7 +724,7 @@ function setUpdated(ctx: Ctx, id: string, value: string): Result {
 export function set(ctx: Ctx, id: string, field: string, value: string): Result {
   oneOf("field", field, SETTABLE_FIELDS);
   if (field === "updated") return setUpdated(ctx, id, value);
-  if (field === "title" && !value.trim()) throw new HubError("title is empty");
+  if (field === "title" && !value.trim()) throw new DocketError("title is empty");
   checkLimit(field, value, ctx.config.limits);
   getTicket(ctx.db, id);
   const updated = today(ctx.now, ctx.config.timezone);
@@ -742,7 +744,7 @@ function judged(ctx: Ctx, ref: string): void {
 
 export function match(ctx: Ctx, id: string, label: string, sentText: string, sentRef: string): Result {
   const existing = getDraft(ctx, id, label);
-  if (existing.sent_text !== null) throw new HubError(`draft "${label}" on ${id} already has its sent wording`);
+  if (existing.sent_text !== null) throw new DocketError(`draft "${label}" on ${id} already has its sent wording`);
   ctx.db
     .prepare("UPDATE draft SET match_text = ?, match_ref = ?, updated_at = ? WHERE id = ?")
     .run(sentText, sentRef, nowIso(ctx.now), existing.id);
@@ -756,7 +758,7 @@ export function match(ctx: Ctx, id: string, label: string, sentText: string, sen
 export function resolveMatch(ctx: Ctx, id: string, label: string, answer: string): Result {
   oneOf("answer", answer, ["yes", "no"]);
   const existing = getDraft(ctx, id, label);
-  if (!existing.match_text) throw new HubError(`no proposed match on draft "${label}" of ${id}`);
+  if (!existing.match_text) throw new DocketError(`no proposed match on draft "${label}" of ${id}`);
   const clear = () =>
     ctx.db
       .prepare(
@@ -782,7 +784,7 @@ export function resolveMatch(ctx: Ctx, id: string, label: string, answer: string
 export function answerGate(ctx: Ctx, id: string, answer: string): Result {
   oneOf("answer", answer, ["yes", "no"]);
   const t = getTicket(ctx.db, id);
-  if (!has(t.gate)) throw new HubError(`${id} has no gate`);
+  if (!has(t.gate)) throw new DocketError(`${id} has no gate`);
   const at = nowIso(ctx.now);
   ctx.db
     .prepare(
@@ -797,14 +799,14 @@ export function answerGate(ctx: Ctx, id: string, answer: string): Result {
 
 export function reopenGate(ctx: Ctx, id: string): Result {
   const t = getTicket(ctx.db, id);
-  if (has(t.gate)) throw new HubError(`${id} has an open gate`);
+  if (has(t.gate)) throw new DocketError(`${id} has an open gate`);
   const answer = one<EventRow>(
     ctx.db,
     `SELECT * FROM event WHERE ticket_id = ? AND kind = 'decision' AND source = 'human'
        AND (text LIKE 'Yes: %' OR text LIKE 'No: %') ORDER BY id DESC LIMIT 1`,
     id,
   );
-  if (answer === undefined) throw new HubError(`${id} has no answered gate`);
+  if (answer === undefined) throw new DocketError(`${id} has no answered gate`);
   const gate = answer.text.replace(/^(Yes|No): /, "");
   const at = nowIso(ctx.now);
   transaction(ctx.db, () => {
@@ -821,7 +823,7 @@ export type LogOptions = { kind: string; source: string; ref: string | null };
 export function log(ctx: Ctx, id: string, text: string, options: LogOptions): Result {
   oneOf("--kind", options.kind, EVENT_KINDS);
   oneOf("--source", options.source, EVENT_SOURCES);
-  if (!text.trim()) throw new HubError("log text is empty");
+  if (!text.trim()) throw new DocketError("log text is empty");
   getTicket(ctx.db, id);
   const ts = nowTs(ctx.now, ctx.config.timezone);
   const result = ctx.db
@@ -834,7 +836,7 @@ export function log(ctx: Ctx, id: string, text: string, options: LogOptions): Re
 
 export function note(ctx: Ctx, id: string, title: string, body: string, kind: string): Result {
   oneOf("--kind", kind, NOTE_KINDS);
-  if (!title.trim()) throw new HubError("note title is empty");
+  if (!title.trim()) throw new DocketError("note title is empty");
   getTicket(ctx.db, id);
   const position =
     one<{ p: number | null }>(ctx.db, "SELECT max(position) AS p FROM note WHERE ticket_id = ?", id)?.p ?? -1;
@@ -851,7 +853,7 @@ export function note(ctx: Ctx, id: string, title: string, body: string, kind: st
 function getNote(ctx: Ctx, id: string, title: string): NoteRow {
   getTicket(ctx.db, id);
   const note = one<NoteRow>(ctx.db, "SELECT * FROM note WHERE ticket_id = ? AND title = ?", id, title);
-  if (!note) throw new HubError(`no note "${title}" on ${id} (hub notes ${id} lists them)`);
+  if (!note) throw new DocketError(`no note "${title}" on ${id} (docket notes ${id} lists them)`);
   return note;
 }
 
@@ -863,10 +865,10 @@ export function noteRemove(ctx: Ctx, id: string, title: string): Result {
 }
 
 export function noteRename(ctx: Ctx, id: string, title: string, to: string): Result {
-  if (!to.trim()) throw new HubError("note title is empty");
+  if (!to.trim()) throw new DocketError("note title is empty");
   getNote(ctx, id, title);
   if (one(ctx.db, "SELECT 1 FROM note WHERE ticket_id = ? AND title = ?", id, to)) {
-    throw new HubError(`${id} already has a note "${to}"`);
+    throw new DocketError(`${id} already has a note "${to}"`);
   }
   ctx.db
     .prepare("UPDATE note SET title = ?, updated_at = ? WHERE ticket_id = ? AND title = ?")
@@ -877,7 +879,7 @@ export function noteRename(ctx: Ctx, id: string, title: string, to: string): Res
 
 export function draftRemove(ctx: Ctx, id: string, label: string): Result {
   const draft = getDraft(ctx, id, label);
-  if (draft.status !== "draft") throw new HubError(`draft "${label}" on ${id} was sent; it stays as the record`);
+  if (draft.status !== "draft") throw new DocketError(`draft "${label}" on ${id} was sent; it stays as the record`);
   transaction(ctx.db, () => {
     ctx.db.prepare("DELETE FROM draft_comment WHERE draft_id = ?").run(draft.id);
     ctx.db.prepare("DELETE FROM draft WHERE id = ?").run(draft.id);
@@ -889,7 +891,7 @@ export function draftRemove(ctx: Ctx, id: string, label: string): Result {
 
 export function unposted(ctx: Ctx, id: string, label: string): Result {
   const draft = getDraft(ctx, id, label);
-  if (draft.status === "draft") throw new HubError(`draft "${label}" on ${id} is not sent`);
+  if (draft.status === "draft") throw new DocketError(`draft "${label}" on ${id} is not sent`);
   transaction(ctx.db, () => {
     ctx.db
       .prepare(
@@ -906,14 +908,14 @@ export function unposted(ctx: Ctx, id: string, label: string): Result {
 }
 
 export function draftRename(ctx: Ctx, id: string, label: string, to: string): Result {
-  if (!to.trim()) throw new HubError("draft label is empty");
+  if (!to.trim()) throw new DocketError("draft label is empty");
   const draft = getDraft(ctx, id, label);
   const owner = draftOwner(draft);
   const clash =
     draft.ticket_id === null
       ? one(ctx.db, "SELECT 1 FROM draft WHERE ticket_id IS NULL AND item = ? AND label = ?", draft.item, to)
       : one(ctx.db, "SELECT 1 FROM draft WHERE ticket_id = ? AND label = ?", draft.ticket_id, to);
-  if (clash) throw new HubError(`${owner} already has a draft "${to}"`);
+  if (clash) throw new DocketError(`${owner} already has a draft "${to}"`);
   transaction(ctx.db, () => {
     ctx.db.prepare("UPDATE draft SET label = ?, updated_at = ? WHERE id = ?").run(to, nowIso(ctx.now), draft.id);
     ctx.db.prepare("UPDATE pin SET key = ? WHERE key = ?").run(`match-${owner}-${to}`, `match-${owner}-${label}`);
@@ -937,15 +939,16 @@ const MAX_PATH = 500;
 type CommentInput = { path: string; line: number; body: string };
 
 function parseComments(raw: unknown): CommentInput[] {
-  if (!Array.isArray(raw)) throw new HubError("comments must be a list of {path, line, body}");
-  if (raw.length > MAX_COMMENTS) throw new HubError(`at most ${MAX_COMMENTS} comments on one draft`);
+  if (!Array.isArray(raw)) throw new DocketError("comments must be a list of {path, line, body}");
+  if (raw.length > MAX_COMMENTS) throw new DocketError(`at most ${MAX_COMMENTS} comments on one draft`);
   return raw.map((c: { path?: unknown; line?: unknown; body?: unknown }, n) => {
     const where = `comment ${n + 1}`;
     if (typeof c?.path !== "string" || c.path.trim() === "" || c.path.length > MAX_PATH)
-      throw new HubError(`${where}: path is a file path of at most ${MAX_PATH} chars`);
-    if (!Number.isInteger(c.line) || (c.line as number) < 1) throw new HubError(`${where}: line is a positive integer`);
+      throw new DocketError(`${where}: path is a file path of at most ${MAX_PATH} chars`);
+    if (!Number.isInteger(c.line) || (c.line as number) < 1)
+      throw new DocketError(`${where}: line is a positive integer`);
     if (typeof c.body !== "string" || c.body.trim() === "" || c.body.length > MAX_COMMENT)
-      throw new HubError(`${where}: body is text of at most ${MAX_COMMENT} chars`);
+      throw new DocketError(`${where}: body is text of at most ${MAX_COMMENT} chars`);
     return { path: c.path.trim(), line: c.line as number, body: c.body };
   });
 }
@@ -969,13 +972,13 @@ export function draft(
   sendAt: string | null,
   extra: DraftExtra = {},
 ): Result {
-  if (!label.trim()) throw new HubError("draft label is empty");
+  if (!label.trim()) throw new DocketError("draft label is empty");
   const owner = draftOwnerOf(ctx, id);
   const existing = findDraft(ctx, owner, label);
   const given = extra.item == null ? null : itemKey(extra.item.trim());
   const link = owner.item ?? (given === null ? (existing?.item ?? null) : given || null);
   if (existing?.ticket_id === null && given === "")
-    throw new HubError(`draft "${label}" has no ticket, so it keeps its item`);
+    throw new DocketError(`draft "${label}" has no ticket, so it keeps its item`);
   if (extra.verdict != null && extra.verdict !== "") oneOf("verdict", extra.verdict, VERDICTS);
   const verdict = extra.verdict == null ? (existing?.verdict ?? null) : extra.verdict || null;
   const comments = extra.comments == null ? null : parseComments(extra.comments);
@@ -1039,7 +1042,7 @@ export function draft(
 
 export function draftLater(ctx: Ctx, id: string, label: string, duration: string): Result {
   const d = getDraft(ctx, id, label);
-  if (d.status !== "draft") throw new HubError(`draft "${label}" on ${id} is already ${d.status}`);
+  if (d.status !== "draft") throw new DocketError(`draft "${label}" on ${id} is already ${d.status}`);
   const send = sendTime(ctx.now, duration, ctx.config.timezone, ctx.config.laterHour, "for");
   ctx.db.prepare("UPDATE draft SET send_at = ?, updated_at = ? WHERE id = ?").run(send, nowIso(ctx.now), d.id);
   return {
@@ -1050,8 +1053,8 @@ export function draftLater(ctx: Ctx, id: string, label: string, duration: string
 
 export function draftSendAt(ctx: Ctx, id: string, label: string, sendAt: string | null): Result {
   const d = getDraft(ctx, id, label);
-  if (d.status !== "draft") throw new HubError(`draft "${label}" on ${id} is already ${d.status}`);
-  if (sendAt !== null && Number.isNaN(Date.parse(sendAt))) throw new HubError(`not a time: ${sendAt}`);
+  if (d.status !== "draft") throw new DocketError(`draft "${label}" on ${id} is already ${d.status}`);
+  if (sendAt !== null && Number.isNaN(Date.parse(sendAt))) throw new DocketError(`not a time: ${sendAt}`);
   ctx.db.prepare("UPDATE draft SET send_at = ?, updated_at = ? WHERE id = ?").run(sendAt, nowIso(ctx.now), d.id);
   return { text: `${id} draft "${label}" send time set back`, json: { ticket_id: id, label, send_at: sendAt } };
 }
@@ -1168,14 +1171,14 @@ export function posted(ctx: Ctx, id: string, label: string, options: PostedOptio
 }
 
 export function daySet(ctx: Ctx, date: string, body: string, expected: string | null): Result {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new HubError(`day date must be YYYY-MM-DD, not ${date}`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new DocketError(`day date must be YYYY-MM-DD, not ${date}`);
   if (TASK.test(splitResume(body, plan.TODAY) ?? "")) {
-    throw new HubError(
+    throw new DocketError(
       `## ${plan.TODAY} has task lines: they are plan lines now, so use plan_add (plan_edit, plan_drop to change them) and leave them out of the body; day shows them`,
     );
   }
-  if (body.split("\n").some((l) => l.trim() === `## ${plan.FROM_HUB}`)) {
-    throw new HubError(`## ${plan.FROM_HUB} is generated by day from the cards: leave it out of the body`);
+  if (body.split("\n").some((l) => l.trim() === `## ${plan.FROM_DOCKET}`)) {
+    throw new DocketError(`## ${plan.FROM_DOCKET} is generated by day from the cards: leave it out of the body`);
   }
   const resume = splitResume(body, ctx.config.resumeHeading);
   const at = nowIso(ctx.now);
@@ -1194,11 +1197,11 @@ export function daySet(ctx: Ctx, date: string, body: string, expected: string | 
     const current = rev(one<DayRow>(ctx.db, "SELECT * FROM day WHERE date = ?", date) as DayRow);
     const merge = `read it with day ${date} (full), merge`;
     if (expected === null) {
-      throw new HubError(
+      throw new DocketError(
         `plan for ${date} already exists (rev ${current}); ${merge}, then day_set with rev ${current}`,
       );
     }
-    throw new HubError(
+    throw new DocketError(
       `plan for ${date} changed since you read it (rev ${current}, yours ${expected}); ${merge}, then retry with rev ${current}`,
     );
   }
@@ -1219,11 +1222,11 @@ function checkDir(ctx: Ctx, dir: string): void {
 function checkNewId(ctx: Ctx, id: string): void {
   const tracker = new RegExp(`^(?:${ctx.config.ticketIdPattern})$`);
   if (!tracker.test(id) && !ctx.config.localIdPrefixes.some((p) => id.startsWith(p) && id.length > p.length)) {
-    throw new HubError(
+    throw new DocketError(
       `id ${id} matches neither ${ctx.config.ticketIdPattern} nor a local prefix (${ctx.config.localIdPrefixes.join(", ")})`,
     );
   }
-  if (one(ctx.db, "SELECT 1 FROM ticket WHERE id = ?", id)) throw new HubError(`ticket ${id} already exists`);
+  if (one(ctx.db, "SELECT 1 FROM ticket WHERE id = ?", id)) throw new DocketError(`ticket ${id} already exists`);
 }
 
 export function ticketNew(ctx: Ctx, id: string, title: string, dir: string): Result {
@@ -1306,7 +1309,7 @@ export function deleteTicket(ctx: Ctx, id: string): Result {
 }
 
 export function checkMerge(ctx: Ctx, id: string, into: string): Ticket {
-  if (id === into) throw new HubError("a ticket cannot merge into itself");
+  if (id === into) throw new DocketError("a ticket cannot merge into itself");
   getTicket(ctx.db, into);
   return getTicket(ctx.db, id);
 }
@@ -1397,7 +1400,8 @@ export function move(ctx: Ctx, id: string, dir: string): Result {
 }
 
 export function order(ctx: Ctx, id: string, at: number): Result {
-  if (!Number.isInteger(at) || at < 0) throw new HubError(`place is 1 for the top, or 0 to take ${id} out, not ${at}`);
+  if (!Number.isInteger(at) || at < 0)
+    throw new DocketError(`place is 1 for the top, or 0 to take ${id} out, not ${at}`);
   const t = getTicket(ctx.db, id);
   const list = all<Ticket>(ctx.db, "SELECT * FROM ticket WHERE dir IS ? AND id != ?", t.dir, id).sort(byOrder);
   if (at > 0) list.splice(Math.min(at, list.length + 1) - 1, 0, t);
@@ -1422,7 +1426,7 @@ export function config(ctx: Ctx, key: string | undefined, value: string | undefi
     return { text: lines.join("\n"), json: current };
   }
   if (!Object.hasOwn(DEFAULTS, key)) {
-    throw new HubError(`unknown config key ${key} (${Object.keys(DEFAULTS).join(", ")})`);
+    throw new DocketError(`unknown config key ${key} (${Object.keys(DEFAULTS).join(", ")})`);
   }
   const v = current[key as keyof Config];
   return { text: `${key} = ${JSON.stringify(v)}`, json: v };

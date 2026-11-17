@@ -2,7 +2,7 @@ import type { Ctx } from "../commands.ts";
 import { all, one, type WaitRow } from "../db.ts";
 import type { Fetched, Fetcher } from "../fetch.ts";
 import { type KeySpec, keyedCall, type System } from "../keys.ts";
-import { clip, cut, HubError } from "../util.ts";
+import { clip, cut, DocketError } from "../util.ts";
 import { keyCheck, keyWay } from "./keyed.ts";
 
 const FIRST_LOOK_MS = 2 * 86_400_000;
@@ -128,7 +128,7 @@ async function fetchLinear(sys: System, ctx: Ctx, cursor: string | null): Promis
     variables: { since, comments },
   });
   const answer = JSON.parse(text) as Answer;
-  if (answer.data == null) throw new HubError(`linear: ${answer.errors?.[0]?.message ?? "no data"}`);
+  if (answer.data == null) throw new DocketError(`linear: ${answer.errors?.[0]?.message ?? "no data"}`);
   const out: unknown[] = answer.data.issues.nodes.map((i) => {
     const closed = CLOSED_STATES.includes(i.state?.type ?? "");
     return {

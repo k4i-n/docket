@@ -10,7 +10,7 @@ import {
   schema,
 } from "./api.ts";
 import type { Ctx } from "./commands.ts";
-import { HubError } from "./util.ts";
+import { DocketError } from "./util.ts";
 
 export const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"];
 
@@ -44,7 +44,7 @@ const NOT_TOOLS = [
 const HUMAN_FIELDS: Record<string, string[]> = { match: ["answer"] };
 
 const INSTRUCTIONS =
-  "engineer-hub keeps the engineer's tickets, steps, drafts, waits and items from sources. Cold start: brief, then board or ticket. Write as you work: log what changed, ticket_set next (and gate, a yes/no question ending in ?, when a human must decide; options go in the ticket, not the gate; a standing rule is not a gate), link every PR, thread or doc; step_start when work on a step begins (a step waiting on review or merge is still doing), step_done when it is done. State fields are one line each. A ticket's documents (plans, reports, data) are files: files gives the folder; read and edit them there with your own file tools, never through hub. Never answer a gate, a draft match or an item question for the human.";
+  "docket keeps the engineer's tickets, steps, drafts, waits and items from sources. Cold start: brief, then board or ticket. Write as you work: log what changed, ticket_set next (and gate, a yes/no question ending in ?, when a human must decide; options go in the ticket, not the gate; a standing rule is not a gate), link every PR, thread or doc; step_start when work on a step begins (a step waiting on review or merge is still doing), step_done when it is done. State fields are one line each. A ticket's documents (plans, reports, data) are files: files gives the folder; read and edit them there with your own file tools, never through docket. Never answer a gate, a draft match or an item question for the human.";
 
 class RpcError extends Error {
   code: number;
@@ -92,12 +92,12 @@ async function callTool(ctx: Ctx, hooks: Hooks, raw: unknown): Promise<unknown> 
   const given = p.arguments ?? {};
   try {
     if (typeof given !== "object" || given === null || Array.isArray(given))
-      throw new HubError("arguments must be an object");
+      throw new DocketError("arguments must be an object");
     const args = checkFields(fieldsOf(route), { ...(given as Args) }, "argument");
     const result = await route.run(ctx, args, hooks);
     return { content: [{ type: "text", text: result.text || JSON.stringify(result.json) }], isError: false };
   } catch (error) {
-    if (!(error instanceof HubError)) throw error;
+    if (!(error instanceof DocketError)) throw error;
     return { content: [{ type: "text", text: error.message }], isError: true };
   }
 }
@@ -124,7 +124,7 @@ async function dispatch(method: string, raw: unknown, ctx: () => Ctx, hooks: Hoo
     return {
       protocolVersion: version,
       capabilities: { tools: { listChanged: false } },
-      serverInfo: { name: "engineer-hub", version: hooks.version },
+      serverInfo: { name: "docket", version: hooks.version },
       instructions: INSTRUCTIONS,
     };
   }

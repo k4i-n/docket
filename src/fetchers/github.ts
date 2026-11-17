@@ -3,7 +3,7 @@ import { githubQuery } from "../config.ts";
 import { all, type ItemRow } from "../db.ts";
 import type { Check, Fetched, Fetcher } from "../fetch.ts";
 import { lastLine, type System } from "../keys.ts";
-import { clip, cut, HubError } from "../util.ts";
+import { clip, cut, DocketError } from "../util.ts";
 
 const FIRST_LOOK_MS = 2 * 86_400_000;
 const MAX_BODY = 4000;
@@ -70,9 +70,9 @@ type Answer<T> = { data?: T; errors?: { message: string }[] };
 
 async function graphql<T>(sys: System, fields: string[]): Promise<T> {
   const r = await sys.run("gh", ["api", "graphql", ...fields.flatMap((f) => ["-f", f])]);
-  if (r.code !== 0) throw new HubError(`gh api graphql: ${lastLine(r.stderr) || `exit ${r.code}`}`);
+  if (r.code !== 0) throw new DocketError(`gh api graphql: ${lastLine(r.stderr) || `exit ${r.code}`}`);
   const answer = JSON.parse(r.stdout) as Answer<T>;
-  if (answer.data === undefined) throw new HubError(`github: ${answer.errors?.[0]?.message ?? "no data"}`);
+  if (answer.data === undefined) throw new DocketError(`github: ${answer.errors?.[0]?.message ?? "no data"}`);
   return answer.data;
 }
 

@@ -33,7 +33,7 @@ function fakeSystem(platform: NodeJS.Platform = "darwin"): System {
   };
 }
 
-async function hub(argv: string[], sys = fakeSystem()): Promise<{ code: number; out: string; err: string }> {
+async function docket(argv: string[], sys = fakeSystem()): Promise<{ code: number; out: string; err: string }> {
   let out = "";
   let err = "";
   const io: Io = {
@@ -44,7 +44,7 @@ async function hub(argv: string[], sys = fakeSystem()): Promise<{ code: number; 
       err += text;
     },
     readStdin: () => "",
-    env: { HOME: home, HUB_DB: join(home, ".hub", "hub.db"), PATH: "/opt/homebrew/bin:/usr/bin:/bin" },
+    env: { HOME: home, DOCKET_DB: join(home, ".docket", "docket.db"), PATH: "/opt/homebrew/bin:/usr/bin:/bin" },
     now: () => new Date(),
     system: sys,
   };
@@ -53,7 +53,7 @@ async function hub(argv: string[], sys = fakeSystem()): Promise<{ code: number; 
 }
 
 beforeEach(() => {
-  home = mkdtempSync(join(tmpdir(), "hub-service-"));
+  home = mkdtempSync(join(tmpdir(), "docket-service-"));
   calls = [];
   printed = "";
   stillRunning = 0;
@@ -65,25 +65,25 @@ afterEach(() => {
 });
 
 test("install writes a LaunchAgent that serves the database at login and keeps it running", async () => {
-  const r = await hub(["service", "install", "--port", "7431"]);
+  const r = await docket(["service", "install", "--port", "7431"]);
   assert.equal(r.code, 0, r.err);
-  assert.match(r.out, /http:\/\/127\.0\.0\.1:7431, log .*\.hub\/serve\.log$/);
-  const plist = readFileSync(join(home, "Library", "LaunchAgents", "engineer-hub.plist"), "utf8");
-  assert.match(plist, /<string>serve<\/string>\s*<string>--db<\/string>\s*<string>[^<]*\.hub\/hub\.db<\/string>/);
+  assert.match(r.out, /http:\/\/127\.0\.0\.1:7431, log .*\.docket\/serve\.log$/);
+  const plist = readFileSync(join(home, "Library", "LaunchAgents", "docket.plist"), "utf8");
+  assert.match(plist, /<string>serve<\/string>\s*<string>--db<\/string>\s*<string>[^<]*\.docket\/docket\.db<\/string>/);
   assert.match(plist, /<string>--port<\/string>\s*<string>7431<\/string>/);
   assert.match(plist, /<key>PATH<\/key>\s*<string>\/opt\/homebrew\/bin:\/usr\/bin:\/bin<\/string>/);
   assert.match(plist, /<key>RunAtLoad<\/key>\s*<true\/>\s*<key>KeepAlive<\/key>\s*<true\/>/);
   assert.deepEqual(calls, [
-    ["bootout", "gui/501/engineer-hub"],
-    ["print", "gui/501/engineer-hub"],
-    ["bootstrap", "gui/501", join(home, "Library", "LaunchAgents", "engineer-hub.plist")],
+    ["bootout", "gui/501/docket"],
+    ["print", "gui/501/docket"],
+    ["bootstrap", "gui/501", join(home, "Library", "LaunchAgents", "docket.plist")],
   ]);
   assert.equal(sleeps, 0);
 });
 
 test("install waits for the old job to exit before bootstrapping", async () => {
   stillRunning = 3;
-  const r = await hub(["service", "install"]);
+  const r = await docket(["service", "install"]);
   assert.equal(r.code, 0, r.err);
   assert.equal(sleeps, 3);
   assert.deepEqual(
@@ -93,32 +93,32 @@ test("install waits for the old job to exit before bootstrapping", async () => {
 });
 
 test("status reports running with its pid, and exits 1 when not installed", async () => {
-  const missing = await hub(["service", "status"]);
+  const missing = await docket(["service", "status"]);
   assert.equal(missing.code, 1);
-  assert.equal(missing.out, "hub service is not installed: hub service install");
-  printed = "gui/501/engineer-hub = {\n\tstate = running\n\tpid = 4242\n}";
-  const shown = await hub(["service", "status", "--json"]);
+  assert.equal(missing.out, "docket service is not installed: docket service install");
+  printed = "gui/501/docket = {\n\tstate = running\n\tpid = 4242\n}";
+  const shown = await docket(["service", "status", "--json"]);
   assert.equal(shown.code, 0);
   assert.deepEqual(JSON.parse(shown.out), {
     installed: true,
     running: true,
     state: "running",
     pid: 4242,
-    plist: join(home, "Library", "LaunchAgents", "engineer-hub.plist"),
+    plist: join(home, "Library", "LaunchAgents", "docket.plist"),
   });
 });
 
 test("uninstall stops the job and removes the LaunchAgent", async () => {
-  await hub(["service", "install"]);
-  const r = await hub(["service", "uninstall"]);
+  await docket(["service", "install"]);
+  const r = await docket(["service", "uninstall"]);
   assert.equal(r.code, 0, r.err);
-  assert.equal(existsSync(join(home, "Library", "LaunchAgents", "engineer-hub.plist")), false);
-  assert.deepEqual(calls.at(-1), ["bootout", "gui/501/engineer-hub"]);
+  assert.equal(existsSync(join(home, "Library", "LaunchAgents", "docket.plist")), false);
+  assert.deepEqual(calls.at(-1), ["bootout", "gui/501/docket"]);
 });
 
 test("off macOS the service command says to use your own supervisor", async () => {
-  const r = await hub(["service", "install"], fakeSystem("linux"));
+  const r = await docket(["service", "install"], fakeSystem("linux"));
   assert.equal(r.code, 1);
-  assert.match(r.err, /macOS only: run hub serve under your own supervisor/);
-  assert.equal((await hub(["service", "restart"])).code, 1);
+  assert.match(r.err, /macOS only: run docket serve under your own supervisor/);
+  assert.equal((await docket(["service", "restart"])).code, 1);
 });

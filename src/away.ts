@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import { type Ctx, openTickets } from "./commands.ts";
 import { all, type ItemRow, one, transaction } from "./db.ts";
 import { KEYCHAIN_SERVICE, lastLine, type System } from "./keys.ts";
-import { afterDuration, cut, HubError, nowIso } from "./util.ts";
+import { afterDuration, cut, DocketError, nowIso } from "./util.ts";
 
 export type AwayState = {
   lastPing: string | null;
@@ -16,7 +16,7 @@ export type Verdict = { ping: boolean; why: string };
 
 const WEBHOOK_ACCOUNT = "webhook";
 const KEYCHAIN_NOT_FOUND = 44;
-const WEBHOOK_ENV = "HUB_WEBHOOK_KEY";
+const WEBHOOK_ENV = "DOCKET_WEBHOOK_KEY";
 const COLLAPSE_MS = 2 * 3_600_000;
 const NS_PER_MS = 1_000_000;
 const JUDGE_TIMEOUT_MS = 90_000;
@@ -120,7 +120,7 @@ function gist(i: ItemRow): string {
   return cut(said, WHY_MAX);
 }
 
-export function countText(groups: Candidate[], head = "hub", note = ""): string {
+export function countText(groups: Candidate[], head = "docket", note = ""): string {
   const counts = new Map<string, number>();
   for (const g of groups) counts.set(labelOf(g.item), (counts.get(labelOf(g.item)) ?? 0) + 1);
   const parts = ["Fix now", "Reply"].filter((l) => counts.has(l)).map((l) => `${l} ${counts.get(l)}`);
@@ -203,7 +203,7 @@ function saveVerdicts(ctx: Ctx, groups: Candidate[], verdicts: Map<number, Verdi
   });
 }
 
-export function pingText(picks: { group: Candidate; why: string }[], head = "hub"): string {
+export function pingText(picks: { group: Candidate; why: string }[], head = "docket"): string {
   const lines = picks.map(({ group, why }) => lineOf(group, why));
   return [`${head}: ${picks.length} need you`, ...lines].join("\n");
 }
@@ -243,13 +243,13 @@ function sampleGroup(kind: string, place: string, author: string, count: number,
 export function sampleText(judged: boolean): string {
   const reply = sampleGroup("message", "#help-desk", "ana", 1, "can you confirm the app scopes?");
   const alert = sampleGroup("alert", "#alerts", "Grafana", 3, "API 5xx above 2%");
-  if (!judged) return countText([alert, reply, sampleGroup("message", "DM", "bo", 1, "got a minute?")], "hub test");
+  if (!judged) return countText([alert, reply, sampleGroup("message", "DM", "bo", 1, "got a minute?")], "docket test");
   return pingText(
     [
       { group: reply, why: "asks you to confirm app scopes" },
       { group: alert, why: "matches ENG-12 after web#123 merge" },
     ],
-    "hub test",
+    "docket test",
   );
 }
 
@@ -289,9 +289,9 @@ export async function postWebhook(sys: System, url: string, text: string): Promi
     });
     status = r.status;
   } catch {
-    throw new HubError("webhook post failed: no answer");
+    throw new DocketError("webhook post failed: no answer");
   }
-  if (status >= 400) throw new HubError(`webhook answered ${status}`);
+  if (status >= 400) throw new DocketError(`webhook answered ${status}`);
 }
 
 export class Away {
@@ -315,7 +315,7 @@ export class Away {
 
   async test(): Promise<string> {
     const url = await this.lookup();
-    if (url === null) throw new HubError(`no webhook URL: ${webhookCommand(this.sys.platform)}`);
+    if (url === null) throw new DocketError(`no webhook URL: ${webhookCommand(this.sys.platform)}`);
     const text = sampleText(this.ctx().config.judgeCommand.length > 0);
     await postWebhook(this.sys, url, text);
     return `posted ${text.split("\n")[0]}`;
@@ -331,10 +331,10 @@ export class Away {
         WEBHOOK_ACCOUNT,
       ]);
       if (r.code !== 0 && r.code !== KEYCHAIN_NOT_FOUND)
-        throw new HubError(lastLine(r.stderr) || "keychain delete failed");
+        throw new DocketError(lastLine(r.stderr) || "keychain delete failed");
     }
     if ((await this.lookup()) !== null)
-      throw new HubError(`${WEBHOOK_ENV} is set in hub's environment: unset it and restart hub`);
+      throw new DocketError(`${WEBHOOK_ENV} is set in docket's environment: unset it and restart docket`);
     return "webhook URL removed";
   }
 
@@ -368,7 +368,7 @@ export class Away {
     const text = await this.decide(c, groups);
     if (text === null) return;
     const url = await this.lookup();
-    if (url === null) throw new HubError(`no webhook URL: ${webhookCommand(this.sys.platform)}`);
+    if (url === null) throw new DocketError(`no webhook URL: ${webhookCommand(this.sys.platform)}`);
     await postWebhook(this.sys, url, text);
     saveAwayState(c, { ...awayState(c), lastPing: nowIso(c.now), lastText: text, error: null });
   }
@@ -379,7 +379,7 @@ export class Away {
     const verdicts = new Map<number, Verdict>();
     if (fresh.length > 0) {
       const judged = await this.judge(c, fresh);
-      if (judged === null) return countText(groups, "hub", ", judge failed");
+      if (judged === null) return countText(groups, "docket", ", judge failed");
       saveVerdicts(c, fresh, judged);
       for (const [id, v] of judged) verdicts.set(id, v);
     }

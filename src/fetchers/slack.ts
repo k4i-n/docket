@@ -4,7 +4,7 @@ import { all, type ItemRow, type WaitRow } from "../db.ts";
 import type { Fetched, Fetcher } from "../fetch.ts";
 import { findWay, HttpError, type KeySpec, keyedCall, type System, type Way } from "../keys.ts";
 import { workspaceOf } from "../slackteam.ts";
-import { clip, cut, HubError } from "../util.ts";
+import { clip, cut, DocketError } from "../util.ts";
 import { keyCheck, keyWay } from "./keyed.ts";
 
 const FIRST_LOOK_S = 2 * 86_400;
@@ -59,7 +59,7 @@ type User = {
 type Group = { id: string; handle: string; users?: string[] };
 type Answer = { ok: boolean; error?: string; needed?: string };
 
-class SlackError extends HubError {
+class SlackError extends DocketError {
   readonly code: string;
   readonly needed: string | null;
   constructor(method: string, code: string, needed: string | null) {

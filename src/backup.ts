@@ -3,12 +3,12 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { opensAs, SCHEMA_VERSION } from "./db.ts";
-import { HubError } from "./util.ts";
+import { DocketError } from "./util.ts";
 
 export type Backup = { name: string; path: string; size: number; at: string };
 export type BackupState = { at: string; name: string | null; error: string | null };
 
-const NAME = /^hub-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})(-before-(?:restore|delete|merge))?(-\d+)?\.db$/;
+const NAME = /^docket-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})(-before-(?:restore|delete|merge))?(-\d+)?\.db$/;
 
 export function backupDir(setting: string, dbPath: string): string {
   if (setting === "") return join(dirname(resolve(dbPath)), "backups");
@@ -39,8 +39,8 @@ export function filesOf(backupPath: string): string {
 
 export function backup(db: DatabaseSync, dir: string, files: string, now: Date, keep: number, suffix = ""): Backup {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
-  let name = `hub-${stamp(now)}${suffix}.db`;
-  for (let n = 2; existsSync(join(dir, name)); n++) name = `hub-${stamp(now)}${suffix}-${n}.db`;
+  let name = `docket-${stamp(now)}${suffix}.db`;
+  for (let n = 2; existsSync(join(dir, name)); n++) name = `docket-${stamp(now)}${suffix}-${n}.db`;
   const path = join(dir, name);
   db.prepare("VACUUM INTO ?").run(path);
   chmodSync(path, 0o600);
@@ -68,12 +68,12 @@ function schemaOf(path: string): string | undefined {
 }
 
 export function checkRestorable(dir: string, name: string): string {
-  if (!NAME.test(name)) throw new HubError(`${name} is not a backup name (hub backups lists them)`);
+  if (!NAME.test(name)) throw new DocketError(`${name} is not a backup name (docket backups lists them)`);
   const path = join(dir, name);
-  if (!existsSync(path)) throw new HubError(`no backup ${name} in ${dir}`);
+  if (!existsSync(path)) throw new DocketError(`no backup ${name} in ${dir}`);
   const schema = schemaOf(path);
   if (!opensAs(schema)) {
-    throw new HubError(`${name} has schema v${schema ?? "?"}, this hub needs v${SCHEMA_VERSION}`);
+    throw new DocketError(`${name} has schema v${schema ?? "?"}, this docket needs v${SCHEMA_VERSION}`);
   }
   return path;
 }

@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { Ctx, Result } from "./commands.ts";
 import { all, getTicket, one, type StepRow, transaction } from "./db.ts";
-import { HubError, nowIso, nowTs } from "./util.ts";
+import { DocketError, nowIso, nowTs } from "./util.ts";
 
 const MAX_TITLE = 240;
 const MAX_EVIDENCE = 2048;
@@ -29,14 +29,14 @@ function stepEvent(ctx: Ctx, id: string, text: string): void {
 }
 
 function checkTitle(title: string): void {
-  if (!title.trim()) throw new HubError("step title is empty");
-  if (title.length > MAX_TITLE) throw new HubError(`step title is ${title.length} chars (max ${MAX_TITLE})`);
+  if (!title.trim()) throw new DocketError("step title is empty");
+  if (title.length > MAX_TITLE) throw new DocketError(`step title is ${title.length} chars (max ${MAX_TITLE})`);
 }
 
 function getStep(ctx: Ctx, id: string, n: string): StepRow {
   getTicket(ctx.db, id);
   const step = one<StepRow>(ctx.db, "SELECT * FROM step WHERE ticket_id = ? AND n = ?", id, Number(n));
-  if (!step) throw new HubError(`no step ${n} on ${id} (hub steps ${id} lists them)`);
+  if (!step) throw new DocketError(`no step ${n} on ${id} (docket steps ${id} lists them)`);
   return step;
 }
 
@@ -53,7 +53,8 @@ export function add(ctx: Ctx, id: string, title: string, place: number | null = 
   checkTitle(title);
   getTicket(ctx.db, id);
   const last = one<{ n: number | null }>(ctx.db, "SELECT max(n) AS n FROM step WHERE ticket_id = ?", id)?.n ?? 0;
-  if (place !== null && !(Number.isInteger(place) && place >= 1)) throw new HubError("--at takes a step number from 1");
+  if (place !== null && !(Number.isInteger(place) && place >= 1))
+    throw new DocketError("--at takes a step number from 1");
   const n = place === null ? last + 1 : Math.min(place, last + 1);
   transaction(ctx.db, () => {
     shift(ctx, id, n, 1);
@@ -77,8 +78,8 @@ export function edit(ctx: Ctx, id: string, n: string, title: string): Result {
 
 export function start(ctx: Ctx, id: string, n: string): Result {
   const step = getStep(ctx, id, n);
-  if (step.done_at !== null) throw new HubError(`step ${n} on ${id} is already done`);
-  if (step.started_at !== null) throw new HubError(`step ${n} on ${id} is already started`);
+  if (step.done_at !== null) throw new DocketError(`step ${n} on ${id} is already done`);
+  if (step.started_at !== null) throw new DocketError(`step ${n} on ${id} is already started`);
   transaction(ctx.db, () => {
     ctx.db.prepare("UPDATE step SET started_at = ? WHERE id = ?").run(nowIso(ctx.now), step.id);
     stepEvent(ctx, id, `step ${step.n} started: ${step.title}`);
@@ -89,7 +90,7 @@ export function start(ctx: Ctx, id: string, n: string): Result {
 
 export function undo(ctx: Ctx, id: string, n: string): Result {
   const step = getStep(ctx, id, n);
-  if (step.done_at === null && step.started_at === null) throw new HubError(`step ${n} on ${id} is not started`);
+  if (step.done_at === null && step.started_at === null) throw new DocketError(`step ${n} on ${id} is not started`);
   const what = step.done_at === null ? "not started" : "not done";
   transaction(ctx.db, () => {
     ctx.db.prepare("UPDATE step SET done_at = NULL, started_at = NULL, evidence = NULL WHERE id = ?").run(step.id);
@@ -111,10 +112,10 @@ export function remove(ctx: Ctx, id: string, n: string): Result {
 
 export function done(ctx: Ctx, id: string, n: string, evidence: string | null): Result {
   if (evidence !== null && evidence.length > MAX_EVIDENCE) {
-    throw new HubError(`--evidence is ${evidence.length} chars (max ${MAX_EVIDENCE})`);
+    throw new DocketError(`--evidence is ${evidence.length} chars (max ${MAX_EVIDENCE})`);
   }
   const step = getStep(ctx, id, n);
-  if (step.done_at !== null) throw new HubError(`step ${n} on ${id} is already done`);
+  if (step.done_at !== null) throw new DocketError(`step ${n} on ${id} is already done`);
   const at = nowIso(ctx.now);
   transaction(ctx.db, () => {
     ctx.db

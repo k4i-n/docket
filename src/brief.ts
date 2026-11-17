@@ -89,7 +89,7 @@ export function brief(ctx: Ctx): Result {
       firstLine(d.body),
     ].join(" | ");
   const lines = [
-    `hub fetches itself, do not read: ${fetched.join(", ") || "none"}`,
+    `docket fetches itself, do not read: ${fetched.join(", ") || "none"}`,
     ...section(
       "sources",
       sources.map((s) => `${s.name} | since ${shown(s.last_sync)} | cursor ${s.cursor ?? "-"}`),

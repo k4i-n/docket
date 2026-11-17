@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { DEFAULTS, REVIEW_ASK, WORKSPACE } from "./config.ts";
-import { HubError, nowIso, nowTs } from "./util.ts";
+import { DocketError, nowIso, nowTs } from "./util.ts";
 
 export const SCHEMA_VERSION = "31";
 
@@ -438,8 +438,8 @@ export function openDb(path: string): DatabaseSync {
   }
   if (version === SCHEMA_VERSION) return db;
   db.close();
-  throw new HubError(
-    `${path} has schema v${version ?? "?"}, this hub needs v${SCHEMA_VERSION}: move the file aside and re-import`,
+  throw new DocketError(
+    `${path} has schema v${version ?? "?"}, this docket needs v${SCHEMA_VERSION}: move the file aside and re-import`,
   );
 }
 
@@ -471,20 +471,20 @@ export function getTicket(db: DatabaseSync, id: string): Ticket {
   const ticket = one<Ticket>(db, "SELECT * FROM ticket WHERE id = ?", id);
   if (ticket) return ticket;
   const renamed = one<{ value: string }>(db, "SELECT value FROM meta WHERE key = ?", `moved-id:${id}`)?.value;
-  if (renamed !== undefined) throw new HubError(`${id} is now ${renamed}: use ${renamed}`);
-  throw new HubError(`no ticket ${id} (hub board lists them; hub ticket-new creates one)`);
+  if (renamed !== undefined) throw new DocketError(`${id} is now ${renamed}: use ${renamed}`);
+  throw new DocketError(`no ticket ${id} (docket board lists them; docket ticket-new creates one)`);
 }
 
 export function checkLimit(field: string, value: string, limits: Record<string, number>): void {
   const limit = limits[field];
   if (limit === undefined || value.length <= limit) return;
-  throw new HubError(
-    `${field} is ${value.length} chars (max ${limit}): put the detail in a note (hub note) or the log (hub log) and keep ${field} to one line`,
+  throw new DocketError(
+    `${field} is ${value.length} chars (max ${limit}): put the detail in a note (docket note) or the log (docket log) and keep ${field} to one line`,
   );
 }
 
 export function ftsQuery(input: string): string {
   const tokens = input.split(/\s+/).filter((t) => t.length > 0);
-  if (tokens.length === 0) throw new HubError("search needs a query");
+  if (tokens.length === 0) throw new DocketError("search needs a query");
   return tokens.map((t) => `"${t.replaceAll('"', '""')}"*`).join(" ");
 }

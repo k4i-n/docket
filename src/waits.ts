@@ -1,6 +1,6 @@
 import type { Ctx, Result } from "./commands.ts";
 import { all, getTicket, one, transaction, type WaitRow } from "./db.ts";
-import { afterDuration, HubError, laterTime, nowIso, nowTs } from "./util.ts";
+import { afterDuration, DocketError, laterTime, nowIso, nowTs } from "./util.ts";
 
 const MAX_WHO = 120;
 const MAX_URL = 2048;
@@ -23,8 +23,8 @@ function waitLine(ctx: Ctx, w: WaitRow): string {
 }
 
 export function wait(ctx: Ctx, id: string, who: string, url: string, ping: string | null): Result {
-  if (!who.trim() || who.length > MAX_WHO) throw new HubError(`who must be 1 to ${MAX_WHO} chars`);
-  if (url.length > MAX_URL) throw new HubError(`url is ${url.length} chars (max ${MAX_URL})`);
+  if (!who.trim() || who.length > MAX_WHO) throw new DocketError(`who must be 1 to ${MAX_WHO} chars`);
+  if (url.length > MAX_URL) throw new DocketError(`url is ${url.length} chars (max ${MAX_URL})`);
   getTicket(ctx.db, id);
   const after = ping === null ? null : afterDuration(ctx.now, ping, "--ping-after");
   const at = nowIso(ctx.now);
@@ -54,10 +54,10 @@ export function wait(ctx: Ctx, id: string, who: string, url: string, ping: strin
 }
 
 export function edit(ctx: Ctx, key: string, who: string | null, ping: string | null): Result {
-  if (who === null && ping === null) throw new HubError("give who or ping_after (--who, --ping-after)");
-  if (who !== null && (!who.trim() || who.length > MAX_WHO)) throw new HubError(`who must be 1 to ${MAX_WHO} chars`);
+  if (who === null && ping === null) throw new DocketError("give who or ping_after (--who, --ping-after)");
+  if (who !== null && (!who.trim() || who.length > MAX_WHO)) throw new DocketError(`who must be 1 to ${MAX_WHO} chars`);
   const w = openWait(ctx, key);
-  if (w.closed_at !== null) throw new HubError(`wait #${w.id} is closed`);
+  if (w.closed_at !== null) throw new DocketError(`wait #${w.id} is closed`);
   const after = ping === null ? w.ping_after : afterDuration(ctx.now, ping, "--ping-after");
   ctx.db.prepare("UPDATE wait SET who = ?, ping_after = ? WHERE id = ?").run(who ?? w.who, after, w.id);
   const changed = { ...w, who: who ?? w.who, ping_after: after };
@@ -68,13 +68,13 @@ function openWait(ctx: Ctx, key: string): WaitRow {
   const row = /^\d+$/.test(key)
     ? one<WaitRow>(ctx.db, "SELECT * FROM wait WHERE id = ?", Number(key))
     : one<WaitRow>(ctx.db, "SELECT * FROM wait WHERE url = ? ORDER BY closed_at IS NOT NULL, id DESC", key);
-  if (!row) throw new HubError(`no wait ${key} (hub waits lists them)`);
+  if (!row) throw new DocketError(`no wait ${key} (docket waits lists them)`);
   return row;
 }
 
 export function pinged(ctx: Ctx, key: string, again: string): Result {
   const w = openWait(ctx, key);
-  if (w.closed_at !== null) throw new HubError(`wait #${w.id} is closed`);
+  if (w.closed_at !== null) throw new DocketError(`wait #${w.id} is closed`);
   const after = laterTime(ctx.now, again, ctx.config.timezone, ctx.config.laterHour, "--for");
   const at = nowIso(ctx.now);
   transaction(ctx.db, () => {
@@ -94,10 +94,10 @@ export function pinged(ctx: Ctx, key: string, again: string): Result {
 
 export function unpinged(ctx: Ctx, key: string, pingAfter: string | null, pingedAt: string | null): Result {
   const w = openWait(ctx, key);
-  if (w.closed_at !== null) throw new HubError(`wait #${w.id} is closed`);
-  if (w.pinged_at === null) throw new HubError(`wait #${w.id} was not pinged`);
+  if (w.closed_at !== null) throw new DocketError(`wait #${w.id} is closed`);
+  if (w.pinged_at === null) throw new DocketError(`wait #${w.id} was not pinged`);
   for (const value of [pingAfter, pingedAt])
-    if (value !== null && Number.isNaN(Date.parse(value))) throw new HubError(`not a time: ${value}`);
+    if (value !== null && Number.isNaN(Date.parse(value))) throw new DocketError(`not a time: ${value}`);
   const at = nowIso(ctx.now);
   transaction(ctx.db, () => {
     ctx.db.prepare("UPDATE wait SET ping_after = ?, pinged_at = ? WHERE id = ?").run(pingAfter, pingedAt, w.id);
@@ -122,7 +122,7 @@ export function closeWait(ctx: Ctx, key: string): Result {
   const rows = /^\d+$/.test(key)
     ? all<WaitRow>(ctx.db, "SELECT * FROM wait WHERE id = ? AND closed_at IS NULL", Number(key))
     : all<WaitRow>(ctx.db, "SELECT * FROM wait WHERE url = ? AND closed_at IS NULL", key);
-  if (rows.length === 0) throw new HubError(`no open wait ${key} (hub waits lists them)`);
+  if (rows.length === 0) throw new DocketError(`no open wait ${key} (docket waits lists them)`);
   const at = nowIso(ctx.now);
   transaction(ctx.db, () => {
     for (const w of rows) ctx.db.prepare("UPDATE wait SET closed_at = ? WHERE id = ?").run(at, w.id);

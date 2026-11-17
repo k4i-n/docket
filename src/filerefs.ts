@@ -3,7 +3,7 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import { type Ctx, event, type Result } from "./commands.ts";
 import { all } from "./db.ts";
 import { addFile, listFiles } from "./files.ts";
-import { HubError, nowIso } from "./util.ts";
+import { DocketError, nowIso } from "./util.ts";
 
 const BLOCK = /^Plan files \(source of truth stays in [^)]*\):?\s*$/;
 const ENTRY = /^\s*-\s+`([^`]+)`\s*$/;
@@ -36,7 +36,7 @@ function parse(note: NoteHit, root: string): Parsed | null {
     if (m === null) continue;
     const path = (m[1] ?? "").replace(/\/+$/, "");
     const source = resolve(root, path);
-    if (!source.startsWith(root + sep)) throw new HubError(`${path} on ${note.ticket_id} is outside ${root}`);
+    if (!source.startsWith(root + sep)) throw new DocketError(`${path} on ${note.ticket_id} is outside ${root}`);
     refs.push({ path, source });
     end = i;
   }
@@ -55,7 +55,7 @@ function without(body: string, start: number, end: number, insert: string[]): st
 
 export function planRefs(ctx: Ctx, from: string): RefPlan {
   const root = resolve(from);
-  if (!existsSync(root)) throw new HubError(`no folder ${root}`);
+  if (!existsSync(root)) throw new DocketError(`no folder ${root}`);
   const tickets = new Set(all<{ id: string }>(ctx.db, "SELECT id FROM ticket").map((t) => t.id));
   const hits = all<NoteHit>(
     ctx.db,
@@ -112,7 +112,7 @@ export function planRefs(ctx: Ctx, from: string): RefPlan {
 
 export function applyRefs(ctx: Ctx, plan: RefPlan): void {
   if (plan.missing.length > 0 || plan.clashes.length > 0) {
-    throw new HubError("fix the missing paths and name clashes the dry run lists, then apply again");
+    throw new DocketError("fix the missing paths and name clashes the dry run lists, then apply again");
   }
   for (const m of plan.moves.filter((m) => !m.done)) {
     addFile(ctx.files, m.ticket, m.source, m.dest, true);

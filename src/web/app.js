@@ -1,4 +1,4 @@
-const token = document.querySelector('meta[name="hub-token"]').content;
+const token = document.querySelector('meta[name="docket-token"]').content;
 const app = document.getElementById("app");
 const toasts = document.querySelector(".toasts");
 const newsBox = document.querySelector(".news");
@@ -100,7 +100,7 @@ function announce(fresh) {
   if (!document.hidden && document.hasFocus()) return;
   if (Notification.permission !== "granted") return;
   for (const row of news.slice(0, NEWS_SHOWN)) {
-    const n = new Notification(`${row.what} · EngineerHub`, { body: row.title, tag: row.key });
+    const n = new Notification(`${row.what} · Docket`, { body: row.title, tag: row.key });
     n.onclick = () => {
       window.focus();
       openNews(row.key);
@@ -199,14 +199,14 @@ const LEAVE_MS = 4000;
 const leaving = new Map();
 
 function foldGroups() {
-  const closed = new Set(stored("hub.closedGroups", []));
+  const closed = new Set(stored("docket.closedGroups", []));
   for (const g of app.querySelectorAll("details.ngroup")) g.open = !closed.has(g.dataset.group);
-  const shut = new Set(stored("hub.closedTicketGroups", []));
+  const shut = new Set(stored("docket.closedTicketGroups", []));
   for (const g of app.querySelectorAll("details.tgroup")) g.open = !shut.has(g.dataset.group);
 }
 
 function foldFolders() {
-  const open = new Set(stored("hub.openFolders", []));
+  const open = new Set(stored("docket.openFolders", []));
   for (const d of app.querySelectorAll("li.folder > details")) d.open = open.has(d.dataset.key);
 }
 
@@ -221,16 +221,16 @@ function setFold(b, folded) {
 }
 
 function saveFold(b, folded) {
-  const closed = new Set(stored("hub.closedSections", []));
+  const closed = new Set(stored("docket.closedSections", []));
   const key = sectionKey(b.dataset.fold);
   if (folded) closed.add(key);
   else closed.delete(key);
-  store("hub.closedSections", [...closed]);
+  store("docket.closedSections", [...closed]);
   setFold(b, folded);
 }
 
 function foldSections() {
-  const closed = new Set(stored("hub.closedSections", []));
+  const closed = new Set(stored("docket.closedSections", []));
   for (const b of app.querySelectorAll("button[data-fold]")) setFold(b, closed.has(sectionKey(b.dataset.fold)));
 }
 
@@ -258,7 +258,7 @@ function stay(key) {
 }
 
 function foldToday() {
-  const expanded = stored("hub.todayExpanded", false);
+  const expanded = stored("docket.todayExpanded", false);
   const bar = app.querySelector('[data-tabs="today"]');
   const all = bar !== null && currentTab(bar) === "all";
   for (const b of app.querySelectorAll('[data-key="today"] .more-btn')) b.remove();
@@ -283,7 +283,7 @@ function foldToday() {
 }
 
 function applyWorkspace() {
-  const ws = stored("hub.ws", null);
+  const ws = stored("docket.ws", null);
   for (const li of app.querySelectorAll("li[data-ws]"))
     li.classList.toggle("ws-hidden", ws !== null && li.dataset.ws !== ws);
   app.querySelector(".ws-on")?.remove();
@@ -468,7 +468,7 @@ async function api(method, path, body) {
     cache: "no-store",
     headers: {
       authorization: `Bearer ${token}`,
-      "x-hub-actor": "human",
+      "x-docket-actor": "human",
       ...(body ? { "content-type": "application/json" } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
@@ -511,8 +511,8 @@ async function runUndo(steps) {
 
 function pendingUndo() {
   try {
-    const raw = sessionStorage.getItem("hub.undo");
-    sessionStorage.removeItem("hub.undo");
+    const raw = sessionStorage.getItem("docket.undo");
+    sessionStorage.removeItem("docket.undo");
     const steps = raw ? JSON.parse(raw) : null;
     if (steps) offerUndo(steps);
   } catch {}
@@ -534,7 +534,7 @@ async function act(button) {
     const result = await r.json().catch(() => ({}));
     const steps = undoSteps(name, data, result);
     if (data.go !== undefined) {
-      if (steps) keep("hub.undo", steps);
+      if (steps) keep("docket.undo", steps);
       location.href = data.go.replace("{value}", encodeURIComponent(data.value ?? ""));
       return;
     }
@@ -559,7 +559,7 @@ setInterval(tick, 1000);
 
 function currentTab(bar) {
   const buttons = [...bar.querySelectorAll("[data-tab]")];
-  const saved = stored(`hub.tab.${bar.dataset.tabs}`, null);
+  const saved = stored(`docket.tab.${bar.dataset.tabs}`, null);
   return buttons.some((b) => b.dataset.tab === saved) ? saved : buttons[0]?.dataset.tab;
 }
 
@@ -799,12 +799,12 @@ document.addEventListener("click", async (e) => {
   }
   const b = e.target.closest("button");
   if (b?.dataset.todayToggle !== undefined) {
-    store("hub.todayExpanded", !stored("hub.todayExpanded", false));
+    store("docket.todayExpanded", !stored("docket.todayExpanded", false));
     refresh();
     return;
   }
   if (b?.dataset.fold !== undefined) {
-    saveFold(b, !stored("hub.closedSections", []).includes(sectionKey(b.dataset.fold)));
+    saveFold(b, !stored("docket.closedSections", []).includes(sectionKey(b.dataset.fold)));
     return;
   }
   if (b?.dataset.foldToggle !== undefined) {
@@ -817,13 +817,13 @@ document.addEventListener("click", async (e) => {
     if (fold) saveFold(fold, false);
     const group = b.closest("details.ngroup");
     if (group && !group.open) group.open = true;
-    store(`hub.tab.${b.closest("[data-tabs]")?.dataset.tabs}`, b.dataset.tab);
+    store(`docket.tab.${b.closest("[data-tabs]")?.dataset.tabs}`, b.dataset.tab);
     applyTab();
     foldToday();
     return;
   }
   if (b?.dataset.wsFilter !== undefined) {
-    store("hub.ws", stored("hub.ws", null) === b.dataset.wsFilter ? null : b.dataset.wsFilter);
+    store("docket.ws", stored("docket.ws", null) === b.dataset.wsFilter ? null : b.dataset.wsFilter);
     applyWorkspace();
     return;
   }
@@ -984,16 +984,16 @@ document.addEventListener(
     const g = e.target;
     if (!(g instanceof HTMLDetailsElement)) return;
     if (g.parentElement?.classList.contains("folder")) {
-      const open = new Set(stored("hub.openFolders", []));
+      const open = new Set(stored("docket.openFolders", []));
       if (g.open) open.add(g.dataset.key);
       else open.delete(g.dataset.key);
-      store("hub.openFolders", [...open]);
+      store("docket.openFolders", [...open]);
       return;
     }
     const key = g.classList.contains("ngroup")
-      ? "hub.closedGroups"
+      ? "docket.closedGroups"
       : g.classList.contains("tgroup")
-        ? "hub.closedTicketGroups"
+        ? "docket.closedTicketGroups"
         : null;
     if (key === null) return;
     const closed = new Set(stored(key, []));
@@ -1115,7 +1115,7 @@ function onEvent(type) {
 }
 
 // Chrome allows 6 connections per host; one stream per browser, held by whichever tab has the lock, relayed to the rest.
-const relay = "BroadcastChannel" in window ? new BroadcastChannel("hub-events") : null;
+const relay = "BroadcastChannel" in window ? new BroadcastChannel("docket-events") : null;
 function listen() {
   const events = new EventSource("/events");
   for (const type of ["change", "open", "error"]) {
@@ -1127,7 +1127,7 @@ function listen() {
 }
 relay?.addEventListener("message", (e) => onEvent(e.data));
 if (relay && navigator.locks) {
-  navigator.locks.request("hub-events", () => {
+  navigator.locks.request("docket-events", () => {
     listen();
     return new Promise(() => {});
   });

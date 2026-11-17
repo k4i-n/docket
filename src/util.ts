@@ -1,4 +1,4 @@
-export class HubError extends Error {}
+export class DocketError extends Error {}
 
 type Parts = { year: string; month: string; day: string; hour: string; minute: string };
 
@@ -43,7 +43,8 @@ const UNIT_MS: Record<string, number> = { m: 60_000, h: 3_600_000, d: 86_400_000
 export function afterDuration(now: Date, value: string, flag: string): string {
   const match = DURATION.exec(value);
   const unit = UNIT_MS[match?.[2] ?? ""];
-  if (!match || unit === undefined) throw new HubError(`${flag} takes a duration such as 30m, 4h or 2d, not ${value}`);
+  if (!match || unit === undefined)
+    throw new DocketError(`${flag} takes a duration such as 30m, 4h or 2d, not ${value}`);
   return new Date(now.getTime() + Number(match[1]) * unit).toISOString();
 }
 
@@ -59,10 +60,12 @@ export function sendTime(now: Date, value: string, timezone: string, hour: numbe
   const at = AT.exec(value);
   if (at === null) {
     if (value === "tomorrow" || DURATION.test(value)) return laterTime(now, value, timezone, hour, flag);
-    throw new HubError(`${flag} takes 30m, 4h, 2d, tomorrow, HH:MM, tomorrow HH:MM or YYYY-MM-DD HH:MM, not ${value}`);
+    throw new DocketError(
+      `${flag} takes 30m, 4h, 2d, tomorrow, HH:MM, tomorrow HH:MM or YYYY-MM-DD HH:MM, not ${value}`,
+    );
   }
   const [h, m] = [Number(at[2]), Number(at[3])];
-  if (h > 23 || m > 59) throw new HubError(`${flag} has no time ${at[2]}:${at[3]}`);
+  if (h > 23 || m > 59) throw new DocketError(`${flag} has no time ${at[2]}:${at[3]}`);
   const day = today(now, timezone);
   const date = at[1] === "tomorrow" ? shiftDate(day, 1) : at[1] === undefined || at[1] === "today" ? day : at[1];
   const time = (d: string) => Date.parse(startOfDayIso(d, timezone)) + h * 3_600_000 + m * 60_000;
@@ -105,9 +108,9 @@ export function pastTime(now: Date, value: string, timezone: string, flag: strin
   const at = PAST.exec(value.trim());
   const [h, m] = [Number(at?.[2] ?? 0), Number(at?.[3] ?? 0)];
   if (!at?.[1] || !isDate(at[1]) || h > 23 || m > 59)
-    throw new HubError(`${flag} takes YYYY-MM-DD or YYYY-MM-DD HH:MM, not ${value}`);
+    throw new DocketError(`${flag} takes YYYY-MM-DD or YYYY-MM-DD HH:MM, not ${value}`);
   const when = Date.parse(startOfDayIso(at[1], timezone)) + h * 3_600_000 + m * 60_000;
-  if (when > now.getTime()) throw new HubError(`${flag} cannot be in the future: ${value}`);
+  if (when > now.getTime()) throw new DocketError(`${flag} cannot be in the future: ${value}`);
   return new Date(when).toISOString();
 }
 
@@ -115,7 +118,7 @@ export function sinceDate(arg: string, now: Date, timezone: string): string {
   if (arg === "today") return today(now, timezone);
   if (arg === "yesterday") return shiftDate(today(now, timezone), -1);
   if (DATE.test(arg)) return arg;
-  throw new HubError(`--since takes YYYY-MM-DD, today or yesterday, not ${arg}`);
+  throw new DocketError(`--since takes YYYY-MM-DD, today or yesterday, not ${arg}`);
 }
 
 export function startOfDayIso(date: string, timezone: string): string {

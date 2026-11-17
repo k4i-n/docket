@@ -31,7 +31,7 @@ let now = NOW;
 let stdin = "";
 let server: Server;
 
-async function hub(...argv: string[]): Promise<Out> {
+async function docket(...argv: string[]): Promise<Out> {
   let out = "";
   let err = "";
   const io: Io = {
@@ -42,7 +42,7 @@ async function hub(...argv: string[]): Promise<Out> {
       err += text;
     },
     readStdin: () => stdin,
-    env: { HUB_DB: dbFile, HUB_URL: server.url },
+    env: { DOCKET_DB: dbFile, DOCKET_URL: server.url },
     now: () => now,
   };
   const code = await run(argv, io);
@@ -50,8 +50,8 @@ async function hub(...argv: string[]): Promise<Out> {
 }
 
 async function ok(...argv: string[]): Promise<string> {
-  const result = await hub(...argv);
-  assert.equal(result.code, 0, `hub ${argv.join(" ")} failed: ${result.err}`);
+  const result = await docket(...argv);
+  assert.equal(result.code, 0, `docket ${argv.join(" ")} failed: ${result.err}`);
   return result.out;
 }
 
@@ -115,8 +115,8 @@ type ImportJson = {
 const EXPECTED: Counts = { tickets: 2, events: 3, notes: 10, drafts: 2, links: 2, days: 1 };
 
 beforeEach(async () => {
-  dir = mkdtempSync(join(tmpdir(), "hub-test-"));
-  dbFile = join(dir, "hub.db");
+  dir = mkdtempSync(join(tmpdir(), "docket-test-"));
+  dbFile = join(dir, "docket.db");
   now = NOW;
   stdin = "";
   server = await serve({ dbPath: dbFile, port: 0, now: () => now, env: {}, fetchers: [] });
@@ -158,7 +158,7 @@ describe("import", () => {
 
   test("a ticket file with no title heading is titled from its name without the id, and the report lists it", async () => {
     await configure();
-    const root = mkdtempSync(join(tmpdir(), "hub-root-"));
+    const root = mkdtempSync(join(tmpdir(), "docket-root-"));
     try {
       mkdirSync(join(root, "tasks", "todo"), { recursive: true });
       writeFileSync(join(root, "tasks", "todo", "ENG-9-retire-old_watch.md"), "Status: open\n");
@@ -174,7 +174,7 @@ describe("import", () => {
         { id: "ENG-9", title: "retire old watch" },
       ]);
       await ok("set", "ENG-8", "title", "ENG-8 real title");
-      assert.match((await hub("lint")).out, /^ENG-8: title starts with the ticket id; set the real title$/m);
+      assert.match((await docket("lint")).out, /^ENG-8: title starts with the ticket id; set the real title$/m);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -283,7 +283,7 @@ describe("import", () => {
   });
 
   test("a missing root is an error", async () => {
-    const result = await hub("import", "--root", join(dir, "nope"));
+    const result = await docket("import", "--root", join(dir, "nope"));
     assert.equal(result.code, 1);
     assert.match(result.err, /is not a folder/);
   });
@@ -292,11 +292,11 @@ describe("import", () => {
 describe("writes", () => {
   test("set refuses an oversize value with the documented message", async () => {
     await imported();
-    const result = await hub("set", "ENG-7", "next", "x".repeat(241));
+    const result = await docket("set", "ENG-7", "next", "x".repeat(241));
     assert.equal(result.code, 1);
     assert.equal(
       result.err,
-      "next is 241 chars (max 240): put the detail in a note (hub note) or the log (hub log) and keep next to one line",
+      "next is 241 chars (max 240): put the detail in a note (docket note) or the log (docket log) and keep next to one line",
     );
   });
 
@@ -317,7 +317,7 @@ describe("writes", () => {
       sql<{ p: string | null }>("SELECT tracker_priority AS p FROM ticket WHERE id = 'ENG-7'")[0]?.p;
     assert.equal(priority(), "High");
     assert.match(
-      (await hub("set", "ENG-7", "priority", "soon")).err,
+      (await docket("set", "ENG-7", "priority", "soon")).err,
       /priority must be one of Urgent, High, Medium, Low/,
     );
     assert.equal(priority(), "High");
@@ -334,9 +334,9 @@ describe("writes", () => {
     assert.deepEqual(row(), { updated: "2026-06-19", updated_at: "2026-06-19T00:30:00.000Z" });
     await ok("set", "ENG-7", "updated", "2026-07-19");
     assert.deepEqual(row(), { updated: "2026-07-19", updated_at: "2026-07-18T15:00:00.000Z" });
-    assert.match((await hub("set", "ENG-7", "updated", "2026-08-03")).err, /updated cannot be in the future/);
+    assert.match((await docket("set", "ENG-7", "updated", "2026-08-03")).err, /updated cannot be in the future/);
     assert.match(
-      (await hub("set", "ENG-7", "updated", "last week")).err,
+      (await docket("set", "ENG-7", "updated", "last week")).err,
       /updated takes YYYY-MM-DD or YYYY-MM-DD HH:MM/,
     );
     assert.deepEqual(row(), { updated: "2026-07-19", updated_at: "2026-07-18T15:00:00.000Z" });
@@ -344,8 +344,8 @@ describe("writes", () => {
 
   test("set refuses an unknown field and an unknown ticket", async () => {
     await imported();
-    assert.match((await hub("set", "ENG-7", "colour", "x")).err, /unknown body field colour \(title, status, repo/);
-    assert.match((await hub("set", "ENG-1", "next", "x")).err, /no ticket ENG-1/);
+    assert.match((await docket("set", "ENG-7", "colour", "x")).err, /unknown body field colour \(title, status, repo/);
+    assert.match((await docket("set", "ENG-1", "next", "x")).err, /no ticket ENG-1/);
   });
 
   test("log stamps the config timezone and events lists newest first", async () => {
@@ -354,7 +354,7 @@ describe("writes", () => {
     await ok("log", "ENG-7", "measured 40 exports per minute", "--kind", "reading");
     const events = await ok("events", "ENG-7");
     assert.equal(events.split("\n")[0], "2026-08-01 08:30 [reading] measured 40 exports per minute");
-    assert.match((await hub("log", "ENG-7", "x", "--kind", "chat")).err, /--kind must be one of/);
+    assert.match((await docket("log", "ENG-7", "x", "--kind", "chat")).err, /--kind must be one of/);
   });
 
   test("note, draft, posted and day set round-trip through the DB", async () => {
@@ -398,7 +398,7 @@ describe("writes", () => {
     assert.equal(await ok("unposted", "ENG-7", "ask product"), 'ENG-7 draft "ask product" not sent');
     assert.equal(await ok("drafts", "ENG-7"), "ask product | draft | #product");
     assert.equal(await ok("draft-show", "ENG-7", "ask product"), "Can we cap exports at 10 a minute?");
-    assert.match((await hub("unposted", "ENG-7", "ask product")).err, /is not sent/);
+    assert.match((await docket("unposted", "ENG-7", "ask product")).err, /is not sent/);
     await ok("posted", "ENG-7", "ask product");
 
     stdin = "Second try: cap at 20?";
@@ -409,9 +409,9 @@ describe("writes", () => {
   test("ticket-new validates the id and dir, move changes the dir", async () => {
     await imported();
     await ok("ticket-new", "NEW-export-audit", "Audit export usage");
-    assert.match((await hub("ticket-new", "bad id", "x")).err, /matches neither/);
-    assert.match((await hub("ticket-new", "ENG-7", "dup")).err, /already exists/);
-    assert.match((await hub("ticket-new", "ENG-8", "x", "--dir", "later")).err, /dir must be one of/);
+    assert.match((await docket("ticket-new", "bad id", "x")).err, /matches neither/);
+    assert.match((await docket("ticket-new", "ENG-7", "dup")).err, /already exists/);
+    assert.match((await docket("ticket-new", "ENG-8", "x", "--dir", "later")).err, /dir must be one of/);
     await ok("move", "NEW-export-audit", "inprogress");
     assert.equal(sql<{ dir: string }>("SELECT dir FROM ticket WHERE id = 'NEW-export-audit'")[0]?.dir, "inprogress");
   });
@@ -425,7 +425,7 @@ describe("title and rename", () => {
       sql<{ title: string }>("SELECT title FROM ticket WHERE id = 'ENG-7'")[0]?.title,
       "Export audit, all regions",
     );
-    assert.match((await hub("set", "ENG-7", "title", " ")).err, /title is empty/);
+    assert.match((await docket("set", "ENG-7", "title", " ")).err, /title is empty/);
   });
 
   test("rename moves every row and pin to the new id, keeps search, and the old id names the new one", async () => {
@@ -455,13 +455,13 @@ describe("title and rename", () => {
     );
     assert.match(await ok("events", "ENG-42", "-n", "1"), /renamed from NEW-sessions$/);
     assert.match(await ok("search", "middleware"), /ENG-42/);
-    assert.match((await hub("log", "NEW-sessions", "late write")).err, /NEW-sessions is now ENG-42: use ENG-42/);
+    assert.match((await docket("log", "NEW-sessions", "late write")).err, /NEW-sessions is now ENG-42: use ENG-42/);
 
-    assert.match((await hub("rename", "ENG-42", "bad id")).err, /matches neither/);
+    assert.match((await docket("rename", "ENG-42", "bad id")).err, /matches neither/);
     await ok("ticket-new", "ENG-43", "Other");
-    assert.match((await hub("rename", "ENG-42", "ENG-43")).err, /ticket ENG-43 already exists/);
+    assert.match((await docket("rename", "ENG-42", "ENG-43")).err, /ticket ENG-43 already exists/);
     await ok("rename", "ENG-42", "ENG-44");
-    assert.match((await hub("ticket", "NEW-sessions")).err, /NEW-sessions is now ENG-44/);
+    assert.match((await docket("ticket", "NEW-sessions")).err, /NEW-sessions is now ENG-44/);
   });
 });
 
@@ -484,24 +484,27 @@ describe("delete and merge", () => {
   test("delete backs up, removes the ticket's own rows and pins, and leaves its items unattached", async () => {
     await filled("ENG-42", "write the migration");
     await ok("rename", "ENG-42", "ENG-43");
-    assert.match(await ok("ticket-delete", "ENG-43"), /^ENG-43 deleted \(backup hub-\d{8}-\d{6}-before-delete\.db\)$/m);
+    assert.match(
+      await ok("ticket-delete", "ENG-43"),
+      /^ENG-43 deleted \(backup docket-\d{8}-\d{6}-before-delete\.db\)$/m,
+    );
     for (const table of ["event", "note", "draft", "wait", "step", "item"])
       assert.equal(count(table, "ENG-43"), 0, table);
     assert.equal(sql<{ n: number }>("SELECT count(*) AS n FROM item WHERE ticket_id IS NULL")[0]?.n, 1);
     assert.deepEqual(sql("SELECT key FROM pin"), []);
-    assert.match((await hub("ticket", "ENG-43")).err, /no ticket ENG-43/);
-    assert.match((await hub("ticket", "ENG-42")).err, /no ticket ENG-42/);
-    assert.match(await ok("backups"), /hub-\d{8}-\d{6}-before-delete\.db/);
+    assert.match((await docket("ticket", "ENG-43")).err, /no ticket ENG-43/);
+    assert.match((await docket("ticket", "ENG-42")).err, /no ticket ENG-42/);
+    assert.match(await ok("backups"), /docket-\d{8}-\d{6}-before-delete\.db/);
     await ok("ticket-new", "ENG-44", "Again");
     assert.match(await ok("ticket-delete", "ENG-44"), /before-delete-2\.db\)$/m);
-    assert.match((await hub("ticket-delete", "ENG-45")).err, /no ticket ENG-45/);
+    assert.match((await docket("ticket-delete", "ENG-45")).err, /no ticket ENG-45/);
   });
 
   test("merge moves every row into the other ticket, renames clashes, appends steps, and the old id names the new one", async () => {
     await filled("ENG-41", "read the code");
     await filled("ENG-42", "write the migration");
     await ok("step", "add", "ENG-41", "ship it");
-    assert.match((await hub("merge", "ENG-42", "ENG-42")).err, /cannot merge into itself/);
+    assert.match((await docket("merge", "ENG-42", "ENG-42")).err, /cannot merge into itself/);
     assert.match(await ok("merge", "ENG-41", "ENG-42"), /^ENG-41 merged into ENG-42 \(backup /m);
     assert.deepEqual(
       sql<{ title: string }>("SELECT title FROM note WHERE ticket_id = 'ENG-42' ORDER BY position").map((n) => n.title),
@@ -529,7 +532,7 @@ describe("delete and merge", () => {
       ["gate-ENG-42", "match-ENG-42-M1"],
     );
     assert.equal(sql<{ n: number }>("SELECT count(*) AS n FROM ticket WHERE id = 'ENG-41'")[0]?.n, 0);
-    assert.match((await hub("log", "ENG-41", "late")).err, /ENG-41 is now ENG-42/);
+    assert.match((await docket("log", "ENG-41", "late")).err, /ENG-41 is now ENG-42/);
   });
 });
 
@@ -555,11 +558,11 @@ describe("files", () => {
     assert.match(text, /^plan\.md {2}6 B {2}\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/m);
     assert.match(await ok("ticket", "ENG-1"), new RegExp(`^files: 3 in ${folder("ENG-1")}$`, "m"));
 
-    assert.match((await hub("file", "add", "ENG-1", join(src, "plan.md"))).err, /plan\.md already exists on ENG-1/);
-    assert.match((await hub("file", "add", "ENG-1", join(src, "nope.md"))).err, /no file or folder/);
+    assert.match((await docket("file", "add", "ENG-1", join(src, "plan.md"))).err, /plan\.md already exists on ENG-1/);
+    assert.match((await docket("file", "add", "ENG-1", join(src, "nope.md"))).err, /no file or folder/);
     for (const bad of ["../x.md", "/etc/x", ".git/x", "a/../../x"])
-      assert.match((await hub("file", "add", "ENG-1", join(src, "plan.md"), "--as", bad)).err, /not a path inside/);
-    assert.match((await hub("file", "add", "ENG-9", join(src, "plan.md"))).err, /no ticket ENG-9/);
+      assert.match((await docket("file", "add", "ENG-1", join(src, "plan.md"), "--as", bad)).err, /not a path inside/);
+    assert.match((await docket("file", "add", "ENG-9", join(src, "plan.md"))).err, /no ticket ENG-9/);
 
     await ok("file", "add", "ENG-1", join(src, "plan.md"), "--as", "moved.md", "--move");
     assert.equal(existsSync(join(src, "plan.md")), false);
@@ -567,7 +570,7 @@ describe("files", () => {
 
     await ok("file", "rm", "ENG-1", "research");
     assert.deepEqual(await listed("ENG-1"), ["moved.md", "old/plan-v1.md", "plan.md"]);
-    assert.match((await hub("file", "rm", "ENG-1", "research")).err, /no file research on ENG-1/);
+    assert.match((await docket("file", "rm", "ENG-1", "research")).err, /no file research on ENG-1/);
     assert.deepEqual(
       sql<{ text: string }>("SELECT text FROM event WHERE ticket_id = 'ENG-1' ORDER BY id").map((e) => e.text),
       [
@@ -630,7 +633,7 @@ describe("files", () => {
     assert.deepEqual(await listed("ENG-1"), ["notes.md", "plan.md"]);
 
     mkdirSync(folder("ENG-3"), { recursive: true });
-    assert.match((await hub("rename", "ENG-1", "ENG-3")).err, /ENG-3 already exists: move it aside/);
+    assert.match((await docket("rename", "ENG-1", "ENG-3")).err, /ENG-3 already exists: move it aside/);
     assert.deepEqual(await listed("ENG-1"), ["notes.md", "plan.md"]);
 
     await ok("ticket-new", "ENG-2", "B");
@@ -665,7 +668,7 @@ describe("file import-refs", () => {
     const notes: [string, string][] = [
       [
         "ZN-1",
-        `Intro text.\n\n${block(".claude/plan/a/README.md", ".claude/plan/b/README.md", ".claude/plan/g/research/")}\n\nSteps are tracked in hub.`,
+        `Intro text.\n\n${block(".claude/plan/a/README.md", ".claude/plan/b/README.md", ".claude/plan/g/research/")}\n\nSteps are tracked in docket.`,
       ],
       ["ZN-2", block(".claude/plan/s/brand.md")],
       ["ZN-3", `Brand work.\n\n${block(".claude/plan/s/brand.md")}`],
@@ -703,7 +706,7 @@ describe("file import-refs", () => {
     assert.equal(readFileSync(join(dir, "files", "ZN-2", "brand.md"), "utf8"), "brand");
     assert.deepEqual(readdirSync(join(root, ".claude", "plan", "g")), []);
     assert.equal(existsSync(join(root, ".claude", "plan", "s", "brand.md")), false);
-    assert.equal(noteBody("ZN-1"), "Intro text.\n\nSteps are tracked in hub.");
+    assert.equal(noteBody("ZN-1"), "Intro text.\n\nSteps are tracked in docket.");
     assert.equal(noteBody("ZN-2"), undefined);
     assert.equal(noteBody("ZN-3"), "Brand work.\n\nsee ZN-2/files/brand.md");
     assert.match(
@@ -725,9 +728,9 @@ describe("file import-refs", () => {
       await ok("file", "import-refs", "--from", root),
       /^missing on disk: \.claude\/plan\/gone\.md \(ZN-4\)$/m,
     );
-    assert.match((await hub("file", "import-refs", "--from", root, "--apply")).err, /fix the missing paths/);
+    assert.match((await docket("file", "import-refs", "--from", root, "--apply")).err, /fix the missing paths/);
     assert.equal(existsSync(join(dir, "files")), false);
-    assert.match((await hub("file", "import-refs")).err, /--from <root>/);
+    assert.match((await docket("file", "import-refs")).err, /--from <root>/);
   });
 });
 
@@ -737,12 +740,12 @@ describe("edit notes, drafts and steps", () => {
     stdin = "keyed by device id";
     await ok("note", "ENG-42", "Findings", "--stdin");
     await ok("note", "ENG-42", "Plan", "--stdin");
-    assert.match((await hub("note-mv", "ENG-42", "Findings", "Plan")).err, /already has a note "Plan"/);
+    assert.match((await docket("note-mv", "ENG-42", "Findings", "Plan")).err, /already has a note "Plan"/);
     await ok("note-mv", "ENG-42", "Findings", "Session findings");
     assert.match(await ok("note-show", "ENG-42", "Session findings"), /keyed by device id/);
     await ok("note-rm", "ENG-42", "Plan");
     assert.match(await ok("notes", "ENG-42"), /^Session findings \(detail, \d+ chars\)\n?$/);
-    assert.match((await hub("note-rm", "ENG-42", "Plan")).err, /no note "Plan" on ENG-42/);
+    assert.match((await docket("note-rm", "ENG-42", "Plan")).err, /no note "Plan" on ENG-42/);
   });
 
   test("an unsent draft is renamed with its pin and removed; a sent one stays", async () => {
@@ -751,11 +754,11 @@ describe("edit notes, drafts and steps", () => {
     await ok("draft", "ENG-42", "M1", "--stdin");
     await ok("draft", "ENG-42", "M2", "--stdin");
     sql("INSERT INTO pin(key, pinned_at) VALUES ('match-ENG-42-M1', 'x')");
-    assert.match((await hub("draft-mv", "ENG-42", "M1", "M2")).err, /already has a draft "M2"/);
+    assert.match((await docket("draft-mv", "ENG-42", "M1", "M2")).err, /already has a draft "M2"/);
     await ok("draft-mv", "ENG-42", "M1", "Ask Ana");
     assert.deepEqual(sql("SELECT key FROM pin"), [{ key: "match-ENG-42-Ask Ana" }]);
     await ok("posted", "ENG-42", "M2");
-    assert.match((await hub("draft-rm", "ENG-42", "M2")).err, /was sent; it stays as the record/);
+    assert.match((await docket("draft-rm", "ENG-42", "M2")).err, /was sent; it stays as the record/);
     await ok("draft-rm", "ENG-42", "Ask Ana");
     assert.deepEqual(
       sql<{ label: string }>("SELECT label FROM draft").map((d) => d.label),
@@ -777,12 +780,12 @@ describe("edit notes, drafts and steps", () => {
       "1 [x] read the code | https://example.com/1\n2 [ ] write the migration\n3 [ ] ship behind a flag\n4 [ ] plan",
     );
     await ok("step", "undo", "ENG-42", "1");
-    assert.match((await hub("step", "undo", "ENG-42", "1")).err, /step 1 on ENG-42 is not started/);
+    assert.match((await docket("step", "undo", "ENG-42", "1")).err, /step 1 on ENG-42 is not started/);
     assert.match(await ok("events", "ENG-42", "-n", "1"), /step 1 not done: read the code$/);
     await ok("step", "rm", "ENG-42", "2");
     assert.equal(await ok("steps", "ENG-42"), "1 [ ] read the code\n2 [ ] ship behind a flag\n3 [ ] plan");
-    assert.match((await hub("step", "rm", "ENG-42", "9")).err, /no step 9 on ENG-42/);
-    assert.match((await hub("step", "add", "ENG-42", "x", "--at", "0")).err, /--at takes a step number from 1/);
+    assert.match((await docket("step", "rm", "ENG-42", "9")).err, /no step 9 on ENG-42/);
+    assert.match((await docket("step", "add", "ENG-42", "x", "--at", "0")).err, /--at takes a step number from 1/);
   });
 });
 
@@ -799,7 +802,7 @@ describe("items", () => {
     await ok("link", "ENG-42", url);
     assert.equal(await ok("items", "--ticket", "ENG-7"), "no items");
     assert.match(await ok("ticket", "ENG-42"), /^items: 3 open, 0 need you \| waits: 0 open$/m);
-    assert.match((await hub("link", "ENG-7", url, "--kind", "page")).err, /--kind must be one of/);
+    assert.match((await docket("link", "ENG-7", url, "--kind", "page")).err, /--kind must be one of/);
   });
   test("item put stores a sync delta once, matches tickets by id and logs new and changed items", async () => {
     await imported();
@@ -837,11 +840,11 @@ describe("items", () => {
     assert.doesNotMatch(await ok("items"), /alert-991/);
     now = new Date("2026-07-31T08:00:00Z");
     assert.match(await ok("items"), /alert-991/);
-    assert.match((await hub("item", "snooze", "alert-991", "--for", "soon")).err, /--for takes a duration/);
+    assert.match((await docket("item", "snooze", "alert-991", "--for", "soon")).err, /--for takes a duration/);
     assert.match(await ok("item", "snooze", "alert-991", "--for", "tomorrow"), /snoozed until 2026-08-01 09:00$/);
     await ok("config", "laterHour", "7");
     assert.match(await ok("item", "snooze", "alert-991", "--for", "tomorrow"), /snoozed until 2026-08-01 07:00$/);
-    assert.match((await hub("config", "laterHour", "24")).err, /laterHour is an hour from 0 to 23/);
+    assert.match((await docket("config", "laterHour", "24")).err, /laterHour is an hour from 0 to 23/);
 
     await ok("item", "attach", "alert-991", "ENG-42");
     assert.match(await ok("events", "ENG-42", "-n", "1"), /Attached Alert API 5xx above 2%$/);
@@ -852,7 +855,7 @@ describe("items", () => {
     const good = JSON.stringify({ source: "slack", kind: "thread", url: "https://acme.slack.com/archives/C1/p1" });
     const refused = async (line: string) => {
       stdin = `${good}\n${line}`;
-      return (await hub("item", "put", "--stdin")).err;
+      return (await docket("item", "put", "--stdin")).err;
     };
     assert.match(await refused("{nope"), /^line 2: not JSON$/);
     assert.match(await refused('{"source":"slack","kind":"thread","url":"u","colour":1}'), /unknown key colour/);
@@ -866,7 +869,7 @@ describe("items", () => {
       /avatar must be an https URL/,
     );
     assert.equal(await ok("items", "--source", "slack"), "no items");
-    assert.match((await hub("item", "close", "99")).err, /no item 99/);
+    assert.match((await docket("item", "close", "99")).err, /no item 99/);
   });
 
   test("a closed or snoozed item reopens", async () => {
@@ -910,14 +913,14 @@ describe("detach and wait edit", () => {
   test("an open wait changes who and when to ping; a closed one is refused", async () => {
     await ok("ticket-new", "ENG-42", "Sync sessions");
     await ok("wait", "ENG-42", "Ana", "https://acme.slack.com/archives/C1/p1", "--ping-after", "1d");
-    assert.match((await hub("wait", "edit", "1")).err, /give who or ping_after/);
+    assert.match((await docket("wait", "edit", "1")).err, /give who or ping_after/);
     assert.match(
       await ok("wait", "edit", "1", "--who", "Bo", "--ping-after", "4h"),
       /#1 ENG-42 \| Bo \| .* \| ping after /,
     );
     assert.deepEqual(sql("SELECT who, ping_after FROM wait"), [{ who: "Bo", ping_after: "2026-07-31T09:20:00.000Z" }]);
     await ok("wait", "close", "1");
-    assert.match((await hub("wait", "edit", "1", "--who", "Cy")).err, /wait #1 is closed/);
+    assert.match((await docket("wait", "edit", "1", "--who", "Cy")).err, /wait #1 is closed/);
   });
 });
 
@@ -941,9 +944,9 @@ describe("waits", () => {
     assert.equal(await ok("wait", "close", thread), "closed #1");
     assert.equal(await ok("wait", "close", "2"), "closed #2");
     assert.equal(await ok("waits"), "no open waits");
-    assert.match((await hub("wait", "close", "2")).err, /no open wait 2/);
+    assert.match((await docket("wait", "close", "2")).err, /no open wait 2/);
     assert.match(
-      (await hub("wait", "ENG-7", "a", "u", "--ping-after", "tomorrow")).err,
+      (await docket("wait", "ENG-7", "a", "u", "--ping-after", "tomorrow")).err,
       /--ping-after takes a duration/,
     );
     await ok("wait", "reopen", "1");
@@ -972,7 +975,7 @@ describe("sources", () => {
     );
     await ok("source", "github");
     assert.match(await ok("sources"), /^github \| last sync 2026-07-31 15:00 \| cursor 2026-07-31T05:00:00Z$/m);
-    assert.match((await hub("source", "GitHub")).err, /source must be a lowercase name/);
+    assert.match((await docket("source", "GitHub")).err, /source must be a lowercase name/);
   });
 });
 
@@ -1008,9 +1011,9 @@ describe("sync", () => {
     await ok("match", "ENG-7", "ask product", "yes");
     assert.equal(await ok("drafts", "ENG-7"), "ask product | posted | #product | 2026-07-31 14:20");
     assert.match(await ok("draft-show", "ENG-7", "ask product"), /--- sent .*\nok to limit exports to ten a minute\?$/);
-    assert.match((await hub("match", "ENG-7", "ask product", "yes")).err, /no proposed match/);
+    assert.match((await docket("match", "ENG-7", "ask product", "yes")).err, /no proposed match/);
     assert.match(
-      (await hub("match", "ENG-7", "ask product", "--ref", permalink, "--stdin")).err,
+      (await docket("match", "ENG-7", "ask product", "--ref", permalink, "--stdin")).err,
       /already has its sent wording/,
     );
   });
@@ -1031,9 +1034,9 @@ describe("steps", () => {
       `1 [x] read the export handler\n2 [ ] add the limiter\n3 [x] open the PR | ${pr}`,
     );
     assert.match(await ok("events", "ENG-7", "-n", "1"), /\[step\] step 3 done: open the PR$/);
-    assert.match((await hub("step", "done", "ENG-7", "3")).err, /already done/);
-    assert.match((await hub("step", "done", "ENG-7", "9")).err, /no step 9 on ENG-7/);
-    assert.match((await hub("step", "add", "ENG-7", "x".repeat(241))).err, /max 240/);
+    assert.match((await docket("step", "done", "ENG-7", "3")).err, /already done/);
+    assert.match((await docket("step", "done", "ENG-7", "9")).err, /no step 9 on ENG-7/);
+    assert.match((await docket("step", "add", "ENG-7", "x".repeat(241))).err, /max 240/);
   });
 });
 
@@ -1044,14 +1047,14 @@ describe("doing steps", () => {
       await ok("step", "add", "ENG-7", title);
     assert.equal(await ok("step", "start", "ENG-7", "2"), "ENG-7 step 2 started");
     await ok("step", "start", "ENG-7", "3");
-    assert.match((await hub("step", "start", "ENG-7", "2")).err, /already started/);
+    assert.match((await docket("step", "start", "ENG-7", "2")).err, /already started/);
     assert.match(await ok("ticket", "ENG-7"), /^steps: 0\/4 \| doing: 2 world-v2 prod PRs; 3 world prod PRs$/m);
     assert.equal(
       await ok("steps", "ENG-7"),
       "1 [ ] schema\n2 [>] world-v2 prod PRs\n3 [>] world prod PRs\n4 [ ] cleanup",
     );
     assert.equal(await ok("step", "done", "ENG-7", "2"), "ENG-7 step 2 done (1/4), still doing: 3");
-    assert.match((await hub("step", "start", "ENG-7", "2")).err, /already done/);
+    assert.match((await docket("step", "start", "ENG-7", "2")).err, /already done/);
     assert.equal(await ok("step", "undo", "ENG-7", "3"), "ENG-7 step 3 not started");
     await ok("step", "done", "ENG-7", "1");
     const started = sql<{ n: number; started_at: string | null }>(
@@ -1209,7 +1212,7 @@ describe("reads", () => {
     now = new Date("2026-08-03T01:00:00Z");
     await ok("log", "ENG-7", "started");
     assert.equal(await ok("changed", "--since", "today"), "ENG-7: 1 event(s)\n  2026-08-03 10:00 [log] started");
-    assert.match((await hub("changed", "--since", "last week")).err, /--since takes/);
+    assert.match((await docket("changed", "--since", "last week")).err, /--since takes/);
   });
 
   test("day returns the RESUME block of the plan, by date or the latest", async () => {
@@ -1238,11 +1241,11 @@ describe("reads", () => {
     now = new Date("2026-07-31T06:00:00Z");
     stdin = "## RESUME\nsecond";
     assert.equal(
-      (await hub("day", "set", "2026-08-01", "--stdin")).err,
+      (await docket("day", "set", "2026-08-01", "--stdin")).err,
       "plan for 2026-08-01 already exists (rev 2026-07-31T05:20:00.000Z); read it with day 2026-08-01 (full), merge, then day_set with rev 2026-07-31T05:20:00.000Z",
     );
     assert.equal(
-      (await hub("day", "set", "2026-08-01", "--stdin", "--rev", "2026-07-30T00:00:00.000Z")).err,
+      (await docket("day", "set", "2026-08-01", "--stdin", "--rev", "2026-07-30T00:00:00.000Z")).err,
       "plan for 2026-08-01 changed since you read it (rev 2026-07-31T05:20:00.000Z, yours 2026-07-30T00:00:00.000Z); read it with day 2026-08-01 (full), merge, then retry with rev 2026-07-31T05:20:00.000Z",
     );
     assert.match(await ok("day", "2026-08-01"), /first$/);
@@ -1250,7 +1253,7 @@ describe("reads", () => {
     await ok("day", "set", "2026-08-01", "--stdin", "--rev", "2026-07-31T05:20:00.000Z");
     assert.equal(await ok("day", "2026-08-01"), "2026-08-01\nrev: 2026-07-31T06:00:00.000Z\nsecond");
     assert.match(
-      (await hub("day", "set", "2026-08-01", "--stdin", "--rev", "2026-07-31T05:20:00.000Z")).err,
+      (await docket("day", "set", "2026-08-01", "--stdin", "--rev", "2026-07-31T05:20:00.000Z")).err,
       /changed since you read it/,
     );
   });
@@ -1258,7 +1261,7 @@ describe("reads", () => {
   test("lint reports missing and oversize fields and exits 1", async () => {
     await imported();
     await ok("ticket-new", "NEW-audit", "Audit export usage");
-    const result = await hub("lint");
+    const result = await docket("lint");
     assert.equal(result.code, 1);
     assert.match(result.out, /ENG-42: status is 258 chars \(max 240\)/);
     assert.match(result.out, /NEW-audit: missing status/);
@@ -1272,7 +1275,7 @@ describe("gates", () => {
     assert.equal(await ok("gate", "ENG-7", "yes"), "ENG-7 gate answered yes");
     assert.match(await ok("events", "ENG-7", "-n", "1"), /\[decision\] Yes: merge PR #120\?$/);
     assert.equal(await ok("gates"), "ENG-42 | GATE: waiting on design review");
-    assert.match((await hub("gate", "ENG-7", "yes")).err, /has no gate/);
+    assert.match((await docket("gate", "ENG-7", "yes")).err, /has no gate/);
   });
 });
 
@@ -1283,16 +1286,16 @@ describe("config", () => {
     const limits = await json<Record<string, number>>("config", "limits");
     assert.equal(limits.next, 300);
     assert.equal(limits.status, 240);
-    assert.match((await hub("config", "colour", '"red"')).err, /unknown config key colour/);
-    assert.match((await hub("config", "timezone", "42")).err, /timezone takes a JSON string/);
-    assert.match((await hub("config", "timezone", '"Mars/Base"')).err, /not an IANA time zone/);
-    assert.match((await hub("config", "limits", '{"title":10}')).err, /limits.title is not a known key/);
-    assert.match((await hub("config", "taskDirs", "[1]")).err, /array of strings/);
+    assert.match((await docket("config", "colour", '"red"')).err, /unknown config key colour/);
+    assert.match((await docket("config", "timezone", "42")).err, /timezone takes a JSON string/);
+    assert.match((await docket("config", "timezone", '"Mars/Base"')).err, /not an IANA time zone/);
+    assert.match((await docket("config", "limits", '{"title":10}')).err, /limits.title is not a known key/);
+    assert.match((await docket("config", "taskDirs", "[1]")).err, /array of strings/);
     await ok("config", "openLinearIn", '"app"');
-    assert.match((await hub("config", "theme", '"pink"')).err, /theme must be one of system, light, dark/);
-    assert.match((await hub("config", "notifyNew", '"yes"')).err, /notifyNew takes a JSON boolean/);
+    assert.match((await docket("config", "theme", '"pink"')).err, /theme must be one of system, light, dark/);
+    assert.match((await docket("config", "notifyNew", '"yes"')).err, /notifyNew takes a JSON boolean/);
     assert.match(
-      (await hub("config", "recordActions", '["deploy("]')).err,
+      (await docket("config", "recordActions", '["deploy("]')).err,
       /recordActions has deploy\(, which is not a valid regular expression/,
     );
   });
@@ -1300,14 +1303,14 @@ describe("config", () => {
   test("ticketGroups takes named regex rules and refuses bad ones", async () => {
     const rules = '[{"name":"Family","match":"^FML-"},{"name":"Deps","match":"Dependency PRs"}]';
     assert.equal(await ok("config", "ticketGroups", rules), `ticketGroups = ${rules}`);
-    assert.match((await hub("config", "ticketGroups", '["FML"]')).err, /array of \{"name","match"\}/);
-    assert.match((await hub("config", "ticketGroups", '[{"name":" ","match":"x"}]')).err, /one line of 1 to 40/);
+    assert.match((await docket("config", "ticketGroups", '["FML"]')).err, /array of \{"name","match"\}/);
+    assert.match((await docket("config", "ticketGroups", '[{"name":" ","match":"x"}]')).err, /one line of 1 to 40/);
     assert.match(
-      (await hub("config", "ticketGroups", '[{"name":"A","match":"("}]')).err,
+      (await docket("config", "ticketGroups", '[{"name":"A","match":"("}]')).err,
       /ticket group A has match \(, which is not a valid regular expression/,
     );
     assert.match(
-      (await hub("config", "ticketGroups", '[{"name":"A","match":"x"},{"name":"A","match":"y"}]')).err,
+      (await docket("config", "ticketGroups", '[{"name":"A","match":"x"},{"name":"A","match":"y"}]')).err,
       /names a group twice/,
     );
     assert.equal(await ok("config", "ticketGroups"), `ticketGroups = ${rules}`);
@@ -1318,11 +1321,11 @@ describe("config", () => {
     assert.equal(await ok("config", "syncEvery", '"3h"'), 'syncEvery = "3h"');
     for (const bad of ['"0m"', '"9h"', '"soon"'])
       assert.match(
-        (await hub("config", "syncEvery", bad)).err,
+        (await docket("config", "syncEvery", bad)).err,
         /syncEvery takes a duration from 5m to 8h, e\.g\. 45m or 3h/,
       );
-    assert.match((await hub("config", "fetchEvery", '"2h"')).err, /from 1m to 60m/);
-    assert.match((await hub("config", "backupKeep", "0")).err, /backupKeep is a count from 1 to 100/);
+    assert.match((await docket("config", "fetchEvery", '"2h"')).err, /from 1m to 60m/);
+    assert.match((await docket("config", "backupKeep", "0")).err, /backupKeep is a count from 1 to 100/);
     const old: [string, string][] = [
       ["syncEvery", "4h"],
       ["fetchEvery", "30m"],
@@ -1364,7 +1367,7 @@ describe("record gate", () => {
     await ok("config", "recordActions", '["deploy\\\\.sh"]');
     assert.match(await ok("record-gate", "--hook"), /"decision":"block".*deploy\.sh prod/);
     stdin = "not json";
-    assert.deepEqual(await hub("record-gate", "--hook"), { code: 0, out: "", err: "" });
+    assert.deepEqual(await docket("record-gate", "--hook"), { code: 0, out: "", err: "" });
   });
 });
 
@@ -1385,7 +1388,7 @@ describe("record hook", () => {
     stdin = post("gh pr create --fill", `${pr}\n`);
     assert.match(
       await ok("record", "--hook"),
-      /"additionalContext":"hub linked https:\/\/github.com\/acme\/web\/pull\/150 to ENG-7/,
+      /"additionalContext":"docket linked https:\/\/github.com\/acme\/web\/pull\/150 to ENG-7/,
     );
     assert.match(await ok("items", "--ticket", "ENG-7"), /pull\/150/);
     assert.equal(await ok("record", "--hook"), "");
@@ -1394,26 +1397,26 @@ describe("record hook", () => {
     await ok("set", "ENG-42", "branch", "feat/limits");
     assert.equal(await ok("record", "--hook"), "");
     stdin = "not json";
-    assert.deepEqual(await hub("record", "--hook"), { code: 0, out: "", err: "" });
+    assert.deepEqual(await docket("record", "--hook"), { code: 0, out: "", err: "" });
   });
 });
 
 describe("db", () => {
-  test("a database from another schema version is refused when hub serve opens it", async () => {
+  test("a database from another schema version is refused when docket serve opens it", async () => {
     await server.close();
     const db = new DatabaseSync(dbFile);
     db.exec("UPDATE meta SET value = '1' WHERE key = 'schema_version'");
     db.close();
     assert.throws(
       () => serve({ dbPath: dbFile, port: 0, now: () => now, env: {}, fetchers: [] }),
-      /has schema v1, this hub needs v31: move the file aside and re-import/,
+      /has schema v1, this docket needs v31: move the file aside and re-import/,
     );
     server = await serve({ dbPath: join(dir, "other.db"), port: 0, now: () => now, env: {}, fetchers: [] });
   });
 });
 
 describe("schema upgrade", () => {
-  test("a v2 database gains draft.send_at, the script table, ticket.position and item.ignored, source.warning, item.detached, script_source.enabled and section, item verdicts, item.body and item.detail, draft.item, draft.closed_item and draft.match_no, item.ask, draft.verdict and draft comments, draft.internal, item.avatar, the plan_line table, wait.reopened_at, the columns and tables only the fresh schema had, and ends with the fresh schema's columns, when hub serve opens it", async () => {
+  test("a v2 database gains draft.send_at, the script table, ticket.position and item.ignored, source.warning, item.detached, script_source.enabled and section, item verdicts, item.body and item.detail, draft.item, draft.closed_item and draft.match_no, item.ask, draft.verdict and draft comments, draft.internal, item.avatar, the plan_line table, wait.reopened_at, the columns and tables only the fresh schema had, and ends with the fresh schema's columns, when docket serve opens it", async () => {
     await imported();
     await server.close();
     const db = new DatabaseSync(dbFile);
@@ -1654,9 +1657,9 @@ describe("order", () => {
   });
 
   test("a place is a whole number from 1, or - to drop it", async () => {
-    assert.match((await hub("order", "ENG-101", "0")).err, /usage: hub order <id> <place \| ->/);
-    assert.match((await hub("order", "ENG-101", "first")).err, /usage: hub order/);
-    assert.match((await hub("order", "ENG-404", "1")).err, /ENG-404/);
+    assert.match((await docket("order", "ENG-101", "0")).err, /usage: docket order <id> <place \| ->/);
+    assert.match((await docket("order", "ENG-101", "first")).err, /usage: docket order/);
+    assert.match((await docket("order", "ENG-404", "1")).err, /ENG-404/);
   });
 });
 
@@ -1673,8 +1676,8 @@ describe("send at", () => {
     assert.match(await send("15:00"), /send at 2026-07-31 15:00$/);
     assert.match(await send("12:00"), /send at 2026-08-01 12:00$/);
     assert.match(await send("2026-08-07 09:30"), /send at 2026-08-07 09:30$/);
-    assert.match((await hub("draft", "ENG-7", "x", "--stdin", "--send-at", "noon")).err, /send_at takes 30m, 4h/);
-    assert.match((await hub("draft", "ENG-7", "x", "--stdin", "--send-at", "25:00")).err, /no time 25:00/);
+    assert.match((await docket("draft", "ENG-7", "x", "--stdin", "--send-at", "noon")).err, /send_at takes 30m, 4h/);
+    assert.match((await docket("draft", "ENG-7", "x", "--stdin", "--send-at", "25:00")).err, /no time 25:00/);
     assert.match(await ok("draft-later", "ENG-7", "x", "--for", "tomorrow 08:00"), /send at 2026-08-01 08:00$/);
     assert.match(await ok("brief"), /ENG-7 \| x \| - \| send 2026-08-01 08:00 \| text/);
     stdin = "";
@@ -1721,7 +1724,7 @@ describe("drafts on items", () => {
 
     await ok("draft-mv", review, "review", "review 2");
     assert.equal(await ok("draft-rm", review, "review 2"), `${review} draft "review 2" removed`);
-    assert.match((await hub("draft", "not-a-ticket", "x", "--stdin")).err, /no ticket not-a-ticket/);
+    assert.match((await docket("draft", "not-a-ticket", "x", "--stdin")).err, /no ticket not-a-ticket/);
   });
 
   test("Sent on a reply draft closes the Slack item it answers until Not sent, but never a PR row", async () => {
@@ -1761,12 +1764,12 @@ describe("drafts on items", () => {
 
     await ok("draft", review, "nit", "--stdin");
     await ok("draft", "ENG-7", "nit", "--stdin", "--item", review);
-    assert.match((await hub("posted", review, "nit")).err, /2 drafts "nit" on .*: name the ticket \(.*ENG-7/);
+    assert.match((await docket("posted", review, "nit")).err, /2 drafts "nit" on .*: name the ticket \(.*ENG-7/);
     await ok("posted", "ENG-7", "review");
     assert.equal(await ok("items", "--needs-me"), "no items");
     await ok("draft-rm", "ENG-7", "nit");
     assert.match(
-      (await hub("draft", review, "nit", "--stdin", "--item", "")).err,
+      (await docket("draft", review, "nit", "--stdin", "--item", "")).err,
       /has no ticket, so it keeps its item/,
     );
 
@@ -1805,14 +1808,14 @@ describe("review drafts", () => {
     await ok("draft", pr, "review", "--stdin", "--verdict", "");
     assert.equal(await ok("drafts", pr), "review | draft");
 
-    assert.match((await hub("draft", pr, "review", "--stdin", "--verdict", "lgtm")).err, /verdict must be one of/);
+    assert.match((await docket("draft", pr, "review", "--stdin", "--verdict", "lgtm")).err, /verdict must be one of/);
     writeFileSync(file, JSON.stringify([{ path: "a.ts", line: 0, body: "x" }]));
     assert.match(
-      (await hub("draft", pr, "review", "--stdin", "--comments", file)).err,
+      (await docket("draft", pr, "review", "--stdin", "--comments", file)).err,
       /comment 1: line is a positive/,
     );
     writeFileSync(file, "not json");
-    assert.match((await hub("draft", pr, "review", "--stdin", "--comments", file)).err, /is not JSON/);
+    assert.match((await docket("draft", pr, "review", "--stdin", "--comments", file)).err, /is not JSON/);
 
     writeFileSync(file, JSON.stringify([{ path: "a.ts", line: 1, body: "x" }]));
     await ok("draft", pr, "review", "--stdin", "--comments", file);
@@ -1841,17 +1844,17 @@ describe("item questions", () => {
     assert.match(await ok("brief"), /Retry webhooks .*\| ask: Review this\? \(no answer yet\)/);
     assert.equal(await ok("item", "answer", pr, "yes"), "#3 Review this? yes");
     assert.match(await ok("items", "--needs-me"), /\| ask: Review this\? yes$/);
-    assert.match((await hub("item", "answer", pr, "maybe")).err, /answer must be yes or no/);
+    assert.match((await docket("item", "answer", pr, "maybe")).err, /answer must be yes or no/);
     assert.equal(await ok("item", "unanswer", pr), "#3 asks again: Review this?");
-    assert.match((await hub("item", "unanswer", pr)).err, /has no answer/);
-    assert.match((await hub("item", "ask", pr, "x".repeat(201))).err, /one line of at most 200/);
+    assert.match((await docket("item", "unanswer", pr)).err, /has no answer/);
+    assert.match((await docket("item", "ask", pr, "x".repeat(201))).err, /one line of at most 200/);
     assert.equal(await ok("item", "ask", pr, ""), "#3 has no question");
-    assert.match((await hub("item", "answer", pr, "no")).err, /has no question/);
+    assert.match((await docket("item", "answer", pr, "no")).err, /has no question/);
   });
 });
 
 describe("brief for judging", () => {
-  test("brief names what hub fetches itself and lists the user's sent messages to judge, apart from tracked", async () => {
+  test("brief names what docket fetches itself and lists the user's sent messages to judge, apart from tracked", async () => {
     await imported();
     await ok("slack", "add", "acme");
     await ok("slack", "add", "beta");
@@ -1861,7 +1864,7 @@ describe("brief for judging", () => {
     ].join("\n");
     await ok("item", "put", "--stdin");
     const brief = await ok("brief");
-    assert.match(brief, /^hub fetches itself, do not read: github, slack\n/);
+    assert.match(brief, /^docket fetches itself, do not read: github, slack\n/);
     assert.match(
       brief,
       /to judge, the user's sent messages:\n {2}#\d+ \| #web khai: shipped it \| https:\/\/acme\.slack\.com\/archives\/C1\/p1763350000000100\n {4}> shipped it\n {4}> staging is on 1\.4\n/,
@@ -1921,7 +1924,7 @@ describe("review question", () => {
   });
 
   test("the review question is fixed: reviewAsk is no longer a config key", async () => {
-    assert.match((await hub("config", "reviewAsk", '"Look at this?"')).err, /unknown config key reviewAsk/);
+    assert.match((await docket("config", "reviewAsk", '"Look at this?"')).err, /unknown config key reviewAsk/);
   });
 
   test("v28: review requests that asked the old configured question still close on No", async () => {
@@ -2016,7 +2019,7 @@ describe("moved", () => {
     later(1);
     assert.equal(
       await ok("moved", "--as", "s2", "--start"),
-      "hub: 2 need you: 1 review request, 1 alert. The hub brief tool has the details.",
+      "docket: 2 need you: 1 review request, 1 alert. The docket brief tool has the details.",
     );
     later(1);
     assert.equal(await ok("moved", "--as", "s2"), "");
@@ -2029,7 +2032,7 @@ describe("moved", () => {
     later(1);
     assert.equal(
       await ok("moved", "--as", "s2"),
-      ["hub, since your last prompt:", "  Message: ana: on call? (mention)", "  answered: Ken on ENG-42"].join("\n"),
+      ["docket, since your last prompt:", "  Message: ana: on call? (mention)", "  answered: Ken on ENG-42"].join("\n"),
     );
     later(1);
     assert.equal(await ok("moved", "--as", "s2"), "");
@@ -2039,34 +2042,34 @@ describe("moved", () => {
     later(1);
     assert.equal(
       await ok("moved", "--as", "s2"),
-      ["hub, since your last prompt:", "  replied: ana: on call?"].join("\n"),
+      ["docket, since your last prompt:", "  replied: ana: on call?"].join("\n"),
     );
     assert.match(await ok("moved", "--as", "s1"), /Review request: Fix login[\s\S]*replied: ana: on call\?/);
-    assert.match((await hub("moved", "--as", "bad id!")).err, /agent must be a session id/);
+    assert.match((await docket("moved", "--as", "bad id!")).err, /agent must be a session id/);
   });
 
-  test("the hook reads the session from stdin, and stays silent on bad input or with hub down", async () => {
+  test("the hook reads the session from stdin, and stays silent on bad input or with docket down", async () => {
     await imported();
     stdin = '{"source":"grafana","kind":"alert","ref":"a-1","title":"5xx","needs_me":true}';
     await ok("item", "put", "--stdin");
     later(1);
     stdin = JSON.stringify({ session_id: "abc-1", hook_event_name: "SessionStart" });
-    assert.equal(await ok("moved", "--hook"), "hub: 1 need you: 1 alert. The hub brief tool has the details.");
+    assert.equal(await ok("moved", "--hook"), "docket: 1 need you: 1 alert. The docket brief tool has the details.");
     later(1);
     stdin = JSON.stringify({ session_id: "abc-1", hook_event_name: "UserPromptSubmit", prompt: "go" });
-    const quiet = await hub("moved", "--hook");
+    const quiet = await docket("moved", "--hook");
     assert.deepEqual([quiet.code, quiet.out, quiet.err], [0, "", ""]);
     stdin = "not json";
-    assert.deepEqual(await hub("moved", "--hook"), { code: 0, out: "", err: "" });
+    assert.deepEqual(await docket("moved", "--hook"), { code: 0, out: "", err: "" });
     await server.close();
     stdin = JSON.stringify({ session_id: "abc-1", hook_event_name: "UserPromptSubmit" });
-    assert.deepEqual(await hub("moved", "--hook"), { code: 0, out: "", err: "" });
+    assert.deepEqual(await docket("moved", "--hook"), { code: 0, out: "", err: "" });
     server = await serve({ dbPath: dbFile, port: 0, now: () => now, env: {}, fetchers: [] });
   });
 });
 
 describe("client", () => {
-  test("with no hub running the CLI says how to start one", async () => {
+  test("with no docket running the CLI says how to start one", async () => {
     const url = server.url;
     await server.close();
     server = await serve({ dbPath: join(dir, "other.db"), port: 0, now: () => now, env: {}, fetchers: [] });
@@ -2075,27 +2078,27 @@ describe("client", () => {
       stdout: () => {},
       stderr: (t) => errors.push(t),
       readStdin: () => "",
-      env: { HUB_DB: dbFile, HUB_URL: url },
+      env: { DOCKET_DB: dbFile, DOCKET_URL: url },
       now: () => now,
     };
     assert.equal(await run(["board"], io), 1);
     assert.match(
       errors[0] ?? "",
-      /^hub is not running at http:\/\/127\.0\.0\.1:\d+: hub service install, or hub serve$/,
+      /^docket is not running at http:\/\/127\.0\.0\.1:\d+: docket service install, or docket serve$/,
     );
   });
 
-  test("a CLI pointed at another database than the hub serves is refused", async () => {
+  test("a CLI pointed at another database than the docket serves is refused", async () => {
     const errors: string[] = [];
     const io: Io = {
       stdout: () => {},
       stderr: (t) => errors.push(t),
       readStdin: () => "",
-      env: { HUB_DB: join(dir, "elsewhere.db"), HUB_URL: server.url },
+      env: { DOCKET_DB: join(dir, "elsewhere.db"), DOCKET_URL: server.url },
       now: () => now,
     };
     assert.equal(await run(["board"], io), 1);
-    assert.match(errors[0] ?? "", /serves .*hub\.db, not .*elsewhere\.db: point HUB_DB or --db at it/);
+    assert.match(errors[0] ?? "", /serves .*docket\.db, not .*elsewhere\.db: point DOCKET_DB or --db at it/);
   });
 
   test("mcp-headers prints the bearer header from the token next to the database", async () => {
@@ -2111,10 +2114,10 @@ describe("client", () => {
 
 describe("cli", () => {
   test("unknown command prints usage and exits 2", async () => {
-    const result = await hub("frobnicate");
+    const result = await docket("frobnicate");
     assert.equal(result.code, 2);
-    assert.match(result.err, /^usage: hub/);
-    assert.equal((await hub("board", "--nope")).code, 2);
+    assert.match(result.err, /^usage: docket/);
+    assert.equal((await docket("board", "--nope")).code, 2);
   });
 });
 
@@ -2125,7 +2128,7 @@ describe("plan lines", () => {
   const THREAD = "https://acme.slack.com/archives/C1/p1";
 
   async function lines(date = DAY): Promise<string> {
-    return ((await ok("day", date)).split(`## Today\n`)[1] ?? "").split("\n\n## From hub")[0] ?? "";
+    return ((await ok("day", date)).split(`## Today\n`)[1] ?? "").split("\n\n## From docket")[0] ?? "";
   }
 
   async function put(item: Record<string, unknown>): Promise<void> {
@@ -2207,7 +2210,7 @@ describe("plan lines", () => {
     await ok("plan", "add", "migration", "--ref", "step:ENG-42#1");
     assert.match(await ok("plan", "done", "1"), /^2026-07-31 line 1 done: \[x\] 1\. lunch with the team \(14:20\)$/);
     assert.equal(
-      (await hub("plan", "done", "2")).err,
+      (await docket("plan", "done", "2")).err,
       "plan line done works only on a line without refs; this one ticks from its refs: step_done ENG-42 1",
     );
     await ok("plan", "undo", "1");
@@ -2215,10 +2218,10 @@ describe("plan lines", () => {
   });
 
   test("an unknown ref is refused; a text naming a ticket without a ref warns", async () => {
-    assert.match((await hub("plan", "add", "x", "--ref", "step:ENG-42#9")).err, /no step 9 on ENG-42/);
-    assert.match((await hub("plan", "add", "x", "--ref", "wait:4")).err, /no wait 4/);
-    assert.match((await hub("plan", "add", "x", "--ref", "pr:4")).err, /ref kind pr is not one of/);
-    assert.match((await hub("plan", "add", "x", "--ref", "draft:ENG-7/nope")).err, /no draft ENG-7\/nope/);
+    assert.match((await docket("plan", "add", "x", "--ref", "step:ENG-42#9")).err, /no step 9 on ENG-42/);
+    assert.match((await docket("plan", "add", "x", "--ref", "wait:4")).err, /no wait 4/);
+    assert.match((await docket("plan", "add", "x", "--ref", "pr:4")).err, /ref kind pr is not one of/);
+    assert.match((await docket("plan", "add", "x", "--ref", "draft:ENG-7/nope")).err, /no draft ENG-7\/nope/);
     assert.match(await ok("plan", "add", "ship ENG-7"), /warning: the text names ENG-7 but the line has no ref/);
     assert.doesNotMatch(await ok("plan", "add", "ship ENG-7", "--ref", "ticket:ENG-7"), /warning/);
   });
@@ -2232,7 +2235,7 @@ describe("plan lines", () => {
     assert.match(await lines(), /^- ~~3\. not happening~~ \(dropped: QA moved it to next week\)$/m);
     now = new Date("2026-08-03T00:00:00Z");
     stdin = "## Today\n\n- [ ] ship it\n";
-    assert.match((await hub("day", "set", "2026-08-03", "--stdin")).err, /## Today has task lines: .*use plan_add/);
+    assert.match((await docket("day", "set", "2026-08-03", "--stdin")).err, /## Today has task lines: .*use plan_add/);
     stdin = "## RESUME\nstart\n\n## Today\n";
     const saved = await ok("day", "set", "2026-08-03", "--stdin");
     assert.match(
@@ -2243,10 +2246,10 @@ describe("plan lines", () => {
       await ok("day", "2026-08-03", "--full"),
       "2026-08-03\nrev: 2026-08-03T00:00:00.000Z\n## RESUME\nstart\n\n## Today\n- [ ] 1. 09:00 carry me · carried from 07-31\n",
     );
-    stdin = "## RESUME\nstart\n\n## From hub\n- pr acme/web#71: open\n";
+    stdin = "## RESUME\nstart\n\n## From docket\n- pr acme/web#71: open\n";
     assert.match(
-      (await hub("day", "set", "2026-08-03", "--stdin", "--rev", "2026-08-03T00:00:00.000Z")).err,
-      /## From hub is generated by day from the cards: leave it out of the body/,
+      (await docket("day", "set", "2026-08-03", "--stdin", "--rev", "2026-08-03T00:00:00.000Z")).err,
+      /## From docket is generated by day from the cards: leave it out of the body/,
     );
     stdin = "## RESUME\nstart\n\n## Today\n";
     await ok("day", "set", "2026-08-03", "--stdin", "--rev", "2026-08-03T00:00:00.000Z");
@@ -2282,11 +2285,11 @@ describe("plan lines", () => {
     await ok("plan", "drop", "3", "no time");
     await ok("plan", "undo", "3");
     assert.equal(await lines(), "- [ ] 1. two\n- [ ] 2. 08:30 nil\n- [ ] 3. one");
-    assert.match((await hub("plan", "done", "4")).err, /no plan line 4 on 2026-07-31/);
+    assert.match((await docket("plan", "done", "4")).err, /no plan line 4 on 2026-07-31/);
   });
 });
 
-describe("from hub", () => {
+describe("from docket", () => {
   test("day ends with my open PRs, open waits, drafts set for later and open gates, today only", async () => {
     await imported();
     stdin = JSON.stringify({
@@ -2312,7 +2315,7 @@ describe("from hub", () => {
     await ok("draft", "ENG-7", "now-one", "--stdin");
     await ok("set", "ENG-42", "gate", "merge the migration?");
     assert.equal(
-      (await ok("day")).split("## From hub\n")[1],
+      (await ok("day")).split("## From docket\n")[1],
       [
         "- pr acme/web#71: Rate limit · approved",
         "- wait ana (ENG-7): ping 08-01 14:20",
@@ -2321,6 +2324,6 @@ describe("from hub", () => {
       ].join("\n"),
     );
     now = new Date("2026-08-03T00:00:00Z");
-    assert.doesNotMatch(await ok("day", "2026-07-31", "--full"), /From hub/);
+    assert.doesNotMatch(await ok("day", "2026-07-31", "--full"), /From docket/);
   });
 });

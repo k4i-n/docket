@@ -3,7 +3,7 @@ import type { Ctx, Result } from "./commands.ts";
 import { type Config, type GithubQueryKey, githubQuery, MAX_ASK, REVIEW_ASK, repoTerms } from "./config.ts";
 import { all, type DraftRow, getTicket, type ItemRow, one, transaction } from "./db.ts";
 import { SOURCE_NAME } from "./sources.ts";
-import { cut, HubError, laterTime, linkKind, linkSource, nowIso, nowTs } from "./util.ts";
+import { cut, DocketError, laterTime, linkKind, linkSource, nowIso, nowTs } from "./util.ts";
 
 export const ITEM_KINDS = [
   "pr",
@@ -72,7 +72,7 @@ export function findItem(db: DatabaseSync, key: string): ItemRow {
   const item = /^\d+$/.test(key)
     ? one<ItemRow>(db, "SELECT * FROM item WHERE id = ?", Number(key))
     : itemByRef(db, key);
-  if (!item) throw new HubError(`no item ${key} (hub items --all lists them)`);
+  if (!item) throw new DocketError(`no item ${key} (docket items --all lists them)`);
   return item;
 }
 
@@ -316,17 +316,17 @@ function writeItem(ctx: Ctx, input: ItemInput, withEvents: boolean): Upsert {
 
 function text(line: number, key: string, value: unknown): string | null {
   if (value === undefined || value === null) return null;
-  if (typeof value !== "string") throw new HubError(`line ${line}: ${key} must be a string`);
+  if (typeof value !== "string") throw new DocketError(`line ${line}: ${key} must be a string`);
   const max = MAX_LENGTH[key];
   if (max !== undefined && value.length > max) {
-    throw new HubError(`line ${line}: ${key} is ${value.length} chars (max ${max})`);
+    throw new DocketError(`line ${line}: ${key} is ${value.length} chars (max ${max})`);
   }
   return value;
 }
 
 function avatarUrl(line: number, value: unknown): string | null {
   const url = text(line, "avatar", value);
-  if (url !== null && !url.startsWith("https://")) throw new HubError(`line ${line}: avatar must be an https URL`);
+  if (url !== null && !url.startsWith("https://")) throw new DocketError(`line ${line}: avatar must be an https URL`);
   return url;
 }
 
@@ -345,31 +345,31 @@ export function parseItems(ctx: Ctx, input: string): ItemInput[] {
     try {
       value = JSON.parse(raw);
     } catch {
-      throw new HubError(`line ${line}: not JSON`);
+      throw new DocketError(`line ${line}: not JSON`);
     }
     if (typeof value !== "object" || value === null || Array.isArray(value)) {
-      throw new HubError(`line ${line}: must be a JSON object`);
+      throw new DocketError(`line ${line}: must be a JSON object`);
     }
     const o = value as Record<string, unknown>;
     const unknown = Object.keys(o).find((k) => !INPUT_KEYS.includes(k));
-    if (unknown !== undefined) throw new HubError(`line ${line}: unknown key ${unknown} (${INPUT_KEYS.join(", ")})`);
+    if (unknown !== undefined) throw new DocketError(`line ${line}: unknown key ${unknown} (${INPUT_KEYS.join(", ")})`);
     const source = text(line, "source", o.source);
     if (source === null || !SOURCE_NAME.test(source)) {
-      throw new HubError(`line ${line}: source must be a lowercase name such as github or slack`);
+      throw new DocketError(`line ${line}: source must be a lowercase name such as github or slack`);
     }
     const kind = text(line, "kind", o.kind);
     if (kind === null || !(ITEM_KINDS as readonly string[]).includes(kind)) {
-      throw new HubError(`line ${line}: kind must be one of ${ITEM_KINDS.join(", ")}`);
+      throw new DocketError(`line ${line}: kind must be one of ${ITEM_KINDS.join(", ")}`);
     }
     const url = text(line, "url", o.url);
     const ref = text(line, "ref", o.ref) ?? url;
-    if (ref === null) throw new HubError(`line ${line}: give ref or url`);
+    if (ref === null) throw new DocketError(`line ${line}: give ref or url`);
     const ticket = text(line, "ticket", o.ticket);
     if (ticket !== null && !one(ctx.db, "SELECT 1 FROM ticket WHERE id = ?", ticket)) {
-      throw new HubError(`line ${line}: no ticket ${ticket}`);
+      throw new DocketError(`line ${line}: no ticket ${ticket}`);
     }
     if (o.needs_me !== undefined && typeof o.needs_me !== "boolean") {
-      throw new HubError(`line ${line}: needs_me must be true or false`);
+      throw new DocketError(`line ${line}: needs_me must be true or false`);
     }
     const title = text(line, "title", o.title);
     parsed.push({
@@ -388,7 +388,7 @@ export function parseItems(ctx: Ctx, input: string): ItemInput[] {
       detail: detailText(line, o.detail),
     });
   }
-  if (parsed.length === 0) throw new HubError("no items on stdin (one JSON object per line)");
+  if (parsed.length === 0) throw new DocketError("no items on stdin (one JSON object per line)");
   return parsed;
 }
 
@@ -402,7 +402,7 @@ export function put(ctx: Ctx, input: string): Result {
 }
 
 export function close(ctx: Ctx, keys: string[]): Result {
-  if (keys.length === 0) throw new HubError("usage: hub item close <item>...");
+  if (keys.length === 0) throw new DocketError("usage: docket item close <item>...");
   const found = keys.map((k) => findItem(ctx.db, k));
   const at = nowIso(ctx.now);
   transaction(ctx.db, () => {
@@ -439,9 +439,9 @@ export function ignore(ctx: Ctx, key: string): Result {
 
 export function unignore(ctx: Ctx, key: string): Result {
   const item = findItem(ctx.db, key);
-  if (item.ignored === null) throw new HubError(`#${item.id} is not ignored`);
+  if (item.ignored === null) throw new DocketError(`#${item.id} is not ignored`);
   if (item.ignored === "repo")
-    throw new HubError(`#${item.id} is left out by Skip repos or -repo: in ${QUERY_KEY[item.kind] ?? "its search"}`);
+    throw new DocketError(`#${item.id} is left out by Skip repos or -repo: in ${QUERY_KEY[item.kind] ?? "its search"}`);
   ctx.db.prepare("UPDATE item SET ignored = NULL, closed_at = NULL, snoozed_until = NULL WHERE id = ?").run(item.id);
   return { text: `#${item.id} shown again`, json: { id: item.id } };
 }
@@ -450,7 +450,7 @@ export function ask(ctx: Ctx, key: string, question: string): Result {
   const item = findItem(ctx.db, key);
   const text = question.trim();
   if (text.includes("\n") || text.length > MAX_ASK)
-    throw new HubError(`a question is one line of at most ${MAX_ASK} chars`);
+    throw new DocketError(`a question is one line of at most ${MAX_ASK} chars`);
   ctx.db
     .prepare("UPDATE item SET ask = ?, ask_answer = NULL, ask_at = NULL, review_ask = 0 WHERE id = ?")
     .run(text || null, item.id);
@@ -461,9 +461,9 @@ export function ask(ctx: Ctx, key: string, question: string): Result {
 }
 
 export function answer(ctx: Ctx, key: string, given: string): Result {
-  if (!ANSWERS.includes(given)) throw new HubError(`answer must be yes or no, not ${given}`);
+  if (!ANSWERS.includes(given)) throw new DocketError(`answer must be yes or no, not ${given}`);
   const item = findItem(ctx.db, key);
-  if (item.ask === null) throw new HubError(`#${item.id} has no question`);
+  if (item.ask === null) throw new DocketError(`#${item.id} has no question`);
   const at = nowIso(ctx.now);
   const closes = given === "no" && item.review_ask === 1;
   ctx.db
@@ -476,7 +476,7 @@ export function answer(ctx: Ctx, key: string, given: string): Result {
 
 export function unanswer(ctx: Ctx, key: string): Result {
   const item = findItem(ctx.db, key);
-  if (item.ask_answer === null) throw new HubError(`#${item.id} has no answer`);
+  if (item.ask_answer === null) throw new DocketError(`#${item.id} has no answer`);
   ctx.db
     .prepare(
       "UPDATE item SET ask_answer = NULL, ask_at = NULL, closed_at = CASE WHEN closed_at = ask_at THEN NULL ELSE closed_at END WHERE id = ?",
@@ -533,7 +533,7 @@ export type LinkOptions = { kind: string | null; title: string | null };
 
 export function link(ctx: Ctx, id: string, url: string, options: LinkOptions): Result {
   if (options.kind !== null && !(ITEM_KINDS as readonly string[]).includes(options.kind)) {
-    throw new HubError(`--kind must be one of ${ITEM_KINDS.join(", ")}, not ${options.kind}`);
+    throw new DocketError(`--kind must be one of ${ITEM_KINDS.join(", ")}, not ${options.kind}`);
   }
   getTicket(ctx.db, id);
   const existing = itemByRef(ctx.db, url);

@@ -6,7 +6,7 @@ import { type KeySpec, lastLine, type System, storeCommands } from "./keys.ts";
 import { scriptFetcher, scripts } from "./scripts.ts";
 import { type SlackTeam, saveTeam } from "./slackteam.ts";
 import * as sources from "./sources.ts";
-import { afterDuration, HubError } from "./util.ts";
+import { afterDuration, DocketError } from "./util.ts";
 import * as waits from "./waits.ts";
 
 export type Fetched = {
@@ -43,7 +43,7 @@ export function write(ctx: Ctx, name: string, fetched: Fetched): string {
     try {
       parts.push(waits.closeWait(ctx, url).text);
     } catch (error) {
-      if (!(error instanceof HubError)) throw error;
+      if (!(error instanceof DocketError)) throw error;
     }
   }
   if (fetched.channels !== undefined) saveChannels(ctx, fetched.channels);
@@ -117,7 +117,7 @@ export class Runner {
     this.changed();
     try {
       state.check = await f.check(this.sys);
-      if (!state.check.ok) throw new HubError(state.check.how);
+      if (!state.check.ok) throw new DocketError(state.check.how);
       const cursor = one<SourceRow>(this.ctx().db, "SELECT * FROM source WHERE name = ?", f.name)?.cursor ?? null;
       const fetched = await f.fetch(this.sys, this.ctx(), cursor);
       return `${f.name}: ${write(this.ctx(), f.name, fetched)}`;
@@ -135,7 +135,7 @@ export class Runner {
     const c = this.ctx();
     const chosen = name === null ? this.enabled(c) : this.fetchers(c).filter((f) => f.name === name);
     if (chosen.length === 0) {
-      throw new HubError(name === null ? "no source is on (hub config fetch)" : `no source ${name} to fetch`);
+      throw new DocketError(name === null ? "no source is on (docket config fetch)" : `no source ${name} to fetch`);
     }
     const lines = await Promise.all(chosen.map((f) => this.runOne(f)));
     return { text: lines.join("\n"), json: lines };
@@ -145,6 +145,6 @@ export class Runner {
     if (f.argv !== undefined) return [];
     if (f.key === null) return this.status.get(f.name)?.check?.fix ?? [];
     const c = storeCommands(f.key, this.sys.platform);
-    return [c.hub, c.sealcall];
+    return [c.docket, c.sealcall];
   }
 }

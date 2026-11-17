@@ -18,7 +18,7 @@ import { fileHref, filesRoot, insideFolder, reindex, show } from "./files.ts";
 import { type System, system } from "./keys.ts";
 import { handleRpc } from "./mcp.ts";
 import { loadToken, tokenPath } from "./token.ts";
-import { afterDuration, HubError, nowIso } from "./util.ts";
+import { afterDuration, DocketError, nowIso } from "./util.ts";
 import {
   BRAND,
   type Fetching,
@@ -143,7 +143,7 @@ function readText(req: IncomingMessage): Promise<string> {
     req.setEncoding("utf8");
     req.on("data", (chunk: string) => {
       raw += chunk;
-      if (raw.length > MAX_BODY) reject(new HubError("request too large"));
+      if (raw.length > MAX_BODY) reject(new DocketError("request too large"));
     });
     req.on("end", () => resolve(raw));
     req.on("error", reject);
@@ -156,10 +156,10 @@ async function readBody(req: IncomingMessage): Promise<Args> {
   try {
     value = raw === "" ? {} : JSON.parse(raw);
   } catch {
-    throw new HubError("body must be a JSON object");
+    throw new DocketError("body must be a JSON object");
   }
   if (typeof value !== "object" || value === null || Array.isArray(value))
-    throw new HubError("body must be a JSON object");
+    throw new DocketError("body must be a JSON object");
   return value as Args;
 }
 
@@ -257,7 +257,7 @@ export function serve(options: ServeOptions): Promise<Server> {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       saveBackupState(null, message);
-      throw new HubError(`backup failed: ${message}`);
+      throw new DocketError(`backup failed: ${message}`);
     }
   }
   const backupIfDue = () => {
@@ -308,7 +308,7 @@ export function serve(options: ServeOptions): Promise<Server> {
       };
       const proc = spawn(program, args, {
         cwd: dirname(options.dbPath),
-        env: { ...options.env, HUB_DB: options.dbPath, HUB_URL: `http://127.0.0.1:${port}` },
+        env: { ...options.env, DOCKET_DB: options.dbPath, DOCKET_URL: `http://127.0.0.1:${port}` },
         stdio: ["ignore", "pipe", "pipe"],
       });
       child = proc;
@@ -352,10 +352,11 @@ export function serve(options: ServeOptions): Promise<Server> {
 
   function startSync(asked: string): boolean {
     const what = SYNC_WHAT.find((w) => w === asked);
-    if (what === undefined) throw new HubError(`what must be one of ${SYNC_WHAT.join(", ")}`);
+    if (what === undefined) throw new DocketError(`what must be one of ${SYNC_WHAT.join(", ")}`);
     if (sync.status === "running") return false;
     const command = ctx().config.syncCommand;
-    if (what !== "sources" && command.length === 0) throw new HubError("syncCommand is empty (hub config syncCommand)");
+    if (what !== "sources" && command.length === 0)
+      throw new DocketError("syncCommand is empty (docket config syncCommand)");
     reindex(db, files);
     sync = { status: "running", at: nowIso(options.now()), detail: null };
     syncWhat = what;
@@ -395,10 +396,10 @@ export function serve(options: ServeOptions): Promise<Server> {
       json(401, { error: "missing or wrong token: send Authorization: Bearer <the token file next to the database>" });
       return;
     }
-    const want = req.headers["x-hub-db"];
+    const want = req.headers["x-docket-db"];
     if (typeof want === "string" && resolve(want) !== resolve(options.dbPath)) {
       json(409, {
-        error: `hub at 127.0.0.1:${port} serves ${options.dbPath}, not ${want}: point HUB_DB or --db at it, or HUB_URL at the hub that serves ${want}`,
+        error: `docket at 127.0.0.1:${port} serves ${options.dbPath}, not ${want}: point DOCKET_DB or --db at it, or DOCKET_URL at the docket that serves ${want}`,
       });
       return;
     }
@@ -416,16 +417,22 @@ export function serve(options: ServeOptions): Promise<Server> {
       let input: Args;
       if (route.method === "GET") input = queryArgs(route.query ?? {}, url.searchParams);
       else {
-        if (url.search !== "") throw new HubError("send fields in the JSON body, not the query");
+        if (url.search !== "") throw new DocketError("send fields in the JSON body, not the query");
         input = checkFields(route.body ?? {}, await readBody(req), "body");
       }
-      const result = await runRoute(ctx(), route, { ...input, ...args }, hooks, req.headers["x-hub-actor"] === "human");
+      const result = await runRoute(
+        ctx(),
+        route,
+        { ...input, ...args },
+        hooks,
+        req.headers["x-docket-actor"] === "human",
+      );
       const status = route.status?.(result) ?? 200;
-      const exit = { "x-hub-exit": String(result.exitCode ?? 0) };
+      const exit = { "x-docket-exit": String(result.exitCode ?? 0) };
       if (req.headers.accept === "text/plain") send(res, status, "text/plain", result.text, exit);
       else json(status, result.json, exit);
     } catch (error) {
-      if (!(error instanceof HubError)) throw error;
+      if (!(error instanceof DocketError)) throw error;
       json(400, { error: error.message });
     }
   }
@@ -449,7 +456,7 @@ export function serve(options: ServeOptions): Promise<Server> {
     try {
       message = JSON.parse(await readText(req));
     } catch (error) {
-      const text = error instanceof HubError ? error.message : "parse error";
+      const text = error instanceof DocketError ? error.message : "parse error";
       json(400, { jsonrpc: "2.0", id: null, error: { code: -32700, message: text } });
       return;
     }
@@ -492,7 +499,7 @@ export function serve(options: ServeOptions): Promise<Server> {
       const path = rawPath.split("/").map(decodeURIComponent).join("/");
       getTicket(c.db, id);
       const full = insideFolder(c.files, id, path);
-      if (statSync(full).isDirectory()) throw new HubError(`${path} is a folder`);
+      if (statSync(full).isDirectory()) throw new DocketError(`${path} is a folder`);
       if (raw) {
         sendRaw(res, full, path);
         return;
@@ -504,7 +511,7 @@ export function serve(options: ServeOptions): Promise<Server> {
       const body = fileBody(c, id, path, live(c));
       send(res, 200, "text/html", part ? body : page(c, `${path} · ${id} · ${BRAND}`, body, token));
     } catch (error) {
-      if (!(error instanceof HubError) && !(error instanceof URIError)) throw error;
+      if (!(error instanceof DocketError) && !(error instanceof URIError)) throw error;
       send(res, 404, "text/plain", error.message);
     }
   }
@@ -570,7 +577,7 @@ export function serve(options: ServeOptions): Promise<Server> {
           body = ticketBody(c, id, live(c));
         }
       } catch (error) {
-        if (!(error instanceof HubError)) throw error;
+        if (!(error instanceof DocketError)) throw error;
         send(res, 404, "text/plain", error.message);
         return;
       }

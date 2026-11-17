@@ -38,7 +38,7 @@ describe("keys", () => {
     allow: ["POST /graphql"],
   };
 
-  test("a sealcall route named after the source wins; the key never reaches hub", async () => {
+  test("a sealcall route named after the source wins; the key never reaches docket", async () => {
     answers.sealcall = (args, input) => {
       if (args[0] === "routes") return { code: 0, stdout: "linear  api.linear.app  POST /graphql\n", stderr: "" };
       return { code: 0, stdout: `{"data":${input}}`, stderr: "HTTP 200\n" };
@@ -64,16 +64,16 @@ describe("keys", () => {
     await assert.rejects(keyedCall(fake(), way, spec, "POST", "/graphql", {}), /api.linear.app answered 401/);
   });
 
-  test("otherwise hub's own Keychain item, or the env key off macOS, and the key is redacted", async () => {
+  test("otherwise docket's own Keychain item, or the env key off macOS, and the key is redacted", async () => {
     answers.security = () => ({ code: 0, stdout: "lin_api_secret\n", stderr: "" });
     const way = await findWay(fake(), "linear");
-    assert.deepEqual(way, { kind: "hub", key: "lin_api_secret" });
-    assert.ok(calls.some((c) => c.join(" ") === "security find-generic-password -s engineer-hub -a linear -w"));
+    assert.deepEqual(way, { kind: "docket", key: "lin_api_secret" });
+    assert.ok(calls.some((c) => c.join(" ") === "security find-generic-password -s docket -a linear -w"));
     const text = await keyedCall(fake(), way, spec, "POST", "/graphql", {});
     assert.equal(text, '{"ok":true,"echo":"<redacted>"}');
     assert.match(calls.at(-1)?.[2] ?? "", /^https:\/\/api\.linear\.app\/graphql$/);
     delete answers.security;
-    assert.deepEqual(await findWay(fake("linux", { HUB_LINEAR_KEY: "k" }), "linear"), { kind: "hub", key: "k" });
+    assert.deepEqual(await findWay(fake("linux", { DOCKET_LINEAR_KEY: "k" }), "linear"), { kind: "docket", key: "k" });
     assert.deepEqual(await findWay(fake("linux"), "linear"), { kind: "missing" });
   });
 });

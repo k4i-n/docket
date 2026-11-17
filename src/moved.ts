@@ -1,7 +1,7 @@
 import type { Ctx, Result } from "./commands.ts";
 import { all, type EventRow, type ItemRow, one, type WaitRow } from "./db.ts";
 import { folds, KIND_NAME } from "./items.ts";
-import { cut, HubError, nowIso } from "./util.ts";
+import { cut, DocketError, nowIso } from "./util.ts";
 
 const MAX_LINES = 8;
 const MARK_DAYS = 7;
@@ -32,7 +32,7 @@ function summary(ctx: Ctx): string {
     needs.length === 0 ? null : `${needs.length} need you: ${parts.join(", ")}`,
     due ? `${plural(due, "ping")} due` : null,
   ].filter((l) => l !== null);
-  return lines.length === 0 ? "" : `hub: ${lines.join("; ")}. The hub brief tool has the details.`;
+  return lines.length === 0 ? "" : `docket: ${lines.join("; ")}. The docket brief tool has the details.`;
 }
 
 function since(ctx: Ctx, mark: Mark): string[] {
@@ -71,7 +71,7 @@ function since(ctx: Ctx, mark: Mark): string[] {
 }
 
 export function moved(ctx: Ctx, agent: string, start: boolean): Result {
-  if (!AGENT.test(agent)) throw new HubError("agent must be a session id: letters, digits, . _ : -");
+  if (!AGENT.test(agent)) throw new DocketError("agent must be a session id: letters, digits, . _ : -");
   const key = `look:${agent}`;
   const raw = one<{ value: string }>(ctx.db, "SELECT value FROM meta WHERE key = ?", key)?.value;
   const top = one<{ id: number | null }>(ctx.db, "SELECT max(id) AS id FROM event")?.id ?? 0;
@@ -81,7 +81,7 @@ export function moved(ctx: Ctx, agent: string, start: boolean): Result {
     : lines.length === 0
       ? ""
       : [
-          "hub, since your last prompt:",
+          "docket, since your last prompt:",
           ...lines.slice(0, MAX_LINES).map((l) => `  ${l}`),
           ...(lines.length > MAX_LINES ? [`  (+${lines.length - MAX_LINES} more)`] : []),
         ].join("\n");
