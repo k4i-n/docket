@@ -135,7 +135,7 @@ export const ROUTES: Route[] = [
     name: "board",
     method: "GET",
     path: "/tickets",
-    about: "Open tickets grouped by folder.",
+    about: "Open tickets by folder, then by ticket group.",
     query: { q: { type: "string", about: "regex on id, title and path" } },
     run: (ctx, a) => commands.board(ctx, opt(a, "q") ?? undefined),
   },

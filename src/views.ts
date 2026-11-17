@@ -35,6 +35,7 @@ import {
   type WaitRow,
 } from "./db.ts";
 import { type FileEntry, fileHref, insideFolder, listFiles, show, sizeText, ticketFolder } from "./files.ts";
+import { groupTickets, isGrouped, type TicketGroup } from "./groups.ts";
 import { series, span } from "./horizon.ts";
 import { type IntervalKey, intervalText, KEEP_RANGE, ladder, minutes } from "./intervals.ts";
 import { folds, KIND_NAME } from "./items.ts";
@@ -1039,7 +1040,7 @@ function needPill(list: Need[]): string {
   return `<span class="pill tone-red need-pill" title="${esc(kinds)}">${list.length} need${list.length === 1 ? "s" : ""} you</span>`;
 }
 
-function ticketRow(ctx: Ctx, t: Ticket, done = false, needing: Need[] = []): string {
+function ticketRow(ctx: Ctx, t: Ticket, done = false, needing: Need[] = [], place?: number): string {
   const p = progress(ctx.db, t.id);
   const items = all<ItemRow>(ctx.db, "SELECT * FROM item WHERE ticket_id = ? AND closed_at IS NULL ORDER BY id", t.id);
   const waiting =
@@ -1061,7 +1062,9 @@ function ticketRow(ctx: Ctx, t: Ticket, done = false, needing: Need[] = []): str
     : p.doing.length > 0
       ? `${p.doing.map((s) => s.n).join(", ")}: ${p.doing[0]?.title ?? ""}`
       : (t.next ?? "");
-  const drag = done ? "" : ` draggable="true" data-dir="${esc(t.dir ?? "")}"`;
+  const drag = done
+    ? ""
+    : ` draggable="true" data-dir="${esc(t.dir ?? "")}"${place === undefined ? "" : ` data-place="${place}"`}`;
   return `<li class="ticket${done ? " is-closed" : ""}" data-key="t-${esc(t.id)}" data-id="${esc(t.id)}" data-href="/t/${encodeURIComponent(t.id)}"${drag}>
 <div class="t-top">${priorityMark(t.tracker_priority)}${ticketLink(t.id)}<span class="t-title">${line(ctx, t.title ?? "")}</span>${needPill(needing)}${pill(DIR_LABEL[t.dir ?? ""] ?? t.dir ?? "", DIR_TONE[t.dir ?? ""] ?? "grey")}</div>
 <div class="t-meta">${progressView(ctx.config.progressStyle, p.done, p.total, false)}<span class="t-next">${line(ctx, next || "–", 160)}</span><span class="chips">${chips}</span></div>
@@ -1213,16 +1216,28 @@ function draftList(drafts: DraftRow[], rows: string[]): string {
   return rowList(rows, openDrafts(drafts));
 }
 
-type TicketGroup = { name: string; label: string; tickets: Ticket[] };
+type TicketTab = { name: string; label: string; tickets: Ticket[] };
 
-function ticketList(ctx: Ctx, group: TicketGroup, on: boolean, needing: Map<string, Need[]>): string {
-  const done = group.name === "done";
-  const rows = group.tickets.map((t) => ticketRow(ctx, t, done, needing.get(t.id) ?? [])).join("");
-  return `<ul class="rows ticket-list" data-tab-panel="${esc(group.name)}"${on ? "" : " hidden"}>${rows === "" ? `<li class="empty">—</li>` : rows}</ul>`;
+function ticketGroup(g: TicketGroup<Ticket>, row: (t: Ticket) => string, needing: Map<string, Need[]>): string {
+  const need = needPill(g.tickets.flatMap((t) => needing.get(t.id) ?? []));
+  return `<details class="tgroup" data-group="${esc(g.name)}" open><summary><span class="g-label">${esc(g.name)}</span><span class="count">${g.tickets.length}</span>${need}</summary><ul class="rows ticket-list">${g.tickets.map(row).join("")}</ul></details>`;
+}
+
+function ticketList(ctx: Ctx, tab: TicketTab, on: boolean, needing: Map<string, Need[]>, grouped: boolean): string {
+  const done = tab.name === "done";
+  const hidden = on ? "" : " hidden";
+  const places = new Map(tab.tickets.map((t, i) => [t.id, i + 1]));
+  const row = (t: Ticket) => ticketRow(ctx, t, done, needing.get(t.id) ?? [], places.get(t.id));
+  if (tab.tickets.length === 0)
+    return `<ul class="rows ticket-list" data-tab-panel="${esc(tab.name)}"${hidden}><li class="empty">—</li></ul>`;
+  if (!grouped)
+    return `<ul class="rows ticket-list" data-tab-panel="${esc(tab.name)}"${hidden}>${tab.tickets.map(row).join("")}</ul>`;
+  const groups = groupTickets(ctx.config.ticketGroups, tab.tickets).map((g) => ticketGroup(g, row, needing));
+  return `<div class="ticket-groups" data-tab-panel="${esc(tab.name)}"${hidden}>${groups.join("")}</div>`;
 }
 
 function ticketsSection(ctx: Ctx, tickets: Ticket[], needing: Map<string, Need[]>): string {
-  const groups: TicketGroup[] = [
+  const groups: TicketTab[] = [
     ...ctx.config.openDirs.map((dir) => ({
       name: dir,
       label: DIR_LABEL[dir] ?? dir,
@@ -1234,7 +1249,8 @@ function ticketsSection(ctx: Ctx, tickets: Ticket[], needing: Map<string, Need[]
     "tickets",
     groups.map((g) => ({ name: g.name, label: g.label, count: g.tickets.length })),
   );
-  const lists = groups.map((g, i) => ticketList(ctx, g, i === 0, needing)).join("");
+  const grouped = isGrouped(ctx.config.ticketGroups, tickets);
+  const lists = groups.map((g, i) => ticketList(ctx, g, i === 0, needing, grouped)).join("");
   return `<section class="tickets"><div class="sec-head">${heading("Tickets")}${tabs}</div>${lists}</section>`;
 }
 

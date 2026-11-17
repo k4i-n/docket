@@ -89,6 +89,7 @@ Config lives in the database. `hub config` lists every key with its value:
 | `localIdPrefixes` | `["DRAFT-","NEW-"]` | ids of tickets that exist only locally |
 | `taskDirs` | `["inprogress","todo","triage","backlog","done"]` | ticket dirs; the first two are what `hub next` lists |
 | `openDirs` | `["inprogress","todo","triage","backlog","unfiled"]` | dirs `hub board` shows, in order |
+| `ticketGroups` | `[]` | named groups inside each dir, as `[{"name":"Family","match":"^FML-"}]`; `match` is a case-insensitive regex on the id or title, the first matching rule wins, and a ticket no rule matches is grouped by its id prefix (`ENG`). Groups show only when open tickets span more than one, each in the order of its first ticket |
 | `limits` | see Limits | write-time field limits |
 | `trackerHosts` | `["linear.app"]` | URLs whose links count as the tracker |
 | `syncCommand` | `claude -p /engineer-hub:hub-sync …` | the agent run that Sync → Agent, Sync → All and auto sync start; any headless agent CLI |

@@ -1564,18 +1564,21 @@ a.chip-btn:hover {
   margin-top: 6px;
 }
 .ngroup > summary,
+.tgroup > summary,
 .cleared > summary,
 .more-fold > summary,
 .replace-fold > summary {
   list-style: none;
 }
 .ngroup > summary::-webkit-details-marker,
+.tgroup > summary::-webkit-details-marker,
 .cleared > summary::-webkit-details-marker,
 .more-fold > summary::-webkit-details-marker,
 .replace-fold > summary::-webkit-details-marker {
   display: none;
 }
-.ngroup > summary {
+.ngroup > summary,
+.tgroup > summary {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1587,7 +1590,8 @@ a.chip-btn:hover {
   color: var(--tone);
   user-select: none;
 }
-.ngroup > summary::before {
+.ngroup > summary::before,
+.tgroup > summary::before {
   content: "";
   width: 6px;
   height: 6px;
@@ -1596,8 +1600,17 @@ a.chip-btn:hover {
   transform: rotate(-45deg);
   transition: transform 0.15s;
 }
-.ngroup[open] > summary::before {
+.ngroup[open] > summary::before,
+.tgroup[open] > summary::before {
   transform: rotate(45deg);
+}
+.tgroup > summary {
+  color: var(--muted);
+}
+.tgroup > summary > .count,
+.tgroup > summary > .need-pill {
+  text-transform: none;
+  letter-spacing: normal;
 }
 .ngroup > summary > .tabs {
   text-transform: none;

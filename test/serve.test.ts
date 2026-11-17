@@ -426,6 +426,38 @@ describe("serve", () => {
     assert.match(month, /data-tab="done" aria-selected="false">Done <b>1<\/b>/);
   });
 
+  test("a folder tab splits into foldable ticket groups once open tickets span two groups", async () => {
+    let html = await (await fetch(`${server.url}/?part=1`)).text();
+    assert.doesNotMatch(html, /class="tgroup"/);
+    await hub(["ticket-new", "OPS-9", "Rotate keys", "--dir", "inprogress"]);
+    await hub(["ticket-new", "OPS-10", "Dependency PRs November", "--dir", "inprogress"]);
+    await hub(["config", "ticketGroups", '[{"name":"Dependencies","match":"^Dependency PRs"}]']);
+    await hub(["order", "OPS-9", "1"]);
+    await hub(["order", "ENG-42", "2"]);
+    await askGate();
+    html = await (await fetch(`${server.url}/?part=1`)).text();
+    const panel = html.slice(html.indexOf('data-tab-panel="inprogress"'), html.indexOf('data-tab-panel="todo"'));
+    const groups = [
+      ...panel.matchAll(/<details class="tgroup" data-group="([^"]+)" open><summary>([\s\S]*?)<\/summary>/g),
+    ];
+    assert.deepEqual(
+      groups.map((g) => g[1]),
+      ["OPS", "ENG", "Dependencies"],
+    );
+    assert.match(
+      groups[1]?.[2] ?? "",
+      /<span class="count">1<\/span><span class="pill tone-red need-pill"[^>]*>2 need you</,
+    );
+    assert.doesNotMatch(groups[0]?.[2] ?? "", /need-pill/);
+    assert.match(panel, /data-key="t-OPS-9"[^>]*data-place="1"/);
+    assert.match(panel, /data-key="t-ENG-42"[^>]*data-place="2"/);
+    assert.match(panel, /data-key="t-OPS-10"[^>]*data-place="3"/);
+    assert.match(
+      html,
+      /<div class="ticket-groups" data-tab-panel="todo" hidden><details class="tgroup" data-group="ENG" open>/,
+    );
+  });
+
   test("a ticket row shows three PR chips and folds the rest behind +N", async () => {
     const prs = [1, 2, 3, 4, 5].map((n) =>
       JSON.stringify({
