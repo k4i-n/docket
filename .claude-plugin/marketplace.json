@@ -1,12 +1,12 @@
 {
-  "name": "engineer-hub",
-  "description": "The engineer-hub skills for Claude Code",
+  "name": "docket",
+  "description": "The docket skills for Claude Code",
   "owner": {
     "name": "k4i-n"
   },
   "plugins": [
     {
-      "name": "engineer-hub",
+      "name": "docket",
       "source": "./"
     }
   ]
