@@ -24,7 +24,7 @@ import * as scripts from "./scripts.ts";
 import { workspacesByTeam } from "./slackteam.ts";
 import * as sources from "./sources.ts";
 import * as steps from "./steps.ts";
-import { cut, githubRef, HubError, nowIso, nowTs } from "./util.ts";
+import { cut, DocketError, githubRef, nowIso, nowTs } from "./util.ts";
 import * as waits from "./waits.ts";
 import { addWorkspace, removeWorkspace } from "./workspaces.ts";
 
@@ -74,7 +74,7 @@ async function channelsToStore(ctx: Ctx, key: SlackChannelKey, value: unknown, h
   const r = await hooks.slackChannels(given);
   const twice = r.ambiguous ?? [];
   if (twice.length > 0)
-    throw new HubError(
+    throw new DocketError(
       twice
         .map(
           (a) =>
@@ -82,8 +82,8 @@ async function channelsToStore(ctx: Ctx, key: SlackChannelKey, value: unknown, h
         )
         .join("; "),
     );
-  if (r.unknown.length > 0) throw new HubError(`no Slack channel ${r.unknown.join(", ")}`);
-  if (r.unresolved.length > 0) throw new HubError(`could not look up ${r.unresolved.join(", ")} in Slack: ${r.why}`);
+  if (r.unknown.length > 0) throw new DocketError(`no Slack channel ${r.unknown.join(", ")}`);
+  if (r.unresolved.length > 0) throw new DocketError(`could not look up ${r.unresolved.join(", ")} in Slack: ${r.why}`);
   return r.channels.map(({ where: _, ...c }) => c);
 }
 
@@ -100,7 +100,7 @@ function count(a: Args, key: string, fallback: number): number {
   const value = a[key];
   if (value === undefined) return fallback;
   const n = value as number;
-  if (n < 1 || n > MAX_COUNT) throw new HubError(`${key} takes 1 to ${MAX_COUNT}, not ${n}`);
+  if (n < 1 || n > MAX_COUNT) throw new DocketError(`${key} takes 1 to ${MAX_COUNT}, not ${n}`);
   return n;
 }
 
@@ -168,7 +168,7 @@ export const ROUTES: Route[] = [
       const id = str(a, "id");
       const fields = SETTABLE_FIELDS.filter((f) => a[f] !== undefined);
       if (fields.length === 0 && a.dir === undefined)
-        throw new HubError(`give at least one of ${Object.keys(TICKET_FIELDS).join(", ")}`);
+        throw new DocketError(`give at least one of ${Object.keys(TICKET_FIELDS).join(", ")}`);
       const done = transaction(ctx.db, () => [
         ...fields.map((f) => commands.set(ctx, id, f, str(a, f))),
         ...(a.dir === undefined ? [] : [commands.move(ctx, id, str(a, "dir"))]),
@@ -312,7 +312,7 @@ export const ROUTES: Route[] = [
     method: "GET",
     path: "/tickets/{id}/files",
     about:
-      "The ticket's folder and its files (path, size, modified). Read and edit them at that path with your own file tools; hub never takes file content.",
+      "The ticket's folder and its files (path, size, modified). Read and edit them at that path with your own file tools; docket never takes file content.",
     run: (ctx, a) => commands.fileList(ctx, str(a, "id")),
   },
   {
@@ -477,7 +477,7 @@ export const ROUTES: Route[] = [
     run: (ctx, a) => {
       if (a.answer !== undefined) return commands.resolveMatch(ctx, str(a, "id"), str(a, "label"), str(a, "answer"));
       if (a.sent_text === undefined || a.sent_ref === undefined)
-        throw new HubError("give sent_text and sent_ref, or answer");
+        throw new DocketError("give sent_text and sent_ref, or answer");
       return commands.match(ctx, str(a, "id"), str(a, "label"), str(a, "sent_text"), str(a, "sent_ref"));
     },
   },
@@ -716,7 +716,7 @@ export const ROUTES: Route[] = [
     name: "item_put",
     method: "POST",
     path: "/items",
-    about: "Add or update items (the same objects as hub item put).",
+    about: "Add or update items (the same objects as docket item put).",
     body: {
       items: {
         type: "array",
@@ -919,7 +919,7 @@ export const ROUTES: Route[] = [
     name: "slack_add",
     method: "POST",
     path: "/slack/workspaces",
-    about: "Add a Slack workspace: source slack-<name>, on, reading the key slack-<name> (hub slack add).",
+    about: "Add a Slack workspace: source slack-<name>, on, reading the key slack-<name> (docket slack add).",
     body: { name: { type: "string", required: true, about: "workspace name, lowercase letters, digits and -" } },
     run: (ctx, a) => addWorkspace(ctx, str(a, "name")),
   },
@@ -947,7 +947,7 @@ export const ROUTES: Route[] = [
     body: { value: { type: "any", required: true, about: "JSON value of the key's type" } },
     run: async (ctx, a, hooks) => {
       const k = str(a, "key");
-      if (COMMAND_KEYS.includes(k)) throw new HubError(`${k} is set from the terminal: hub config ${k}`);
+      if (COMMAND_KEYS.includes(k)) throw new DocketError(`${k} is set from the terminal: docket config ${k}`);
       const value = isChannelKey(k) ? await channelsToStore(ctx, k, a.value, hooks) : a.value;
       const result = commands.config(ctx, k, JSON.stringify(value));
       if (REPO_KEYS.includes(k)) items.applyExcludedRepos({ ...ctx, config: loadConfig(ctx.db) });
@@ -962,7 +962,7 @@ export const ROUTES: Route[] = [
       "Move the -repo: terms of a GitHub search key into skipRepos; the search goes back to its default when nothing else was changed.",
     run: (ctx, a) => {
       const k = str(a, "key");
-      if (!(GITHUB_QUERY_KEYS as string[]).includes(k)) throw new HubError(`${k} is not a GitHub search key`);
+      if (!(GITHUB_QUERY_KEYS as string[]).includes(k)) throw new DocketError(`${k} is not a GitHub search key`);
       const moved = moveRepoTerms(ctx.db, k as GithubQueryKey, ctx.now);
       items.applyExcludedRepos({ ...ctx, config: loadConfig(ctx.db) });
       return { text: `skipRepos += ${moved.join(", ")}`, json: { moved } };
@@ -1023,7 +1023,7 @@ export const ROUTES: Route[] = [
     method: "POST",
     path: "/sync",
     about:
-      "Start a Sync unless one is running: sources fetches the sources hub fetches itself, agent runs syncCommand, all does both in that order.",
+      "Start a Sync unless one is running: sources fetches the sources docket fetches itself, agent runs syncCommand, all does both in that order.",
     body: { what: { type: "string", about: "sources (default), agent or all" } },
     run: (_ctx, a, hooks) => {
       const r = hooks.startSync(typeof a.what === "string" ? a.what : "sources");
@@ -1064,7 +1064,7 @@ export const ROUTES: Route[] = [
     method: "POST",
     path: "/backups/restore",
     about: "Replace the database with a backup, after backing up the current one.",
-    body: { name: { type: "string", required: true, about: "backup file name, from hub backups" } },
+    body: { name: { type: "string", required: true, about: "backup file name, from docket backups" } },
     run: (_ctx, a, hooks) => hooks.restore(str(a, "name")),
   },
 ];
@@ -1105,18 +1105,18 @@ function typeOk(type: FieldType, value: unknown): boolean {
 export function checkFields(fields: Fields, input: Args, where: string): Args {
   for (const name of Object.keys(input)) {
     if (!(name in fields))
-      throw new HubError(`unknown ${where} field ${name} (${Object.keys(fields).join(", ") || "none"})`);
+      throw new DocketError(`unknown ${where} field ${name} (${Object.keys(fields).join(", ") || "none"})`);
   }
   for (const [name, f] of Object.entries(fields)) {
     const value = input[name];
     if (value === undefined || value === null) {
-      if (f.required) throw new HubError(`missing ${name}`);
+      if (f.required) throw new DocketError(`missing ${name}`);
       delete input[name];
       continue;
     }
-    if (!typeOk(f.type, value)) throw new HubError(`${name} must be ${f.type === "any" ? "JSON" : `a ${f.type}`}`);
+    if (!typeOk(f.type, value)) throw new DocketError(`${name} must be ${f.type === "any" ? "JSON" : `a ${f.type}`}`);
     if (f.of === "string" && !(value as unknown[]).every((v) => typeof v === "string")) {
-      throw new HubError(`${name} must be an array of strings`);
+      throw new DocketError(`${name} must be an array of strings`);
     }
   }
   return input;
@@ -1127,11 +1127,11 @@ export function queryArgs(fields: Fields, search: URLSearchParams): Args {
   for (const [name, raw] of search) {
     const f = fields[name];
     if (f === undefined)
-      throw new HubError(`unknown query field ${name} (${Object.keys(fields).join(", ") || "none"})`);
+      throw new DocketError(`unknown query field ${name} (${Object.keys(fields).join(", ") || "none"})`);
     if (f.type === "boolean") out[name] = raw === "" || raw === "1" || raw === "true";
     else if (f.type === "integer") {
       const n = Number(raw);
-      if (!Number.isInteger(n)) throw new HubError(`${name} must be an integer`);
+      if (!Number.isInteger(n)) throw new DocketError(`${name} must be an integer`);
       out[name] = n;
     } else out[name] = raw;
   }
@@ -1190,7 +1190,7 @@ export function openapi(version: string): unknown {
   }
   return {
     openapi: "3.1.0",
-    info: { title: "engineer-hub", version },
+    info: { title: "docket", version },
     servers: [{ url: "/api/v1" }],
     security: [{ bearer: [] }],
     components: {

@@ -12,7 +12,7 @@ import {
 import { basename, dirname, extname, isAbsolute, join, posix, resolve, sep } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { all } from "./db.ts";
-import { HubError } from "./util.ts";
+import { DocketError } from "./util.ts";
 
 export type FileEntry = { path: string; size: number; modified: string };
 
@@ -47,7 +47,7 @@ export function filesRoot(dbPath: string): string {
 
 export function ticketFolder(root: string, id: string): string {
   if (id === "" || id === "." || id === ".." || /[/\\]/.test(id)) {
-    throw new HubError(`ticket id ${id} cannot name a files folder`);
+    throw new DocketError(`ticket id ${id} cannot name a files folder`);
   }
   return join(root, id);
 }
@@ -56,7 +56,7 @@ export function relPath(input: string): string {
   const rel = posix.normalize(input.replaceAll("\\", "/")).replace(/\/+$/, "");
   const parts = rel.split("/");
   if (isAbsolute(input) || rel === "" || rel === "." || parts.some((p) => p === ".." || p.startsWith("."))) {
-    throw new HubError(`${input} is not a path inside the ticket's folder (relative, no .. or hidden names)`);
+    throw new DocketError(`${input} is not a path inside the ticket's folder (relative, no .. or hidden names)`);
   }
   return rel;
 }
@@ -87,9 +87,9 @@ export function fileCount(root: string, id: string): number {
 export function insideFolder(root: string, id: string, rel: string): string {
   const folder = ticketFolder(root, id);
   const full = join(folder, relPath(rel));
-  if (!existsSync(full)) throw new HubError(`no file ${rel} on ${id} (hub files ${id} lists them)`);
+  if (!existsSync(full)) throw new DocketError(`no file ${rel} on ${id} (docket files ${id} lists them)`);
   const real = realpathSync(full);
-  if (!real.startsWith(realpathSync(folder) + sep)) throw new HubError(`${rel} points outside ${id}'s folder`);
+  if (!real.startsWith(realpathSync(folder) + sep)) throw new DocketError(`${rel} points outside ${id}'s folder`);
   return real;
 }
 
@@ -104,11 +104,12 @@ function moveAcross(src: string, dest: string): void {
 }
 
 export function addFile(root: string, id: string, src: string, as: string | null, move: boolean): string {
-  if (!isAbsolute(src)) throw new HubError(`${src} must be an absolute path`);
-  if (!existsSync(src)) throw new HubError(`no file or folder ${src}`);
+  if (!isAbsolute(src)) throw new DocketError(`${src} must be an absolute path`);
+  if (!existsSync(src)) throw new DocketError(`no file or folder ${src}`);
   const rel = relPath(as ?? basename(src));
   const dest = join(ticketFolder(root, id), rel);
-  if (existsSync(dest)) throw new HubError(`${rel} already exists on ${id}: remove it first or add with --as <path>`);
+  if (existsSync(dest))
+    throw new DocketError(`${rel} already exists on ${id}: remove it first or add with --as <path>`);
   mkdirSync(dirname(dest), { recursive: true });
   if (move) moveAcross(src, dest);
   else cpSync(src, dest, { recursive: true, errorOnExist: true, force: false, preserveTimestamps: true });
@@ -118,14 +119,14 @@ export function addFile(root: string, id: string, src: string, as: string | null
 export function removeFile(root: string, id: string, rel: string): string {
   const path = relPath(rel);
   const full = join(ticketFolder(root, id), path);
-  if (!existsSync(full)) throw new HubError(`no file ${path} on ${id} (hub files ${id} lists them)`);
+  if (!existsSync(full)) throw new DocketError(`no file ${path} on ${id} (docket files ${id} lists them)`);
   rmSync(full, { recursive: true });
   return path;
 }
 
 export function checkFolderFree(root: string, id: string): void {
   const folder = ticketFolder(root, id);
-  if (existsSync(folder)) throw new HubError(`${folder} already exists: move it aside first`);
+  if (existsSync(folder)) throw new DocketError(`${folder} already exists: move it aside first`);
 }
 
 export function moveFolder(root: string, id: string, to: string): void {

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// hub source add incident-io --every 5m -- node examples/sources/incident-io.mjs
-// Key: an incident.io API key with read access, stored as sealcall route "incident-io" or Keychain item engineer-hub/incident-io.
+// docket source add incident-io --every 5m -- node examples/sources/incident-io.mjs
+// Key: an incident.io API key with read access, stored as sealcall route "incident-io" or Keychain item docket/incident-io.
 import { spawnSync } from "node:child_process";
 
 const NAME = "incident-io";
@@ -20,10 +20,10 @@ async function get(path) {
   }
   const key =
     process.env.INCIDENT_IO_KEY ??
-    spawnSync("security", ["find-generic-password", "-s", "engineer-hub", "-a", NAME, "-w"], {
+    spawnSync("security", ["find-generic-password", "-s", "docket", "-a", NAME, "-w"], {
       encoding: "utf8",
     }).stdout?.trim();
-  if (!key) fail(`no ${NAME} key: security add-generic-password -s engineer-hub -a ${NAME} -w`);
+  if (!key) fail(`no ${NAME} key: security add-generic-password -s docket -a ${NAME} -w`);
   const r = await fetch(`https://${HOST}${path}`, { headers: { Authorization: `Bearer ${key}` } });
   if (!r.ok) fail(`${HOST} answered ${r.status}`);
   return r.json();

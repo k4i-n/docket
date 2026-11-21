@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// hub source add pagerduty --every 5m -- node examples/sources/pagerduty.mjs
-// Key: a PagerDuty user API token, stored as sealcall route "pagerduty" or Keychain item engineer-hub/pagerduty.
+// docket source add pagerduty --every 5m -- node examples/sources/pagerduty.mjs
+// Key: a PagerDuty user API token, stored as sealcall route "pagerduty" or Keychain item docket/pagerduty.
 import { spawnSync } from "node:child_process";
 
 const NAME = "pagerduty";
@@ -26,10 +26,10 @@ async function get(path) {
   }
   const key =
     process.env.PAGERDUTY_KEY ??
-    spawnSync("security", ["find-generic-password", "-s", "engineer-hub", "-a", NAME, "-w"], {
+    spawnSync("security", ["find-generic-password", "-s", "docket", "-a", NAME, "-w"], {
       encoding: "utf8",
     }).stdout?.trim();
-  if (!key) fail(`no ${NAME} key: security add-generic-password -s engineer-hub -a ${NAME} -w`);
+  if (!key) fail(`no ${NAME} key: security add-generic-password -s docket -a ${NAME} -w`);
   const r = await fetch(`https://${HOST}${path}`, {
     headers: { Authorization: `Token token=${key}`, Accept: "application/vnd.pagerduty+json;version=2" },
   });

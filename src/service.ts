@@ -3,9 +3,9 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Result } from "./commands.ts";
 import { esc } from "./markdown.ts";
-import { HubError } from "./util.ts";
+import { DocketError } from "./util.ts";
 
-export const LABEL = "engineer-hub";
+export const LABEL = "docket";
 
 export type System = {
   platform: NodeJS.Platform;
@@ -76,7 +76,9 @@ ${strings([spec.node, spec.cli, "serve", "--db", spec.dbFile, "--port", String(s
 
 function launchd(sys: System): string {
   if (sys.platform !== "darwin") {
-    throw new HubError("hub service uses launchd and runs on macOS only: run hub serve under your own supervisor");
+    throw new DocketError(
+      "docket service uses launchd and runs on macOS only: run docket serve under your own supervisor",
+    );
   }
   return `gui/${sys.uid}`;
 }
@@ -90,10 +92,10 @@ export function install(sys: System, spec: ServiceSpec): Result {
   // bootout returns before the old job exits; bootstrapping the same label meanwhile fails with error 5.
   for (let tries = 0; tries < 50 && sys.launchctl(["print", `${domain}/${LABEL}`]).code === 0; tries++) sys.sleep(100);
   const loaded = sys.launchctl(["bootstrap", domain, file]);
-  if (loaded.code !== 0) throw new HubError(`launchctl bootstrap failed: ${loaded.out}`);
+  if (loaded.code !== 0) throw new DocketError(`launchctl bootstrap failed: ${loaded.out}`);
   const url = `http://127.0.0.1:${spec.port}`;
   return {
-    text: `hub runs at login and restarts if it stops: ${url}, log ${logPath(spec.dbFile)}`,
+    text: `docket runs at login and restarts if it stops: ${url}, log ${logPath(spec.dbFile)}`,
     json: { label: LABEL, plist: file, url, log: logPath(spec.dbFile) },
   };
 }
@@ -104,8 +106,8 @@ export function status(sys: System): Result {
   const shown = sys.launchctl(["print", `${domain}/${LABEL}`]);
   if (shown.code !== 0) {
     const text = existsSync(file)
-      ? "hub service is installed but not loaded: hub service install"
-      : "hub service is not installed: hub service install";
+      ? "docket service is installed but not loaded: docket service install"
+      : "docket service is not installed: docket service install";
     return { text, json: { installed: existsSync(file), running: false }, exitCode: 1 };
   }
   const state = /^\s*state = (.+)$/m.exec(shown.out)?.[1] ?? "unknown";
@@ -122,7 +124,7 @@ export function uninstall(sys: System): Result {
   const domain = launchd(sys);
   const file = plistPath(sys);
   const stopped = sys.launchctl(["bootout", `${domain}/${LABEL}`]);
-  if (!existsSync(file) && stopped.code !== 0) throw new HubError("hub service is not installed");
+  if (!existsSync(file) && stopped.code !== 0) throw new DocketError("docket service is not installed");
   rmSync(file, { force: true });
-  return { text: "hub service removed: hub no longer starts at login", json: { removed: file } };
+  return { text: "docket service removed: docket no longer starts at login", json: { removed: file } };
 }

@@ -4,7 +4,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { type GroupRule, groupRules } from "./groups.ts";
 import { HORIZONS } from "./horizon.ts";
 import { intervalError, isInterval, KEEP_RANGE } from "./intervals.ts";
-import { HubError, nowIso } from "./util.ts";
+import { DocketError, nowIso } from "./util.ts";
 
 export type Config = {
   timezone: string;
@@ -114,12 +114,12 @@ function channelOf(value: unknown): SlackChannel | null {
 }
 
 export function channelList(key: string, value: unknown): SlackChannel[] {
-  if (!Array.isArray(value)) throw new HubError(`${key} takes a JSON array of Slack channel names or ids`);
+  if (!Array.isArray(value)) throw new DocketError(`${key} takes a JSON array of Slack channel names or ids`);
   const list: SlackChannel[] = [];
   for (const v of value) {
     const c = channelOf(v);
     if (c === null)
-      throw new HubError(
+      throw new DocketError(
         `${key} has ${JSON.stringify(v)}, which is not a Slack channel name or id, e.g. ["alerts-prod"], ["C01ABCDEF"] or ["acme:#alerts-prod"]`,
       );
     if (!list.some((o) => sameChannel(o, c))) list.push(c);
@@ -144,7 +144,7 @@ export function repoTerms(query: string): string[] {
 export function moveRepoTerms(db: DatabaseSync, key: GithubQueryKey, now: Date): string[] {
   const config = loadConfig(db);
   const moved = repoTerms(config[key]);
-  if (moved.length === 0) throw new HubError(`${key} has no -repo: terms`);
+  if (moved.length === 0) throw new DocketError(`${key} has no -repo: terms`);
   const known = new Set(config.skipRepos.map((r) => r.toLowerCase()));
   const skip = [...config.skipRepos, ...moved.filter((r) => !known.has(r.toLowerCase()))];
   setConfig(db, "skipRepos", JSON.stringify(skip), now);
@@ -209,9 +209,9 @@ export const DEFAULTS: Config = {
   syncCommand: [
     "claude",
     "-p",
-    "/engineer-hub:hub-sync",
+    "/docket:docket-sync",
     "--allowedTools",
-    "mcp__plugin_engineer-hub_hub,Bash(gh search:*),Bash(gh pr view:*)",
+    "mcp__plugin_docket_docket,Bash(gh search:*),Bash(gh pr view:*)",
   ],
   openSlackIn: "browser",
   openLinearIn: "browser",
@@ -282,7 +282,7 @@ const CHOICES: Partial<Record<keyof Config, string[]>> = {
 type Key = keyof Config;
 
 export function dbPath(flag: string | undefined, env: NodeJS.ProcessEnv): string {
-  const path = flag ?? env.HUB_DB ?? join(homedir(), ".hub", "hub.db");
+  const path = flag ?? env.DOCKET_DB ?? join(homedir(), ".docket", "docket.db");
   if (path === "~" || path.startsWith("~/")) return join(homedir(), path.slice(1));
   return path;
 }
@@ -354,7 +354,7 @@ function semanticError(key: Key, value: unknown): string | undefined {
     if (bad !== undefined) return `recordActions has ${bad}, which is not a valid regular expression`;
   }
   if (key === "syncCommand" && Array.isArray(value) && value.length === 0) {
-    return 'syncCommand takes the program and its arguments, e.g. ["claude","-p","/engineer-hub:hub-sync"]';
+    return 'syncCommand takes the program and its arguments, e.g. ["claude","-p","/docket:docket-sync"]';
   }
   if (key === "judgePrompt" && String(value).trim() === "") {
     return "judgePrompt holds the rules for what is worth a ping";
@@ -421,18 +421,18 @@ function withKnownBlocks(c: Config): Config {
 }
 
 export function setConfig(db: DatabaseSync, key: string, raw: string, now: Date): void {
-  if (!isKey(key)) throw new HubError(`unknown config key ${key} (${Object.keys(DEFAULTS).join(", ")})`);
+  if (!isKey(key)) throw new DocketError(`unknown config key ${key} (${Object.keys(DEFAULTS).join(", ")})`);
   let value: unknown;
   try {
     value = JSON.parse(raw);
   } catch {
-    throw new HubError(`config value must be JSON, e.g. '"Europe/Berlin"' or '["a","b"]'`);
+    throw new DocketError(`config value must be JSON, e.g. '"Europe/Berlin"' or '["a","b"]'`);
   }
   if (isChannelKey(key)) value = channelList(key, value);
   if (key === "ticketGroups") value = groupRules(value);
   const parsed = isChannelKey(key) || key === "ticketGroups";
   const error = parsed ? undefined : (shapeError(key, DEFAULTS[key], value) ?? semanticError(key, value));
-  if (error) throw new HubError(error);
+  if (error) throw new DocketError(error);
   db.prepare(
     "INSERT INTO config(key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
   ).run(key, JSON.stringify(value), nowIso(now));

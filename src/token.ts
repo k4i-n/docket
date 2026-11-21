@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { HubError } from "./util.ts";
+import { DocketError } from "./util.ts";
 
 export function tokenPath(dbFile: string): string {
   return join(dirname(dbFile), "token");
@@ -14,8 +14,9 @@ export function loadToken(path: string): string {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
   }
-  if ((statSync(path).mode & 0o077) !== 0) throw new HubError(`${path} is readable by others: chmod 600 ${path}`);
+  if ((statSync(path).mode & 0o077) !== 0) throw new DocketError(`${path} is readable by others: chmod 600 ${path}`);
   const token = readFileSync(path, "utf8").trim();
-  if (!/^[0-9a-f]{64}$/.test(token)) throw new HubError(`${path} does not hold a hub token: delete it and start again`);
+  if (!/^[0-9a-f]{64}$/.test(token))
+    throw new DocketError(`${path} does not hold a docket token: delete it and start again`);
   return token;
 }

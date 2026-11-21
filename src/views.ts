@@ -47,7 +47,7 @@ import { teamOf, workspaceOf, workspacesByTeam } from "./slackteam.ts";
 import { isDoing, progress } from "./steps.ts";
 import { githubRef, isDate, nowIso, nowTs, sinceDate, startOfDayIso, today } from "./util.ts";
 
-export const BRAND = "EngineerHub";
+export const BRAND = "Docket";
 
 export type SyncState = {
   status: "idle" | "running" | "finished" | "failed";
@@ -1359,17 +1359,17 @@ function planRow(ctx: Ctx, s: plan.LineState, date: string, readOnly: boolean): 
   return `<li class="${cls}" data-key="pl-${s.line.id}" data-tab-panel="${open ? "open all" : "all"}"${open ? "" : " hidden"}>${planBox(s, date, readOnly)}<span class="pl-text">${time}${line(ctx, s.line.text)}${why}${carried}</span><span class="pl-refs">${chips}</span></li>`;
 }
 
-const HUB_TONE: Record<plan.HubLine["kind"], Tone> = { pr: "blue", wait: "orange", draft: "teal", gate: "amber" };
+const DOCKET_TONE: Record<plan.DocketLine["kind"], Tone> = { pr: "blue", wait: "orange", draft: "teal", gate: "amber" };
 
-function hubBlock(ctx: Ctx): string {
-  const list = plan.fromHub(ctx);
+function docketBlock(ctx: Ctx): string {
+  const list = plan.fromDocket(ctx);
   if (list.length === 0) return "";
   const link = linker(ctx);
   const rows = list.map((l) => {
     const name = l.href?.startsWith("/") ? `<a href="${esc(l.href)}">${esc(l.name)}</a>` : link(l.href, l.name);
-    return `<li><span class="pill tone-${HUB_TONE[l.kind]}">${l.kind}</span>${name}<span class="pl-why">${line(ctx, l.text)}</span></li>`;
+    return `<li><span class="pill tone-${DOCKET_TONE[l.kind]}">${l.kind}</span>${name}<span class="pl-why">${line(ctx, l.text)}</span></li>`;
   });
-  return `<div class="from-hub"><h4>${plan.FROM_HUB}</h4><ul>${rows.join("")}</ul></div>`;
+  return `<div class="from-docket"><h4>${plan.FROM_DOCKET}</h4><ul>${rows.join("")}</ul></div>`;
 }
 
 function todaySection(ctx: Ctx, asked: string | null): string {
@@ -1394,8 +1394,9 @@ function todaySection(ctx: Ctx, asked: string | null): string {
     body.trim() === ""
       ? ""
       : `<div class="md">${renderMarkdown(body, (url, text) => link(url, text), ctx.config.resumeHeading)}</div>`;
-  const hub = past ? "" : hubBlock(ctx);
-  const content = rows + hub + md === "" ? missing : `<div data-keep-scroll data-key="today">${rows}${hub}${md}</div>`;
+  const docket = past ? "" : docketBlock(ctx);
+  const content =
+    rows + docket + md === "" ? missing : `<div data-keep-scroll data-key="today">${rows}${docket}${md}</div>`;
   const readOnly = past ? pill("read only", "grey") : "";
   const back = picked === null ? "" : `<a class="day-back" href="/" data-day="">Back to today</a>`;
   const open = lines.filter((s) => !s.dropped && s.doneAt === null).length;
@@ -1933,7 +1934,7 @@ function channelInput(key: SlackChannelKey, list: SlackChannel[], teams: Map<str
       const why =
         c.team === undefined
           ? "Not read: not tied to a workspace. Save the list again, or write workspace:#name."
-          : "Not read: its workspace is not one hub reads.";
+          : "Not read: its workspace is not one docket reads.";
       return `<span class="chip tone-red" title="${esc(why)}">${text}</span>`;
     })
     .join("");
@@ -2048,7 +2049,7 @@ function addSourceRow(): string {
   return row(
     "Add",
     button("Slack workspace", { act: "slack-add", ask: "Slack workspace name, e.g. acme" }) +
-      codeBlock("hub source add <name> --every 5m -- <program>"),
+      codeBlock("docket source add <name> --every 5m -- <program>"),
   );
 }
 
@@ -2257,7 +2258,7 @@ export function page(ctx: Ctx, title: string, body: string, token: string): stri
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="hub-token" content="${esc(token)}">
+<meta name="docket-token" content="${esc(token)}">
 <title>${esc(title)}</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/app.css">

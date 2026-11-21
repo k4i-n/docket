@@ -17,7 +17,7 @@ import { addScript, removeScript, setScript } from "./scripts.ts";
 import { serve } from "./serve.ts";
 import * as service from "./service.ts";
 import { tokenPath } from "./token.ts";
-import { HubError } from "./util.ts";
+import { DocketError } from "./util.ts";
 import { addWorkspace, removeWorkspace } from "./workspaces.ts";
 
 export type Io = {
@@ -29,7 +29,7 @@ export type Io = {
   system?: service.System;
 };
 
-const USAGE = `usage: hub <command> [args] [--json] [--db <path>]
+const USAGE = `usage: docket <command> [args] [--json] [--db <path>]
 read:   ticket <id> | board [regex] | next | gates | changed --since <YYYY-MM-DD|yesterday|today>
         search <query> [-n 10] | events <id> [-n 20] [--full] | notes <id> | note-show <id> <title>
         drafts [id] | draft-show <id> <label> | day [date] [--full] | lint | config [key]
@@ -53,7 +53,7 @@ write:  set <id> <field> <value> | log <id> <text> [--kind log] [--source agent]
         source set <name> [--on | --off] [--every 5m] [--section <title>]
         slack add <workspace> | slack remove <workspace>
         moved --as <session id> [--start] | moved --hook (reads a Claude Code hook's JSON on stdin)
-        record-gate --hook (Stop hook: blocks a session that ran a recordActions command and wrote nothing to hub after)
+        record-gate --hook (Stop hook: blocks a session that ran a recordActions command and wrote nothing to docket after)
         record --hook (PostToolUse hook: links the PR a recordActions command printed to the one ticket on the current branch)
         step add <id> <title> [--at <n>] | step start <id> <n> | step done <id> <n> [--evidence <url>]
         step edit <id> <n> <title> | step undo <id> <n> | step rm <id> <n>
@@ -174,37 +174,37 @@ const c = (route: string, args: Args = {}): Call => ({ route, args });
 
 function arg(args: string[], index: number, usage: string): string {
   const value = args[index];
-  if (value === undefined) throw new HubError(`usage: hub ${usage}`);
+  if (value === undefined) throw new DocketError(`usage: docket ${usage}`);
   return value;
 }
 
 function count(value: string | undefined, fallback: number): number {
   if (value === undefined) return fallback;
   const n = Number(value);
-  if (!Number.isInteger(n) || n < 1) throw new HubError(`-n takes a positive integer, not ${value}`);
+  if (!Number.isInteger(n) || n < 1) throw new DocketError(`-n takes a positive integer, not ${value}`);
   return n;
 }
 
 function body(values: Values, io: Io): string {
   if (values.file !== undefined) {
-    if (!existsSync(values.file)) throw new HubError(`--file ${values.file} does not exist`);
+    if (!existsSync(values.file)) throw new DocketError(`--file ${values.file} does not exist`);
     return readFileSync(values.file, "utf8");
   }
   if (values.stdin) return io.readStdin();
-  throw new HubError("give the text with --file <path> or --stdin");
+  throw new DocketError("give the text with --file <path> or --stdin");
 }
 
 function jsonFile(path: string): unknown {
-  if (!existsSync(path)) throw new HubError(`--comments ${path} does not exist`);
+  if (!existsSync(path)) throw new DocketError(`--comments ${path} does not exist`);
   try {
     return JSON.parse(readFileSync(path, "utf8")) as unknown;
   } catch {
-    throw new HubError(`--comments ${path} is not JSON`);
+    throw new DocketError(`--comments ${path} is not JSON`);
   }
 }
 
 function root(values: Values): string {
-  if (values.root === undefined) throw new HubError("give the markdown folder with --root <dir>");
+  if (values.root === undefined) throw new DocketError("give the markdown folder with --root <dir>");
   return values.root;
 }
 
@@ -216,7 +216,7 @@ function lines(text: string): unknown[] {
       try {
         return JSON.parse(line) as unknown;
       } catch {
-        throw new HubError(`line ${index + 1}: not JSON`);
+        throw new DocketError(`line ${index + 1}: not JSON`);
       }
     });
 }
@@ -225,7 +225,7 @@ function configValue(raw: string): unknown {
   try {
     return JSON.parse(raw) as unknown;
   } catch {
-    throw new HubError(`config value must be JSON, e.g. '"Europe/Berlin"' or '["a","b"]'`);
+    throw new DocketError(`config value must be JSON, e.g. '"Europe/Berlin"' or '["a","b"]'`);
   }
 }
 
@@ -348,7 +348,7 @@ const COMMANDS: Record<string, Handler> = {
     if (sub === "ask") return c("item_ask", { key: arg(a, 1, usage), question: a.slice(2).join(" ") });
     if (sub === "answer") return c("item_answer", { key: arg(a, 1, usage), answer: arg(a, 2, usage) });
     if (sub === "unanswer") return c("item_unanswer", { key: arg(a, 1, usage) });
-    throw new HubError(`usage: hub ${usage}`);
+    throw new DocketError(`usage: docket ${usage}`);
   },
   wait: (a, v) => {
     if (a[0] === "close") return c("wait_close", { wait: arg(a, 1, "wait close <wait | url>") });
@@ -379,14 +379,14 @@ const COMMANDS: Record<string, Handler> = {
     }),
   sources: () => c("sources"),
   slack: () => {
-    throw new HubError("usage: hub slack add <workspace> | hub slack remove <workspace>");
+    throw new DocketError("usage: docket slack add <workspace> | docket slack remove <workspace>");
   },
   backup: () => c("backup"),
   backups: () => c("backups"),
   restore: (a) => c("restore", { name: arg(a, 0, "restore <backup name>") }),
   fetch: (a) => c("fetch", a[0] === undefined ? {} : { source: a[0] }),
   moved: (_a, v) => {
-    if (v.as === undefined) throw new HubError("usage: hub moved --as <session id> [--start]");
+    if (v.as === undefined) throw new DocketError("usage: docket moved --as <session id> [--start]");
     return c("moved", { agent: v.as, start: v.start === true });
   },
   brief: () => c("brief"),
@@ -398,14 +398,14 @@ const COMMANDS: Record<string, Handler> = {
     const sub = arg(a, 0, usage);
     if (sub === "import-refs") {
       if (v.from === undefined)
-        throw new HubError("give the folder the notes' paths are relative to with --from <root>");
+        throw new DocketError("give the folder the notes' paths are relative to with --from <root>");
       return c("file_import_refs", { from: resolve(v.from), apply: v.apply === true });
     }
     if (sub === "add") {
       return c("file_add", { id: arg(a, 1, usage), src: resolve(arg(a, 2, usage)), as: v.as, move: v.move === true });
     }
     if (sub === "rm") return c("file_remove", { id: arg(a, 1, usage), path: arg(a, 2, usage) });
-    throw new HubError(`usage: hub ${usage}`);
+    throw new DocketError(`usage: docket ${usage}`);
   },
   step: (a, v) => {
     const usage =
@@ -426,7 +426,7 @@ const COMMANDS: Record<string, Handler> = {
     }
     if (sub === "undo") return c("step_undo", { id: arg(a, 1, usage), n: arg(a, 2, usage) });
     if (sub === "rm") return c("step_remove", { id: arg(a, 1, usage), n: arg(a, 2, usage) });
-    throw new HubError(`usage: hub ${usage}`);
+    throw new DocketError(`usage: docket ${usage}`);
   },
   plan: (a, v) => {
     const usage =
@@ -457,13 +457,13 @@ const COMMANDS: Record<string, Handler> = {
     if (sub === "done") return c("plan_done", { line: line(), ...date });
     if (sub === "undo") return c("plan_undo", { line: line(), ...date });
     if (sub === "drop") return c("plan_drop", { line: line(), why: a.slice(2).join(" ") || arg(a, 2, usage), ...date });
-    throw new HubError(`usage: hub ${usage}`);
+    throw new DocketError(`usage: docket ${usage}`);
   },
   match: (a, v, io) => {
     const usage = "match <id> <label> --ref <url> (--file | --stdin) | match <id> <label> (yes | no)";
     const [id, label, answer] = [arg(a, 0, usage), arg(a, 1, usage), a[2]];
     if (answer !== undefined) return c("match", { id, label, answer });
-    if (v.ref === undefined) throw new HubError("give the sent message's permalink with --ref <url>");
+    if (v.ref === undefined) throw new DocketError("give the sent message's permalink with --ref <url>");
     return c("match", { id, label, sent_text: body(v, io), sent_ref: v.ref });
   },
   "ticket-new": (a, v) => {
@@ -483,7 +483,7 @@ const COMMANDS: Record<string, Handler> = {
     const usage = "order <id> <place | -> (1 is the top of its folder, - takes it out)";
     const value = arg(a, 1, usage);
     const place = value === "-" ? 0 : Number(value);
-    if (value !== "-" && !(Number.isInteger(place) && place >= 1)) throw new HubError(`usage: hub ${usage}`);
+    if (value !== "-" && !(Number.isInteger(place) && place >= 1)) throw new DocketError(`usage: docket ${usage}`);
     return c("ticket_order", { id: arg(a, 0, usage), place });
   },
   import: (_a, v) => c("import", { root: root(v), apply: v.apply === true }),
@@ -492,14 +492,14 @@ const COMMANDS: Record<string, Handler> = {
 function port(values: Values): number {
   const value = values.port === undefined ? 7420 : Number(values.port);
   if (!Number.isInteger(value) || value < 0 || value > 65535) {
-    throw new HubError(`--port takes a port number, not ${values.port}`);
+    throw new DocketError(`--port takes a port number, not ${values.port}`);
   }
   return value;
 }
 
 function report(io: Io, error: unknown): void {
   const message = error instanceof Error ? error.message : String(error);
-  io.stderr(error instanceof HubError ? message : `error: ${message.split("\n")[0]}`);
+  io.stderr(error instanceof DocketError ? message : `error: ${message.split("\n")[0]}`);
 }
 
 function startServer(values: Values, io: Io): number {
@@ -509,7 +509,7 @@ function startServer(values: Values, io: Io): number {
   };
   try {
     serve({ dbPath: dbPath(values.db, io.env), port: port(values), now: io.now, env: io.env }).then(
-      (server) => io.stdout(`hub on ${server.url}`),
+      (server) => io.stdout(`docket on ${server.url}`),
       fail,
     );
   } catch (error) {
@@ -534,7 +534,7 @@ function runService(args: string[], values: Values, io: Io): number {
       });
     } else if (sub === "status") result = service.status(sys);
     else if (sub === "uninstall") result = service.uninstall(sys);
-    else throw new HubError("usage: hub service install [--port 7420] | service status | service uninstall");
+    else throw new DocketError("usage: docket service install [--port 7420] | service status | service uninstall");
     io.stdout(values.json ? JSON.stringify(result.json) : result.text);
     return result.exitCode ?? 0;
   } catch (error) {
@@ -545,8 +545,8 @@ function runService(args: string[], values: Values, io: Io): number {
 
 const DEFAULT_URL = "http://127.0.0.1:7420";
 
-function notRunning(base: string): HubError {
-  return new HubError(`hub is not running at ${base}: hub service install, or hub serve`);
+function notRunning(base: string): DocketError {
+  return new DocketError(`docket is not running at ${base}: docket service install, or docket serve`);
 }
 
 function readToken(file: string, base: string): string {
@@ -573,27 +573,27 @@ function localWrite(command: string, args: string[], values: Values, io: Io): Re
     return local(values, io, (ctx) => commands.config(ctx, first, second));
   }
   if (command === "source" && first === "add") {
-    const usage = "usage: hub source add <name> --every 5m -- <program> [args]";
-    if (second === undefined || values.every === undefined) throw new HubError(usage);
+    const usage = "usage: docket source add <name> --every 5m -- <program> [args]";
+    if (second === undefined || values.every === undefined) throw new DocketError(usage);
     return local(values, io, (ctx) => addScript(ctx, second, values.every as string, args.slice(2)));
   }
   if (command === "source" && first === "set") {
-    const usage = "usage: hub source set <name> [--on | --off] [--every 5m] [--section <title>]";
+    const usage = "usage: docket source set <name> [--on | --off] [--every 5m] [--section <title>]";
     if (second === undefined || third !== undefined || (values.on === true && values.off === true)) {
-      throw new HubError(usage);
+      throw new DocketError(usage);
     }
     const on = values.on === true ? true : values.off === true ? false : null;
     const every = values.every ?? null;
     const section = values.section ?? null;
-    if (on === null && every === null && section === null) throw new HubError(usage);
+    if (on === null && every === null && section === null) throw new DocketError(usage);
     return local(values, io, (ctx) => setScript(ctx, second, { on, every, section }));
   }
   if (command === "slack" && (first === "add" || first === "remove")) {
-    if (second === undefined || third !== undefined) throw new HubError(`usage: hub slack ${first} <workspace>`);
+    if (second === undefined || third !== undefined) throw new DocketError(`usage: docket slack ${first} <workspace>`);
     return local(values, io, (ctx) => (first === "add" ? addWorkspace(ctx, second) : removeWorkspace(ctx, second)));
   }
   if (command === "source" && first === "remove") {
-    if (second === undefined || third !== undefined) throw new HubError("usage: hub source remove <name>");
+    if (second === undefined || third !== undefined) throw new DocketError("usage: docket source remove <name>");
     return local(values, io, (ctx) => removeScript(ctx, second));
   }
   return null;
@@ -602,7 +602,7 @@ function localWrite(command: string, args: string[], values: Values, io: Io): Re
 async function request(call: Call, values: Values, io: Io): Promise<number> {
   const route = ROUTES.find((r) => r.name === call.route);
   if (route === undefined) throw new Error(`no route ${call.route}`);
-  const base = io.env.HUB_URL ?? DEFAULT_URL;
+  const base = io.env.DOCKET_URL ?? DEFAULT_URL;
   const db = dbPath(values.db, io.env);
   const rest: Args = { ...call.args };
   let path = route.path;
@@ -617,7 +617,7 @@ async function request(call: Call, values: Values, io: Io): Promise<number> {
       authorization: `Bearer ${readToken(tokenPath(db), base)}`,
       accept: values.json ? "application/json" : "text/plain",
       "content-type": "application/json",
-      "x-hub-db": db,
+      "x-docket-db": db,
     },
   };
   if (route.method === "GET") {
@@ -635,14 +635,14 @@ async function request(call: Call, values: Values, io: Io): Promise<number> {
     try {
       message = (JSON.parse(text) as { error?: string }).error ?? text;
     } catch {}
-    throw new HubError(message || `${response.status} from ${base}`);
+    throw new DocketError(message || `${response.status} from ${base}`);
   }
   io.stdout(text);
-  return Number(response.headers.get("x-hub-exit") ?? "0");
+  return Number(response.headers.get("x-docket-exit") ?? "0");
 }
 
 function mcpHeaders(values: Values, io: Io): number {
-  const base = io.env.HUB_URL ?? DEFAULT_URL;
+  const base = io.env.DOCKET_URL ?? DEFAULT_URL;
   try {
     io.stdout(JSON.stringify({ Authorization: `Bearer ${readToken(tokenPath(dbPath(values.db, io.env)), base)}` }));
     return 0;

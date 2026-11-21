@@ -38,7 +38,7 @@ function fake(platform: NodeJS.Platform = "darwin", env: NodeJS.ProcessEnv = {})
   };
 }
 
-async function hub(...argv: string[]): Promise<string> {
+async function docket(...argv: string[]): Promise<string> {
   let out = "";
   let err = "";
   const io: Io = {
@@ -49,10 +49,10 @@ async function hub(...argv: string[]): Promise<string> {
       err += t;
     },
     readStdin: () => "",
-    env: { HUB_DB: dbFile, HUB_URL: server.url },
+    env: { DOCKET_DB: dbFile, DOCKET_URL: server.url },
     now: () => new Date(),
   };
-  assert.equal(await run(argv, io), 0, `hub ${argv.join(" ")}: ${err}`);
+  assert.equal(await run(argv, io), 0, `docket ${argv.join(" ")}: ${err}`);
   return out;
 }
 
@@ -90,8 +90,8 @@ function graphql(requested: unknown[], mine: unknown[], byUrl: Record<string, un
 }
 
 beforeEach(async () => {
-  dir = mkdtempSync(join(tmpdir(), "hub-fetch-"));
-  dbFile = join(dir, "hub.db");
+  dir = mkdtempSync(join(tmpdir(), "docket-fetch-"));
+  dbFile = join(dir, "docket.db");
   calls = [];
   answers = {};
   httpAnswer = () => ({ status: 404, body: "" });
@@ -104,7 +104,7 @@ beforeEach(async () => {
     system: fake(),
     fetchCheckMs: 3_600_000,
   });
-  await hub("ticket-new", "ENG-42", "Sync sessions");
+  await docket("ticket-new", "ENG-42", "Sync sessions");
 });
 
 afterEach(async () => {
@@ -124,13 +124,13 @@ describe("github", () => {
         }),
       ],
     );
-    assert.match(await hub("fetch"), /^github: items: 4 new/);
-    const needs = await hub("items", "--needs-me");
+    assert.match(await docket("fetch"), /^github: items: 4 new/);
+    const needs = await docket("items", "--needs-me");
     assert.match(needs, /github\/review_request \| needs you \| title of 7 \| open/);
     assert.match(needs, /github\/pr \| needs you \| ENG-42 sessions \| approved \| ENG-42 \|/);
     assert.match(needs, /github\/pr \| needs you \| title of 103 \| checks failing/);
     assert.doesNotMatch(needs, /pull\/102/);
-    assert.match(await hub("sources"), /^github \| last sync .* \| cursor \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
+    assert.match(await docket("sources"), /^github \| last sync .* \| cursor \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
     const query = calls.find((c) => c[1] === "api") ?? [];
     assert.ok(query.includes("requested=is:pr is:open review-requested:@me archived:false draft:false"));
     assert.ok(query.some((a) => /^mine=is:pr author:@me updated:>=\d{4}-/.test(a)));
@@ -143,11 +143,11 @@ describe("github", () => {
     );
 
     answers.gh = graphql([], []);
-    await hub("fetch", "github");
-    assert.doesNotMatch(await hub("items", "--needs-me"), /pull\/7/);
-    assert.match(await hub("items", "--all", "--source", "github"), /review_request \| title of 7 \| done/);
-    const cursor = (await hub("sources")).match(/cursor (\S+)/)?.[1] ?? "";
-    await hub("fetch", "github");
+    await docket("fetch", "github");
+    assert.doesNotMatch(await docket("items", "--needs-me"), /pull\/7/);
+    assert.match(await docket("items", "--all", "--source", "github"), /review_request \| title of 7 \| done/);
+    const cursor = (await docket("sources")).match(/cursor (\S+)/)?.[1] ?? "";
+    await docket("fetch", "github");
     assert.ok(calls.some((c) => c.includes(`mine=is:pr author:@me updated:>=${cursor}`)));
   });
 
@@ -155,7 +155,7 @@ describe("github", () => {
     const body =
       "<!-- describe the change -->\nAdds the **cookie** path.\n\n- one\n- two\n\n<details>\n<summary>Notes</summary>\n<p>keeps <code>Map<string, number></code></p>\n</details>";
     answers.gh = graphql([PR("https://github.com/acme/web/pull/7", { body })], []);
-    await hub("fetch", "github");
+    await docket("fetch", "github");
     const page = await (await fetch(`${server.url}/?part=1`)).text();
     assert.match(
       page,
@@ -183,7 +183,7 @@ describe("github", () => {
       [PR("https://github.com/acme/web/pull/7", { ...facts, baseRefName: "release/1.2" })],
       [PR("https://github.com/acme/web/pull/8", { ...facts, baseRefName: "main", reviewDecision: "APPROVED" })],
     );
-    await hub("fetch", "github");
+    await docket("fetch", "github");
     const page = await (await fetch(`${server.url}/?part=1`)).text();
     assert.match(
       page,
@@ -206,8 +206,8 @@ describe("github", () => {
         PR("https://github.com/acme/web/pull/205", { reviewDecision: "APPROVED" }),
       ],
     );
-    await hub("fetch", "github");
-    const items = await hub("items", "--all", "--source", "github");
+    await docket("fetch", "github");
+    const items = await docket("items", "--all", "--source", "github");
     const state = (n: number) => new RegExp(`title of ${n} \\| ([a-z ]+?) \\|`).exec(items)?.[1];
     assert.deepEqual([201, 202, 203, 204, 205].map(state), [
       "draft",
@@ -216,7 +216,7 @@ describe("github", () => {
       "changes requested",
       "approved",
     ]);
-    const needs = await hub("items", "--needs-me");
+    const needs = await docket("items", "--needs-me");
     assert.doesNotMatch(needs, /title of 20[12]/);
     assert.match(needs, /title of 203/);
     const query = (calls.find((c) => c[1] === "api") ?? []).join(" ");
@@ -227,15 +227,15 @@ describe("github", () => {
   test("a stored PR that search no longer returns is looked up by URL, so a missed merge does not stay in review", async () => {
     const url = "https://github.com/acme/web/pull/601";
     answers.gh = graphql([], [PR(url)]);
-    await hub("fetch", "github");
+    await docket("fetch", "github");
     answers.gh = graphql([], [], { [url]: PR(url, { merged: true, state: "MERGED" }) });
-    await hub("fetch", "github");
-    assert.match(await hub("items", "--all", "--source", "github"), /title of 601 \| merged \|/);
+    await docket("fetch", "github");
+    assert.match(await docket("items", "--all", "--source", "github"), /title of 601 \| merged \|/);
     const query = calls.filter((c) => c[1] === "api").at(-1) ?? [];
     assert.ok(query.includes(`p0=${url}`));
     assert.ok(query.some((a) => a.includes("p0: resource(url: $p0)")));
 
-    await hub("fetch", "github");
+    await docket("fetch", "github");
     assert.ok(!(calls.filter((c) => c[1] === "api").at(-1) ?? []).some((a) => a.startsWith("p0=")));
   });
 
@@ -245,13 +245,13 @@ describe("github", () => {
       [],
       urls.map((url) => PR(url)),
     );
-    await hub("fetch", "github");
+    await docket("fetch", "github");
     calls = [];
     answers.gh = graphql([], [], Object.fromEntries(urls.map((url) => [url, PR(url, { merged: true })])));
-    await hub("fetch", "github");
+    await docket("fetch", "github");
     const sizes = calls.filter((c) => c[1] === "api").map((c) => c.filter((a) => /^p\d+=/.test(a)).length);
     assert.deepEqual(sizes, [0, 50, 1]);
-    assert.doesNotMatch(await hub("items", "--all", "--source", "github"), /\| in review \|/);
+    assert.doesNotMatch(await docket("items", "--all", "--source", "github"), /\| in review \|/);
   });
 
   test("my review on a PR with an open draft is proposed as Sent?, Yes marks it sent, No is not asked again", async () => {
@@ -259,9 +259,9 @@ describe("github", () => {
     const file = join(dir, "review.md");
     writeFileSync(file, "LGTM, one nit on the limit.");
     answers.gh = graphql([PR(url, { viewerDidAuthor: false })], []);
-    await hub("fetch", "github");
-    await hub("draft", url, "review", "--file", file);
-    await hub("draft", url, "nit", "--file", file, "--verdict", "request_changes");
+    await docket("fetch", "github");
+    await docket("draft", url, "review", "--file", file);
+    await docket("draft", url, "nit", "--file", file, "--verdict", "request_changes");
     const review = (n: number, minutes: number, extra: Record<string, unknown> = {}) => ({
       url,
       viewerLatestReview: {
@@ -274,32 +274,32 @@ describe("github", () => {
     });
 
     answers.gh = graphql([PR(url, { viewerDidAuthor: false })], [], { [url]: review(1, -60) });
-    assert.doesNotMatch(await hub("fetch", "github"), /sent\?/);
+    assert.doesNotMatch(await docket("fetch", "github"), /sent\?/);
     answers.gh = graphql([], [], { [url]: review(2, 1, { state: "PENDING", submittedAt: null }) });
-    assert.doesNotMatch(await hub("fetch", "github"), /sent\?/);
+    assert.doesNotMatch(await docket("fetch", "github"), /sent\?/);
     const query = calls.filter((c) => c[1] === "api").at(-1) ?? [];
     assert.ok(query.some((a) => a.includes("viewerLatestReview { url body state submittedAt }")));
     assert.ok(query.includes(`p0=${url}`));
 
     answers.gh = graphql([], [], { [url]: review(3, 1) });
-    assert.match(await hub("fetch", "github"), /drafts: 2 sent\?/);
+    assert.match(await docket("fetch", "github"), /drafts: 2 sent\?/);
     assert.equal(
-      await hub("drafts", url),
+      await docket("drafts", url),
       "review | draft | match proposed\nnit | draft | request_changes | match proposed",
     );
-    await hub("match", url, "review", "yes");
+    await docket("match", url, "review", "yes");
     assert.match(
-      await hub("draft-show", url, "review"),
+      await docket("draft-show", url, "review"),
       new RegExp(`--- sent ${url}#pullrequestreview-3\nLGTM, one nit.$`),
     );
-    assert.equal(await hub("items", "--needs-me"), "no items");
-    await hub("unposted", url, "review");
-    assert.doesNotMatch(await hub("fetch", "github"), /sent\?/);
-    await hub("match", url, "nit", "no");
-    assert.doesNotMatch(await hub("fetch", "github"), /sent\?/);
+    assert.equal(await docket("items", "--needs-me"), "no items");
+    await docket("unposted", url, "review");
+    assert.doesNotMatch(await docket("fetch", "github"), /sent\?/);
+    await docket("match", url, "nit", "no");
+    assert.doesNotMatch(await docket("fetch", "github"), /sent\?/);
 
     answers.gh = graphql([], [], { [url]: review(4, 2, { body: "" }) });
-    assert.match(await hub("fetch", "github"), /drafts: 2 sent\?/);
+    assert.match(await docket("fetch", "github"), /drafts: 2 sent\?/);
     const home = await (await fetch(`${server.url}/?part=1`)).text();
     assert.match(group(home, "review"), /class="need-title"[^>]*>acme\/web#650<\/a>/);
     assert.match(home, /“approved”/);
@@ -327,40 +327,40 @@ describe("github", () => {
       [same, other, inline].map((url) => PR(url, { viewerDidAuthor: false })),
       [],
     );
-    await hub("fetch", "github");
-    await hub("draft", same, "review", "--file", text, "--verdict", "approve");
-    await hub("draft", other, "review", "--file", text, "--verdict", "request_changes");
-    await hub("draft", inline, "review", "--file", text, "--verdict", "approve", "--comments", comments);
+    await docket("fetch", "github");
+    await docket("draft", same, "review", "--file", text, "--verdict", "approve");
+    await docket("draft", other, "review", "--file", text, "--verdict", "request_changes");
+    await docket("draft", inline, "review", "--file", text, "--verdict", "approve", "--comments", comments);
 
     answers.gh = graphql([], [], {
       [same]: review(same, "APPROVED"),
       [other]: review(other, "APPROVED"),
       [inline]: review(inline, "APPROVED"),
     });
-    assert.match(await hub("fetch", "github"), /drafts: 1 sent; drafts: 2 sent\?/);
+    assert.match(await docket("fetch", "github"), /drafts: 1 sent; drafts: 2 sent\?/);
     assert.match(
-      await hub("draft-show", same, "review"),
+      await docket("draft-show", same, "review"),
       new RegExp(`--- sent ${same}#pullrequestreview-1\napproved$`),
     );
-    assert.match(await hub("drafts", other), /match proposed/);
-    assert.match(await hub("drafts", inline), /match proposed/);
+    assert.match(await docket("drafts", other), /match proposed/);
+    assert.match(await docket("drafts", inline), /match proposed/);
     const home = await (await fetch(`${server.url}/?part=1`)).text();
     assert.doesNotMatch(home, /acme\/web#660<\/a>/);
     assert.match(group(home, "review"), /acme\/web#661<\/a>[\s\S]*acme\/web#662<\/a>/);
-    assert.doesNotMatch(await hub("items", "--needs-me"), /pull\/660/);
+    assert.doesNotMatch(await docket("items", "--needs-me"), /pull\/660/);
   });
 
   test("a teammate's PR linked to a ticket gets its state but never needs you", async () => {
     const url = "https://github.com/acme/web/pull/602";
-    await hub("link", "ENG-42", url);
+    await docket("link", "ENG-42", url);
     answers.gh = graphql([], [], { [url]: PR(url, { viewerDidAuthor: false, reviewDecision: "APPROVED" }) });
-    await hub("fetch", "github");
-    assert.match(await hub("items", "--all", "--source", "github"), /title of 602 \| approved \| ENG-42 \|/);
-    assert.doesNotMatch(await hub("items", "--needs-me"), /pull\/602/);
+    await docket("fetch", "github");
+    assert.match(await docket("items", "--all", "--source", "github"), /title of 602 \| approved \| ENG-42 \|/);
+    assert.doesNotMatch(await docket("items", "--needs-me"), /pull\/602/);
   });
 
   test("a PR attaches to the ticket named in its title, else its branch name or body, in any case", async () => {
-    await hub("ticket-new", "ENG-43", "Clean up");
+    await docket("ticket-new", "ENG-43", "Clean up");
     const pulls = () => [
       PR("https://github.com/acme/web/pull/401", { body: "Part of ENG-42" }),
       PR("https://github.com/acme/web/pull/402", { headRefName: "khai/eng-43-cleanup", body: "" }),
@@ -368,9 +368,9 @@ describe("github", () => {
       PR("https://github.com/acme/web/pull/404", { body: "fixes ENG-999" }),
     ];
     answers.gh = graphql([PR("https://github.com/acme/web/pull/405", { body: "fixes ENG-42" })], pulls());
-    await hub("fetch", "github");
+    await docket("fetch", "github");
     const ticketOf = async (n: number) =>
-      (await hub("items", "--all", "--source", "github"))
+      (await docket("items", "--all", "--source", "github"))
         .split("\n")
         .find((l) => l.includes(`/pull/${n}`))
         ?.match(/\| (ENG-\d+) \|/)?.[1] ?? null;
@@ -381,12 +381,12 @@ describe("github", () => {
       null,
       "ENG-42",
     ]);
-    await hub("item", "detach", "https://github.com/acme/web/pull/401");
+    await docket("item", "detach", "https://github.com/acme/web/pull/401");
     answers.gh = graphql(
       [],
       pulls().map((pr) => ({ ...pr, reviewDecision: "APPROVED" })),
     );
-    await hub("fetch", "github");
+    await docket("fetch", "github");
     assert.equal(await ticketOf(401), null);
     const query = (calls.find((c) => c[1] === "api") ?? []).join(" ");
     assert.match(query, /url title headRefName body author/);
@@ -394,13 +394,13 @@ describe("github", () => {
 
   test("the review request search comes from config, shows in Settings, and a narrower one drops what it leaves out", async () => {
     answers.gh = graphql([PR("https://github.com/acme/noisy/pull/1"), PR("https://github.com/acme/web/pull/7")], []);
-    await hub("fetch", "github");
+    await docket("fetch", "github");
     const narrow = "is:pr is:open review-requested:@me archived:false draft:false -repo:acme/noisy";
-    await hub("config", "githubReviewQuery", JSON.stringify(narrow));
+    await docket("config", "githubReviewQuery", JSON.stringify(narrow));
     answers.gh = graphql([PR("https://github.com/acme/web/pull/7")], []);
-    await hub("fetch", "github");
+    await docket("fetch", "github");
     assert.ok((calls.filter((c) => c[1] === "api").at(-1) ?? []).includes(`requested=${narrow}`));
-    const needs = await hub("items", "--needs-me");
+    const needs = await docket("items", "--needs-me");
     assert.match(needs, /pull\/7/);
     assert.doesNotMatch(needs, /noisy/);
     const settings = await (await fetch(`${server.url}/settings`)).text();
@@ -423,9 +423,9 @@ describe("github", () => {
 
   test("the My PRs search comes from config and shows in Settings", async () => {
     const narrow = "is:pr author:@me -repo:acme/noisy";
-    await hub("config", "githubPrQuery", JSON.stringify(narrow));
+    await docket("config", "githubPrQuery", JSON.stringify(narrow));
     answers.gh = graphql([], []);
-    await hub("fetch", "github");
+    await docket("fetch", "github");
     const query = calls.find((c) => c[1] === "api") ?? [];
     assert.ok(query.some((a) => a.startsWith(`mine=${narrow} updated:>=`)));
     const settings = await (await fetch(`${server.url}/settings`)).text();
@@ -435,18 +435,18 @@ describe("github", () => {
   test("Skip repos is added to both searches as -repo: terms and hides stored items from those repos", async () => {
     const noisy = "https://github.com/acme/noisy/pull/1";
     answers.gh = graphql([PR(noisy), PR("https://github.com/acme/web/pull/7")], []);
-    await hub("fetch", "github");
+    await docket("fetch", "github");
     assert.match(
-      await hub("config", "skipRepos", '["acme/noisy","acme/old"]'),
+      await docket("config", "skipRepos", '["acme/noisy","acme/old"]'),
       /skipRepos = \["acme\/noisy","acme\/old"\]/,
     );
-    assert.doesNotMatch(await hub("items", "--needs-me"), /noisy/);
-    await hub("config", "skipRepos", "[]");
-    assert.match(await hub("items", "--needs-me"), /noisy\/pull\/1/);
-    await hub("config", "skipRepos", '["acme/noisy","acme/old"]');
+    assert.doesNotMatch(await docket("items", "--needs-me"), /noisy/);
+    await docket("config", "skipRepos", "[]");
+    assert.match(await docket("items", "--needs-me"), /noisy\/pull\/1/);
+    await docket("config", "skipRepos", '["acme/noisy","acme/old"]');
     calls = [];
     answers.gh = graphql([PR("https://github.com/acme/web/pull/7")], []);
-    await hub("fetch", "github");
+    await docket("fetch", "github");
     const sent = calls.filter((c) => c[1] === "api").at(-1) ?? [];
     assert.ok(
       sent.includes(
@@ -457,18 +457,18 @@ describe("github", () => {
     const settings = await (await fetch(`${server.url}/settings?part=1`)).text();
     assert.match(settings, /data-config-input="skipRepos" data-list value="acme\/noisy, acme\/old"/);
     assert.doesNotMatch(settings, /custom search/);
-    await assert.rejects(hub("config", "skipRepos", '["noisy"]'), /a repo is owner\/name/);
-    await assert.rejects(hub("config", "skipRepos", '["a/b","A/b"]'), /lists a repo twice/);
+    await assert.rejects(docket("config", "skipRepos", '["noisy"]'), /a repo is owner\/name/);
+    await assert.rejects(docket("config", "skipRepos", '["a/b","A/b"]'), /lists a repo twice/);
   });
 
   test("a custom search's -repo: terms move into Skip repos; the search goes back to its default", async () => {
-    await hub("config", "skipRepos", '["acme/old"]');
-    await hub(
+    await docket("config", "skipRepos", '["acme/old"]');
+    await docket(
       "config",
       "githubReviewQuery",
       '"is:pr is:open review-requested:@me archived:false draft:false -repo:acme/noisy"',
     );
-    await hub("config", "githubPrQuery", '"is:pr author:@me org:acme -repo:acme/old"');
+    await docket("config", "githubPrQuery", '"is:pr author:@me org:acme -repo:acme/old"');
     const move = (key: string) =>
       fetch(`${server.url}/api/v1/config/${key}/skip-repos`, {
         method: "POST",
@@ -477,38 +477,38 @@ describe("github", () => {
       });
     assert.equal((await move("githubReviewQuery")).status, 200);
     assert.equal((await move("githubPrQuery")).status, 200);
-    assert.equal(await hub("config", "skipRepos"), 'skipRepos = ["acme/old","acme/noisy"]');
+    assert.equal(await docket("config", "skipRepos"), 'skipRepos = ["acme/old","acme/noisy"]');
     assert.equal(
-      await hub("config", "githubReviewQuery"),
+      await docket("config", "githubReviewQuery"),
       'githubReviewQuery = "is:pr is:open review-requested:@me archived:false draft:false"',
     );
-    assert.equal(await hub("config", "githubPrQuery"), 'githubPrQuery = "is:pr author:@me org:acme"');
+    assert.equal(await docket("config", "githubPrQuery"), 'githubPrQuery = "is:pr author:@me org:acme"');
     const settings = await (await fetch(`${server.url}/settings?part=1`)).text();
     assert.doesNotMatch(settings, /Review requests<\/span>/);
     assert.match(settings, /<code class="src-script">is:pr author:@me org:acme<\/code><\/div>/);
     assert.equal((await move("githubPrQuery")).status, 400);
   });
 
-  test("an ignored PR stays out whatever changes, dimmed in its card's All tab with Undo and in hub items --all, until unignored", async () => {
+  test("an ignored PR stays out whatever changes, dimmed in its card's All tab with Undo and in docket items --all, until unignored", async () => {
     const mine = "https://github.com/acme/web/pull/101";
     answers.gh = graphql([], [PR(mine, { reviewDecision: "APPROVED" })]);
-    await hub("fetch", "github");
-    assert.match(await hub("item", "ignore", mine), /^#\d+ ignored$/);
+    await docket("fetch", "github");
+    assert.match(await docket("item", "ignore", mine), /^#\d+ ignored$/);
     answers.gh = graphql(
       [],
       [PR(mine, { commits: { nodes: [{ commit: { statusCheckRollup: { state: "FAILURE" } } }] } })],
     );
-    await hub("fetch", "github");
-    assert.doesNotMatch(await hub("items", "--needs-me"), /pull\/101/);
-    assert.match(await hub("items", "--all"), /pull\/101 \| ignored$/m);
+    await docket("fetch", "github");
+    assert.doesNotMatch(await docket("items", "--needs-me"), /pull\/101/);
+    assert.match(await docket("items", "--all"), /pull\/101 \| ignored$/m);
     const page = await (await fetch(`${server.url}/?part=1`)).text();
     assert.match(
       page,
       /<li class="need tone-\w+ is-dim" data-key="item-\d+"[^>]*>[\s\S]*?title of 101[\s\S]*?<span class="dim-label">ignored<\/span>[\s\S]*?data-act="item-unignore"/,
     );
     assert.doesNotMatch(await (await fetch(`${server.url}/settings`)).text(), /Ignored/);
-    await hub("item", "unignore", mine);
-    assert.match(await hub("items", "--needs-me"), /pull\/101/);
+    await docket("item", "unignore", mine);
+    assert.match(await docket("items", "--needs-me"), /pull\/101/);
   });
 
   test("a -repo: term in a GitHub search hides that repo's stored items, new ones too, until it is taken out", async () => {
@@ -518,46 +518,46 @@ describe("github", () => {
       [PR(noisy), PR("https://github.com/acme/web/pull/7")],
       [PR(mine, { reviewDecision: "APPROVED" })],
     );
-    await hub("fetch", "github");
+    await docket("fetch", "github");
     const page = await (await fetch(`${server.url}/?part=1`)).text();
     assert.match(page, /<span>Ignore this PR<\/span>/);
     assert.doesNotMatch(page, /Ignore (review requests|my PRs) from/);
-    await hub("config", "githubReviewQuery", '"is:pr is:open review-requested:@me -repo:acme/noisy"');
-    let needs = await hub("items", "--needs-me");
+    await docket("config", "githubReviewQuery", '"is:pr is:open review-requested:@me -repo:acme/noisy"');
+    let needs = await docket("items", "--needs-me");
     assert.doesNotMatch(needs, /noisy\/pull\/1/);
     assert.match(needs, /noisy\/pull\/5/);
-    await hub("config", "githubPrQuery", '"is:pr author:@me -repo:Acme/Noisy"');
+    await docket("config", "githubPrQuery", '"is:pr author:@me -repo:Acme/Noisy"');
     answers.gh = graphql([PR("https://github.com/acme/noisy/pull/2"), PR("https://github.com/acme/web/pull/7")], []);
     calls = [];
-    await hub("fetch", "github");
+    await docket("fetch", "github");
     assert.ok(!(calls.filter((c) => c[1] === "api").at(-1) ?? []).some((a) => a === `p0=${mine}`));
-    needs = await hub("items", "--needs-me");
+    needs = await docket("items", "--needs-me");
     assert.doesNotMatch(needs, /noisy/);
     assert.match(needs, /web\/pull\/7/);
-    assert.match(await hub("items", "--all"), /noisy\/pull\/5 \| ignored$/m);
-    await assert.rejects(hub("item", "unignore", mine), /left out by Skip repos or -repo: in githubPrQuery/);
-    await hub("config", "githubReviewQuery", '"is:pr is:open review-requested:@me"');
-    assert.match(await hub("items", "--needs-me"), /noisy\/pull\/2/);
+    assert.match(await docket("items", "--all"), /noisy\/pull\/5 \| ignored$/m);
+    await assert.rejects(docket("item", "unignore", mine), /left out by Skip repos or -repo: in githubPrQuery/);
+    await docket("config", "githubReviewQuery", '"is:pr is:open review-requested:@me"');
+    assert.match(await docket("items", "--needs-me"), /noisy\/pull\/2/);
     answers.gh = graphql([PR(noisy), PR("https://github.com/acme/noisy/pull/2")], []);
-    await hub("fetch", "github");
-    assert.match(await hub("items", "--needs-me"), /noisy\/pull\/1/);
+    await docket("fetch", "github");
+    assert.match(await docket("items", "--needs-me"), /noisy\/pull\/1/);
   });
 
   test("a new review request asks Review this? at once; an ignored repo asks nothing", async () => {
     const asked = "https://github.com/acme/web/pull/7";
     answers.gh = graphql([PR(asked)], []);
-    await hub("fetch", "github");
-    assert.match(await hub("items", "--needs-me"), /pull\/7 \| ask: Review this\? \(no answer yet\)$/m);
+    await docket("fetch", "github");
+    assert.match(await docket("items", "--needs-me"), /pull\/7 \| ask: Review this\? \(no answer yet\)$/m);
     const page = await (await fetch(`${server.url}/?part=1`)).text();
     assert.match(page, /<span class="ask"><span>Review this\?<\/span><button[^>]*data-act="item-answer"/);
 
-    await hub("config", "githubReviewQuery", '"is:pr is:open review-requested:@me -repo:acme/noisy"');
+    await docket("config", "githubReviewQuery", '"is:pr is:open review-requested:@me -repo:acme/noisy"');
     answers.gh = graphql(
       [PR(asked), PR("https://github.com/acme/web/pull/8"), PR("https://github.com/acme/noisy/pull/1")],
       [],
     );
-    await hub("fetch", "github");
-    const all = await hub("items", "--all");
+    await docket("fetch", "github");
+    const all = await docket("items", "--all");
     assert.match(all, /web\/pull\/8 \| ask: Review this\? \(no answer yet\)$/m);
     assert.match(all, /noisy\/pull\/1 \| ignored$/m);
     assert.match(all, /web\/pull\/7 \| ask: Review this\? \(no answer yet\)$/m);
@@ -567,14 +567,14 @@ describe("github", () => {
     test(`a review request answered ${answer}, done and then requested again asks again`, async () => {
       const pr = "https://github.com/acme/web/pull/7";
       answers.gh = graphql([PR(pr)], []);
-      await hub("fetch", "github");
-      await hub("item", "answer", pr, answer);
+      await docket("fetch", "github");
+      await docket("item", "answer", pr, answer);
       answers.gh = graphql([], []);
-      await hub("fetch", "github");
-      assert.doesNotMatch(await hub("items", "--needs-me"), /pull\/7/);
+      await docket("fetch", "github");
+      assert.doesNotMatch(await docket("items", "--needs-me"), /pull\/7/);
       answers.gh = graphql([PR(pr)], []);
-      await hub("fetch", "github");
-      assert.match(await hub("items", "--needs-me"), /pull\/7 \| ask: Review this\? \(no answer yet\)$/m);
+      await docket("fetch", "github");
+      assert.match(await docket("items", "--needs-me"), /pull\/7 \| ask: Review this\? \(no answer yet\)$/m);
       const page = await (await fetch(`${server.url}/?part=1`)).text();
       assert.match(page, /<span class="ask"><span>Review this\?<\/span><button[^>]*data-act="item-answer"/);
     });
@@ -583,42 +583,42 @@ describe("github", () => {
   test("a review request answered no and still requested keeps its answer and stays closed", async () => {
     const pr = "https://github.com/acme/web/pull/7";
     answers.gh = graphql([PR(pr)], []);
-    await hub("fetch", "github");
-    await hub("item", "answer", pr, "no");
+    await docket("fetch", "github");
+    await docket("item", "answer", pr, "no");
     answers.gh = graphql([PR(pr, { title: "renamed" })], []);
-    await hub("fetch", "github");
-    assert.doesNotMatch(await hub("items", "--needs-me"), /pull\/7/);
-    assert.match(await hub("items", "--all"), /pull\/7 \| ask: Review this\? no \| closed$/m);
+    await docket("fetch", "github");
+    assert.doesNotMatch(await docket("items", "--needs-me"), /pull\/7/);
+    assert.match(await docket("items", "--all"), /pull\/7 \| ask: Review this\? no \| closed$/m);
   });
 
   test("an ignored review request requested again stays ignored with its answer", async () => {
     const pr = "https://github.com/acme/web/pull/7";
     answers.gh = graphql([PR(pr)], []);
-    await hub("fetch", "github");
-    await hub("item", "answer", pr, "no");
-    await hub("item", "ignore", pr);
+    await docket("fetch", "github");
+    await docket("item", "answer", pr, "no");
+    await docket("item", "ignore", pr);
     answers.gh = graphql([], []);
-    await hub("fetch", "github");
+    await docket("fetch", "github");
     answers.gh = graphql([PR(pr)], []);
-    await hub("fetch", "github");
-    assert.doesNotMatch(await hub("items", "--needs-me"), /pull\/7/);
-    assert.match(await hub("items", "--all"), /pull\/7 \| ask: Review this\? no \| ignored$/m);
+    await docket("fetch", "github");
+    assert.doesNotMatch(await docket("items", "--needs-me"), /pull\/7/);
+    assert.match(await docket("items", "--all"), /pull\/7 \| ask: Review this\? no \| ignored$/m);
   });
 
   test("a PR reopened by a state change keeps an agent question's answer", async () => {
     const mine = "https://github.com/acme/web/pull/9";
     answers.gh = graphql([], [PR(mine)]);
-    await hub("fetch", "github");
-    await hub("item", "ask", mine, "Approve", "as", "is?");
-    await hub("item", "answer", mine, "yes");
+    await docket("fetch", "github");
+    await docket("item", "ask", mine, "Approve", "as", "is?");
+    await docket("item", "answer", mine, "yes");
     answers.gh = graphql([], [PR(mine, { reviewDecision: "CHANGES_REQUESTED" })]);
-    await hub("fetch", "github");
-    assert.match(await hub("items", "--needs-me"), /pull\/9 \| ask: Approve as is\? yes$/m);
+    await docket("fetch", "github");
+    assert.match(await docket("items", "--needs-me"), /pull\/9 \| ask: Approve as is\? yes$/m);
   });
 
   test("without gh the source shows the error and Settings says how to fix it", async () => {
-    assert.match(await hub("fetch"), /^github: gh is not installed$/);
-    assert.match(await hub("sources"), /github \| last sync .* \| error: gh is not installed/);
+    assert.match(await docket("fetch"), /^github: gh is not installed$/);
+    assert.match(await docket("sources"), /github \| last sync .* \| error: gh is not installed/);
     const settings = await (await fetch(`${server.url}/settings?part=1`)).text();
     assert.match(
       settings,
@@ -641,8 +641,8 @@ describe("github", () => {
     });
     await new Promise((r) => setTimeout(r, 120));
     assert.equal(calls.filter((c) => c[1] === "api").length, 1);
-    await hub("config", "fetch", '{"github":false}');
-    await hub("source", "github", "--cursor", "2000-01-01T00:00:00Z");
+    await docket("config", "fetch", '{"github":false}');
+    await docket("source", "github", "--cursor", "2000-01-01T00:00:00Z");
     await new Promise((r) => setTimeout(r, 120));
     assert.equal(calls.filter((c) => c[1] === "api").length, 1);
   });
@@ -664,13 +664,13 @@ describe("sync", () => {
     throw new Error("sync still running");
   };
 
-  test("by default Sync fetches hub's own sources and never runs the agent", async () => {
+  test("by default Sync fetches docket's own sources and never runs the agent", async () => {
     answers.gh = graphql([PR("https://github.com/acme/web/pull/7")], []);
-    await hub("config", "syncCommand", '["sh","-c","echo ran > claude-ran"]');
+    await docket("config", "syncCommand", '["sh","-c","echo ran > claude-ran"]');
     assert.equal((await sync("POST")).status, 202);
     assert.deepEqual(await ended(), ["finished", "github: items: 1 new, 0 changed, 0 unchanged"]);
     assert.equal(existsSync(join(dir, "claude-ran")), false);
-    assert.match(await hub("items", "--needs-me"), /pull\/7/);
+    assert.match(await docket("items", "--needs-me"), /pull\/7/);
     const page = await (await fetch(`${server.url}/?part=1`)).text();
     assert.match(
       page,
@@ -680,10 +680,10 @@ describe("sync", () => {
 
   test("Sync of all fetches first and then runs the agent command", async () => {
     answers.gh = graphql([PR("https://github.com/acme/web/pull/7")], []);
-    await hub("config", "syncCommand", '["sh","-c","echo judged"]');
+    await docket("config", "syncCommand", '["sh","-c","echo judged"]');
     assert.equal((await sync("POST", { what: "all" })).status, 202);
     assert.deepEqual(await ended(), ["finished", "judged"]);
-    assert.match(await hub("items", "--needs-me"), /pull\/7/);
+    assert.match(await docket("items", "--needs-me"), /pull\/7/);
   });
 });
 
@@ -736,23 +736,23 @@ describe("linear", () => {
     },
   };
 
-  test("assigned issues and mentions come in through hub's own key", async () => {
-    await hub("config", "fetch", '{"github":false,"linear":true}');
+  test("assigned issues and mentions come in through docket's own key", async () => {
+    await docket("config", "fetch", '{"github":false,"linear":true}');
     answers.security = () => ({ code: 0, stdout: "lin_api_x\n", stderr: "" });
     httpAnswer = (url, body) => {
       assert.equal(url, "https://api.linear.app/graphql");
       assert.match(JSON.parse(body).variables.since, /^\d{4}-\d{2}-\d{2}T/);
       return { status: 200, body: JSON.stringify(LINEAR) };
     };
-    assert.match(await hub("fetch"), /^linear: items: 4 new/);
+    assert.match(await docket("fetch"), /^linear: items: 4 new/);
     const settings = await (await fetch(`${server.url}/settings?part=1`)).text();
     assert.match(
       settings,
-      /<details class="replace-fold" data-key="replace-key-linear">[\s\S]*?security add-generic-password -U -s engineer-hub -a linear -w/,
+      /<details class="replace-fold" data-key="replace-key-linear">[\s\S]*?security add-generic-password -U -s docket -a linear -w/,
     );
     const auth = JSON.parse(calls.find((c) => c[0] === "http")?.[3] ?? "{}");
     assert.equal(auth.Authorization, "lin_api_x");
-    const needs = await hub("items", "--needs-me", "--source", "linear");
+    const needs = await docket("items", "--needs-me", "--source", "linear");
     assert.match(needs, /linear\/issue \| needs you \| ENG-63 Export times out \| Triage/);
     assert.doesNotMatch(needs, /ENG-42 Sync sessions \| In Progress/);
     assert.doesNotMatch(needs, /ENG-9/);
@@ -769,9 +769,9 @@ describe("linear", () => {
   });
 
   test("a reply on a waited comment thread is one row: the thread item answers the wait, no message item", async () => {
-    await hub("config", "fetch", '{"github":false,"linear":true}');
+    await docket("config", "fetch", '{"github":false,"linear":true}');
     answers.security = () => ({ code: 0, stdout: "lin_api_x\n", stderr: "" });
-    await hub("wait", "ENG-42", "yui", "https://linear.app/acme/issue/ENG-42/sync-sessions#comment-1");
+    await docket("wait", "ENG-42", "yui", "https://linear.app/acme/issue/ENG-42/sync-sessions#comment-1");
     const later = new Date(Date.now() + 60_000).toISOString();
     const issue = { identifier: "ENG-42", title: "t", url: "https://linear.app/acme/issue/ENG-42" };
     const reply = "https://linear.app/acme/issue/ENG-42#comment-5";
@@ -822,16 +822,16 @@ describe("linear", () => {
         },
       }),
     });
-    await hub("fetch", "linear");
-    const needs = await hub("items", "--needs-me", "--source", "linear");
+    await docket("fetch", "linear");
+    const needs = await docket("items", "--needs-me", "--source", "linear");
     assert.match(needs, /linear\/thread \| needs you \| Yui Sato answered: yes, rotate it \| answered \| ENG-42/);
     assert.doesNotMatch(needs, /linear\/message .*(rotate it|looking)/);
     assert.match(needs, /linear\/message \| needs you \| ENG-42 Ana commented: unrelated/);
-    assert.match(await hub("waits"), /no open waits/);
+    assert.match(await docket("waits"), /no open waits/);
   });
 
   test("new comments from others on my issues and tickets are Reply items on the ticket timeline", async () => {
-    await hub("config", "fetch", '{"github":false,"linear":true}');
+    await docket("config", "fetch", '{"github":false,"linear":true}');
     answers.security = () => ({ code: 0, stdout: "lin_api_x\n", stderr: "" });
     const issue = (id: string) => ({ identifier: id, title: "t", url: `https://linear.app/acme/issue/${id}` });
     const withComments = {
@@ -861,10 +861,10 @@ describe("linear", () => {
         },
       },
     };
-    await hub("ticket-new", "ENG-7", "Same team");
-    await hub("ticket-new", "PLF-3793", "Other team");
-    await hub("ticket-new", "NEW-agent-token-diet", "Local");
-    await hub("ticket-new", "DRAFT-12", "Local with a number");
+    await docket("ticket-new", "ENG-7", "Same team");
+    await docket("ticket-new", "PLF-3793", "Other team");
+    await docket("ticket-new", "NEW-agent-token-diet", "Local");
+    await docket("ticket-new", "DRAFT-12", "Local with a number");
     httpAnswer = (_url, body) => {
       const sent = JSON.parse(body) as { query: string; variables: { since: string; comments: unknown } };
       assert.match(sent.query, /comments\(filter: \$comments, first: 50\)/);
@@ -881,21 +881,21 @@ describe("linear", () => {
       });
       return { status: 200, body: JSON.stringify(withComments) };
     };
-    assert.match(await hub("fetch"), /^linear: items: 6 new/);
-    const needs = await hub("items", "--needs-me", "--source", "linear");
+    assert.match(await docket("fetch"), /^linear: items: 6 new/);
+    const needs = await docket("items", "--needs-me", "--source", "linear");
     assert.match(
       needs,
       /linear\/message \| needs you \| ENG-42 Ana commented: rebased, please re-check \| comment \| ENG-42/,
     );
     assert.match(needs, /linear\/message \| needs you \| ENG-63 someone commented: repro attached \| comment/);
     assert.equal(needs.match(/cookie path/g)?.length, 1);
-    assert.match(await hub("events", "ENG-42"), /\[sync\] New .*Ana commented: rebased/);
+    assert.match(await docket("events", "ENG-42"), /\[sync\] New .*Ana commented: rebased/);
     const page = await (await fetch(server.url)).text();
     assert.match(page, /Reply[\s\S]*Ana commented: rebased/);
   });
 
   test("Linear's note that a comment thread is synced to Slack needs no one; its Slack thread joins the ticket", async () => {
-    await hub("config", "fetch", '{"github":false,"linear":true}');
+    await docket("config", "fetch", '{"github":false,"linear":true}');
     answers.security = () => ({ code: 0, stdout: "lin_api_x\n", stderr: "" });
     const issue = { identifier: "ENG-42", title: "Sync sessions", url: "https://linear.app/acme/issue/ENG-42" };
     const thread = "https://acme.slack.com/archives/C1/p1700000000000100";
@@ -912,46 +912,46 @@ describe("linear", () => {
       status: 200,
       body: JSON.stringify({ data: { ...LINEAR.data, comments: { nodes: comments } } }),
     });
-    await hub("fetch");
-    const needs = await hub("items", "--needs-me");
+    await docket("fetch");
+    const needs = await docket("items", "--needs-me");
     assert.doesNotMatch(needs, /synced to a corresponding/);
     assert.match(needs, /ENG-42 Yui commented: looks good/);
-    assert.match(await hub("items", "--ticket", "ENG-42"), /slack\/thread \| .*ENG-42 Sync sessions/);
-    assert.match(await hub("items", "--ticket", "ENG-42", "--json"), new RegExp(thread.replaceAll("/", "\\/")));
+    assert.match(await docket("items", "--ticket", "ENG-42"), /slack\/thread \| .*ENG-42 Sync sessions/);
+    assert.match(await docket("items", "--ticket", "ENG-42", "--json"), new RegExp(thread.replaceAll("/", "\\/")));
   });
 
   test("an issue that is a ticket fills the ticket's tracker fields, once per change", async () => {
-    await hub("config", "fetch", '{"github":false,"linear":true}');
+    await docket("config", "fetch", '{"github":false,"linear":true}');
     answers.security = () => ({ code: 0, stdout: "lin_api_x\n", stderr: "" });
     httpAnswer = () => ({ status: 200, body: JSON.stringify(LINEAR) });
-    assert.match(await hub("fetch"), /; tickets: 1 updated$/m);
-    const t = JSON.parse(await hub("ticket", "ENG-42", "--json")) as { ticket: Record<string, string> };
+    assert.match(await docket("fetch"), /; tickets: 1 updated$/m);
+    const t = JSON.parse(await docket("ticket", "ENG-42", "--json")) as { ticket: Record<string, string> };
     assert.deepEqual(
       [t.ticket.tracker_state, t.ticket.tracker_priority, t.ticket.tracker_assignee, t.ticket.tracker_updated],
       ["In Progress", "High", "Khai", "2026-08-06T02:00:00.000Z"],
     );
-    assert.match(await hub("board"), /\[High\] \[TRACKER: In Progress\] ENG-42/);
-    assert.doesNotMatch(await hub("fetch"), /tickets:/);
+    assert.match(await docket("board"), /\[High\] \[TRACKER: In Progress\] ENG-42/);
+    assert.doesNotMatch(await docket("fetch"), /tickets:/);
   });
 
   test("the tracker's title replaces a title taken from the file name, never one set by hand", async () => {
-    await hub("config", "fetch", '{"github":false,"linear":true}');
+    await docket("config", "fetch", '{"github":false,"linear":true}');
     answers.security = () => ({ code: 0, stdout: "lin_api_x\n", stderr: "" });
     httpAnswer = () => ({ status: 200, body: JSON.stringify(LINEAR) });
     const title = async () =>
-      (JSON.parse(await hub("ticket", "ENG-42", "--json")) as { ticket: { title: string } }).ticket.title;
-    await hub("set", "ENG-42", "title", "ENG-42-session-sync");
-    await hub("fetch");
+      (JSON.parse(await docket("ticket", "ENG-42", "--json")) as { ticket: { title: string } }).ticket.title;
+    await docket("set", "ENG-42", "title", "ENG-42-session-sync");
+    await docket("fetch");
     assert.equal(await title(), "Sync sessions");
-    await hub("set", "ENG-42", "title", "session sync");
-    await hub("fetch");
+    await docket("set", "ENG-42", "title", "session sync");
+    await docket("fetch");
     assert.equal(await title(), "session sync");
   });
 
   test("with no key the source says how to store one, either way", async () => {
-    assert.match(await hub("fetch", "linear"), /^linear: no linear key$/);
+    assert.match(await docket("fetch", "linear"), /^linear: no linear key$/);
     const settings = await (await fetch(`${server.url}/settings?part=1`)).text();
-    assert.match(settings, /security add-generic-password -U -s engineer-hub -a linear -w/);
+    assert.match(settings, /security add-generic-password -U -s docket -a linear -w/);
     assert.match(
       settings,
       /sealcall add linear --host api.linear.app --header &#39;Authorization: \{key\}&#39; --allow &#39;POST \/graphql&#39;/,
@@ -961,13 +961,10 @@ describe("linear", () => {
       /<details class="replace-fold" data-key="setup-key-linear"><summary class="chip-btn">Set up<\/summary>/,
     );
     assert.match(settings, /data-act="source-fetch" data-name="linear" disabled>Fetch now/);
-    await hub("config", "fetch", '{"github":true,"linear":true}');
+    await docket("config", "fetch", '{"github":true,"linear":true}');
     const on = await (await fetch(`${server.url}/settings?part=1`)).text();
     assert.doesNotMatch(on, /setup-key-linear/);
-    assert.match(
-      on,
-      /<div class="md code-block"><pre><code>security add-generic-password -U -s engineer-hub -a linear -w/,
-    );
+    assert.match(on, /<div class="md code-block"><pre><code>security add-generic-password -U -s docket -a linear -w/);
   });
 
   test("a sealcall route is used when present, and a GraphQL error is the source error", async () => {
@@ -979,7 +976,7 @@ describe("linear", () => {
             stdout: JSON.stringify({ data: null, errors: [{ message: "Authentication required" }] }),
             stderr: "HTTP 200\n",
           };
-    assert.match(await hub("fetch", "linear"), /^linear: linear: Authentication required$/);
+    assert.match(await docket("fetch", "linear"), /^linear: linear: Authentication required$/);
     assert.ok(calls.some((c) => c.join(" ").startsWith("sealcall call linear POST /graphql --data -")));
     assert.equal(calls.filter((c) => c[0] === "http").length, 0);
   });
@@ -987,7 +984,7 @@ describe("linear", () => {
 
 describe("slack", () => {
   beforeEach(async () => {
-    await hub("slack", "add", "acme");
+    await docket("slack", "add", "acme");
   });
 
   const ME = "U0ME";
@@ -1020,11 +1017,11 @@ describe("slack", () => {
   });
 
   test("mentions need you, sent messages wait for judging, and a reply in a waited thread closes the wait as its author", async () => {
-    await hub("config", "fetch", '{"github":false,"slack-acme":true}');
+    await docket("config", "fetch", '{"github":false,"slack-acme":true}');
     answers.security = (args) =>
       args.includes("slack-acme") ? { code: 0, stdout: "xoxp-1\n", stderr: "" } : { code: 44, stdout: "", stderr: "" };
     const thread = ts(3600);
-    await hub("wait", "ENG-42", "product", permalink(thread), "--ping-after", "1d");
+    await docket("wait", "ENG-42", "product", permalink(thread), "--ping-after", "1d");
     const asked = Date.now() / 1000;
     const reply = `${Math.floor(asked) + 30}.000200`;
     const queries: string[] = [];
@@ -1090,33 +1087,33 @@ describe("slack", () => {
       }
       return { status: 404, body: "" };
     };
-    assert.match(await hub("fetch", "slack-acme"), /^slack-acme: items: 3 new, 0 changed, 0 unchanged; closed #1$/);
+    assert.match(await docket("fetch", "slack-acme"), /^slack-acme: items: 3 new, 0 changed, 0 unchanged; closed #1$/);
     assert.match(queries[0] ?? "", new RegExp(`^<@${ME}> after:\\d{4}-\\d{2}-\\d{2}$`));
     assert.match(queries[1] ?? "", new RegExp(`^from:<@${ME}> after:`));
-    const needs = await hub("items", "--needs-me", "--source", "slack");
+    const needs = await docket("items", "--needs-me", "--source", "slack");
     assert.match(needs, /slack\/message \| needs you \| #ops · ana: @khai are you on call\? \| mention/);
     assert.match(needs, /slack\/thread \| needs you \| Ken answered: yes, ship it \| answered \| ENG-42/);
     assert.match(
-      await hub("items", "--source", "slack"),
+      await docket("items", "--source", "slack"),
       /slack\/message \| #web · me: Shipped the fix, can you look\? \| sent/,
     );
-    assert.match(await hub("brief"), /can you look\? \| https:\S+\n {4}> Shipped the fix, can you look\?\n/);
-    assert.match(await hub("waits"), /no open waits/);
+    assert.match(await docket("brief"), /can you look\? \| https:\S+\n {4}> Shipped the fix, can you look\?\n/);
+    assert.match(await docket("waits"), /no open waits/);
     const auth = JSON.parse(calls.find((c) => c[0] === "http")?.[3] ?? "{}");
     assert.equal(auth.Authorization, "Bearer xoxp-1");
     assert.match(
-      await hub("sources"),
+      await docket("sources"),
       /slack-acme \| last sync .* \| cursor \d{10}\.\d{6} \| warning: missing reactions:read: names, DMs, group mentions or reactions are left out/,
     );
   });
 
   test("a reply in a waited thread is one row: the thread item, not also a message item", async () => {
-    await hub("config", "fetch", '{"github":false,"slack-acme":true}');
+    await docket("config", "fetch", '{"github":false,"slack-acme":true}');
     answers.security = (args) =>
       args.includes("slack-acme") ? { code: 0, stdout: "xoxp-1\n", stderr: "" } : { code: 44, stdout: "", stderr: "" };
     const thread = ts(3600);
     const other = ts(3000);
-    await hub("wait", "ENG-42", "ken", permalink(thread));
+    await docket("wait", "ENG-42", "ken", permalink(thread));
     const asked = Math.floor(Date.now() / 1000);
     const reply = `${asked + 30}.000200`;
     const aside = `${asked + 40}.000300`;
@@ -1176,8 +1173,8 @@ describe("slack", () => {
       }
       return { status: 404, body: "" };
     };
-    await hub("fetch", "slack-acme");
-    const needs = await hub("items", "--needs-me", "--source", "slack");
+    await docket("fetch", "slack-acme");
+    const needs = await docket("items", "--needs-me", "--source", "slack");
     assert.match(
       needs,
       /slack\/thread \| needs you \| Ken answered: the key is shared with keeper \| answered \| ENG-42/,
@@ -1188,15 +1185,15 @@ describe("slack", () => {
       needs,
       new RegExp(`slack/message \\| needs you \\| .*done \\| reply \\| ${permalink(aside).replace(/[.?]/g, "\\$&")}`),
     );
-    assert.match(await hub("items", "--all", "--source", "slack"), /one sec \| in thread/);
+    assert.match(await docket("items", "--all", "--source", "slack"), /one sec \| in thread/);
   });
 
   test("an answered wait's thread row stops needing you once you reply in the thread after the answer", async () => {
-    await hub("config", "fetch", '{"github":false,"slack-acme":true}');
+    await docket("config", "fetch", '{"github":false,"slack-acme":true}');
     answers.security = (args) =>
       args.includes("slack-acme") ? { code: 0, stdout: "xoxp-1\n", stderr: "" } : { code: 44, stdout: "", stderr: "" };
     const thread = ts(3600);
-    await hub("wait", "ENG-42", "ken", permalink(thread));
+    await docket("wait", "ENG-42", "ken", permalink(thread));
     const asked = Math.floor(Date.now() / 1000);
     const mine = (t: string) => ({
       ts: t,
@@ -1227,21 +1224,24 @@ describe("slack", () => {
         });
       return { status: 404, body: "" };
     };
-    await hub("fetch", "slack-acme");
-    await hub("fetch", "slack-acme");
-    assert.match(await hub("items", "--needs-me", "--source", "slack"), /slack\/thread \| needs you \| Ken answered/);
+    await docket("fetch", "slack-acme");
+    await docket("fetch", "slack-acme");
+    assert.match(
+      await docket("items", "--needs-me", "--source", "slack"),
+      /slack\/thread \| needs you \| Ken answered/,
+    );
 
     sent = [...sent, mine(`${asked + 120}.000700`)];
-    await hub("fetch", "slack-acme");
-    assert.doesNotMatch(await hub("items", "--needs-me", "--source", "slack"), /Ken answered/);
-    assert.match(await hub("items", "--source", "slack"), /slack\/thread \| Ken answered: yes, ship it \| replied/);
+    await docket("fetch", "slack-acme");
+    assert.doesNotMatch(await docket("items", "--needs-me", "--source", "slack"), /Ken answered/);
+    assert.match(await docket("items", "--source", "slack"), /slack\/thread \| Ken answered: yes, ship it \| replied/);
   });
 
   test("a sync checks only the waits of its own workspace and keeps the workspace's team id", async () => {
-    await hub("config", "fetch", '{"github":false,"slack-acme":true}');
+    await docket("config", "fetch", '{"github":false,"slack-acme":true}');
     answers.security = (args) =>
       args.includes("slack-acme") ? { code: 0, stdout: "xoxp-1\n", stderr: "" } : { code: 44, stdout: "", stderr: "" };
-    await hub("wait", "ENG-42", "ken", "https://other.slack.com/archives/C09/p1763350000123456");
+    await docket("wait", "ENG-42", "ken", "https://other.slack.com/archives/C09/p1763350000123456");
     const asked: string[] = [];
     const ok = (body: unknown) => ({ status: 200, body: JSON.stringify({ ok: true, ...(body as object) }) });
     httpAnswer = (url) => {
@@ -1254,32 +1254,32 @@ describe("slack", () => {
       }
       return { status: 404, body: "" };
     };
-    assert.doesNotMatch(await hub("fetch", "slack-acme"), /channel_not_found/);
+    assert.doesNotMatch(await docket("fetch", "slack-acme"), /channel_not_found/);
     assert.deepEqual(asked, []);
-    assert.match(await hub("waits"), /ken/);
+    assert.match(await docket("waits"), /ken/);
     const db = new DatabaseSync(dbFile);
     assert.equal(teamOf(db, "acme.slack.com"), "T0ACME");
     db.close();
   });
 
-  test("hub slack add makes a workspace its own source with its own key, and remove takes it away", async () => {
-    assert.match(await hub("slack", "add", "beta"), /source slack-beta is on and reads the key slack-beta/);
-    assert.match(await hub("config", "slackWorkspaces"), /\["acme","beta"\]/);
-    assert.match(await hub("config", "fetch"), /"slack-beta":true/);
-    await assert.rejects(hub("slack", "add", "Beta!"), /lowercase letters, digits and -/);
-    await assert.rejects(hub("source", "add", "slack-x", "--every", "5m", "--", "x"), /slack-\* are taken/);
+  test("docket slack add makes a workspace its own source with its own key, and remove takes it away", async () => {
+    assert.match(await docket("slack", "add", "beta"), /source slack-beta is on and reads the key slack-beta/);
+    assert.match(await docket("config", "slackWorkspaces"), /\["acme","beta"\]/);
+    assert.match(await docket("config", "fetch"), /"slack-beta":true/);
+    await assert.rejects(docket("slack", "add", "Beta!"), /lowercase letters, digits and -/);
+    await assert.rejects(docket("source", "add", "slack-x", "--every", "5m", "--", "x"), /slack-\* are taken/);
     const settings = await (await fetch(`${server.url}/settings`)).text();
     assert.ok(settings.includes('<span class="set-label">Slack beta</span>'));
     assert.match(settings, /-a slack-beta -w/);
-    assert.match(await hub("slack", "remove", "beta"), /removed/);
-    assert.match(await hub("config", "slackWorkspaces"), /\["acme"\]/);
-    assert.doesNotMatch(await hub("config", "fetch"), /slack-beta/);
-    await assert.rejects(hub("slack", "remove", "beta"), /no Slack workspace beta \(acme\)/);
+    assert.match(await docket("slack", "remove", "beta"), /removed/);
+    assert.match(await docket("config", "slackWorkspaces"), /\["acme"\]/);
+    assert.doesNotMatch(await docket("config", "fetch"), /slack-beta/);
+    await assert.rejects(docket("slack", "remove", "beta"), /no Slack workspace beta \(acme\)/);
   });
 
   test("a workspace syncs with its own key, its own channels and its own waits", async () => {
-    await hub("slack", "add", "beta");
-    await hub("config", "fetch", '{"github":false,"slack-acme":true,"slack-beta":true}');
+    await docket("slack", "add", "beta");
+    await docket("config", "fetch", '{"github":false,"slack-acme":true,"slack-beta":true}');
     answers.security = twoKeys;
     const db = new DatabaseSync(dbFile);
     db.prepare("INSERT OR REPLACE INTO config(key, value, updated_at) VALUES (?, ?, ?)").run(
@@ -1291,8 +1291,8 @@ describe("slack", () => {
       new Date().toISOString(),
     );
     db.close();
-    await hub("wait", "ENG-42", "ken", permalink(ts(3600)));
-    await hub("wait", "ENG-42", "ana", `https://beta.slack.com/archives/C70/p${ts(1800).replace(".", "")}`);
+    await docket("wait", "ENG-42", "ken", permalink(ts(3600)));
+    await docket("wait", "ENG-42", "ana", `https://beta.slack.com/archives/C70/p${ts(1800).replace(".", "")}`);
     const queries: string[] = [];
     const asked: string[] = [];
     const ok = (body: unknown) => ({ status: 200, body: JSON.stringify({ ok: true, ...(body as object) }) });
@@ -1321,11 +1321,11 @@ describe("slack", () => {
       if (u.pathname === "/api/reactions.get") return ok({ message: { reactions: [] } });
       return { status: 404, body: "" };
     };
-    assert.match(await hub("fetch", "slack-beta"), /^slack-beta: items: 1 new/);
+    assert.match(await docket("fetch", "slack-beta"), /^slack-beta: items: 1 new/);
     assert.equal(queries.filter((q) => q.startsWith("in:#alerts")).length, 1);
     assert.deepEqual(asked, ["C70"]);
-    assert.match(await hub("items", "--source", "slack"), /slack\/alert \| needs you \| #alerts · ana: disk/);
-    const sources = await hub("sources");
+    assert.match(await docket("items", "--source", "slack"), /slack\/alert \| needs you \| #alerts · ana: disk/);
+    const sources = await docket("sources");
     assert.match(sources, /slack-beta \| last sync .* \| cursor \d{10}\.\d{6}/);
     assert.doesNotMatch(sources, /^slack \|/m);
     const after = new DatabaseSync(dbFile);
@@ -1334,7 +1334,7 @@ describe("slack", () => {
   });
 
   test("a channel typed in Settings is stored with the workspace that has it", async () => {
-    await hub("slack", "add", "beta");
+    await docket("slack", "add", "beta");
     answers.security = twoKeys;
     const ok = (body: unknown) => ({ status: 200, body: JSON.stringify({ ok: true, ...(body as object) }) });
     httpAnswer = (url) => {
@@ -1345,16 +1345,16 @@ describe("slack", () => {
         return ok({ channels: beta ? [{ id: "C70", name: "ops" }] : [{ id: "C07", name: "alerts" }] });
       return { status: 404, body: "" };
     };
-    await hub("config", "slackAlertChannels", '["#alerts", "#ops"]');
+    await docket("config", "slackAlertChannels", '["#alerts", "#ops"]');
     assert.match(
-      await hub("config", "slackAlertChannels"),
+      await docket("config", "slackAlertChannels"),
       /\[\{"id":"C07","name":"alerts","team":"T0ACME"\},\{"id":"C70","name":"ops","team":"T0BETA"\}\]/,
     );
-    await assert.rejects(hub("config", "slackAlertChannels", '["#nope"]'), /no Slack channel #nope/);
+    await assert.rejects(docket("config", "slackAlertChannels", '["#nope"]'), /no Slack channel #nope/);
   });
 
   test("a channel name in two workspaces asks which one; workspace:#name picks it", async () => {
-    await hub("slack", "add", "beta");
+    await docket("slack", "add", "beta");
     answers.security = twoKeys;
     const ok = (body: unknown) => ({ status: 200, body: JSON.stringify({ ok: true, ...(body as object) }) });
     httpAnswer = (url) => {
@@ -1366,31 +1366,31 @@ describe("slack", () => {
       return { status: 404, body: "" };
     };
     await assert.rejects(
-      hub("config", "slackAlertChannels", '["#general"]'),
+      docket("config", "slackAlertChannels", '["#general"]'),
       /#general is in acme and beta: write acme:#general or beta:#general/,
     );
-    await hub("config", "slackAlertChannels", '["beta:#general"]');
+    await docket("config", "slackAlertChannels", '["beta:#general"]');
     assert.match(
-      await hub("config", "slackAlertChannels"),
+      await docket("config", "slackAlertChannels"),
       /^slackAlertChannels = \[\{"id":"C70","name":"general","team":"T0BETA"\}\]$/,
     );
     await assert.rejects(
-      hub("config", "slackAlertChannels", '["gamma:#general"]'),
+      docket("config", "slackAlertChannels", '["gamma:#general"]'),
       /no Slack channel gamma:#general \(no workspace gamma\)/,
     );
-    await hub("config", "slackAlertChannels", '["acme:#general", "beta:#general"]');
+    await docket("config", "slackAlertChannels", '["acme:#general", "beta:#general"]');
     assert.match(
-      await hub("config", "slackAlertChannels"),
+      await docket("config", "slackAlertChannels"),
       /\[\{"id":"C01","name":"general","team":"T0ACME"\},\{"id":"C70","name":"general","team":"T0BETA"\}\]/,
     );
   });
 
   test("a wait on a Slack user closes on their reply; someone else's reply shows and keeps it open", async () => {
-    await hub("config", "fetch", '{"github":false,"slack-acme":true}');
+    await docket("config", "fetch", '{"github":false,"slack-acme":true}');
     answers.security = (args) =>
       args.includes("slack-acme") ? { code: 0, stdout: "xoxp-1\n", stderr: "" } : { code: 44, stdout: "", stderr: "" };
     const thread = ts(3600);
-    await hub("wait", "ENG-42", "maciej", permalink(thread));
+    await docket("wait", "ENG-42", "maciej", permalink(thread));
     const asked = Math.floor(Date.now() / 1000);
     const side = { ts: `${asked + 30}.000200`, text: "I think Maciej knows", user: "U5" };
     const answer = { ts: `${asked + 60}.000300`, text: "yes, ship it", user: "U4" };
@@ -1418,27 +1418,27 @@ describe("slack", () => {
       if (u.pathname === "/api/reactions.get") return ok({ message: { user: ME, reactions: [] } });
       return { status: 404, body: "" };
     };
-    assert.doesNotMatch(await hub("fetch", "slack-acme"), /closed/);
+    assert.doesNotMatch(await docket("fetch", "slack-acme"), /closed/);
     assert.match(
-      await hub("items", "--needs-me", "--source", "slack"),
+      await docket("items", "--needs-me", "--source", "slack"),
       /slack\/thread \| needs you \| Dmitry replied: I think Maciej knows \| replied \| ENG-42/,
     );
-    assert.match(await hub("waits"), /maciej/);
+    assert.match(await docket("waits"), /maciej/);
     replies = [side, answer];
-    assert.match(await hub("fetch", "slack-acme"), /closed #1/);
+    assert.match(await docket("fetch", "slack-acme"), /closed #1/);
     assert.match(
-      await hub("items", "--needs-me", "--source", "slack"),
+      await docket("items", "--needs-me", "--source", "slack"),
       /slack\/thread \| needs you \| Maciej Nowak answered: yes, ship it \| answered \| ENG-42/,
     );
-    assert.match(await hub("waits"), /no open waits/);
+    assert.match(await docket("waits"), /no open waits/);
   });
 
   test("a reopened wait closes only on a reply after the reopen, and its old reaction no longer answers it", async () => {
-    await hub("config", "fetch", '{"github":false,"slack-acme":true}');
+    await docket("config", "fetch", '{"github":false,"slack-acme":true}');
     answers.security = (args) =>
       args.includes("slack-acme") ? { code: 0, stdout: "xoxp-1\n", stderr: "" } : { code: 44, stdout: "", stderr: "" };
     const thread = ts(3600);
-    await hub("wait", "ENG-42", "product", permalink(thread));
+    await docket("wait", "ENG-42", "product", permalink(thread));
     const db = new DatabaseSync(dbFile);
     db.prepare("UPDATE wait SET asked_at = ?").run(new Date((now - 600) * 1000).toISOString());
     db.close();
@@ -1459,23 +1459,23 @@ describe("slack", () => {
       const oldest = Number(u.searchParams.get("oldest"));
       return ok({ messages: [{ ts: thread, text: "q", user: ME }, ...replies.filter((m) => Number(m.ts) > oldest)] });
     };
-    assert.match(await hub("fetch", "slack-acme"), /closed #1/);
-    await hub("wait", "reopen", "1");
+    assert.match(await docket("fetch", "slack-acme"), /closed #1/);
+    await docket("wait", "reopen", "1");
     const reopened = Date.now() / 1000;
-    assert.doesNotMatch(await hub("fetch", "slack-acme"), /closed/);
+    assert.doesNotMatch(await docket("fetch", "slack-acme"), /closed/);
     assert.ok(Number(oldests.at(-1)) >= Math.floor(reopened) - 1);
-    assert.match(await hub("waits"), /product/);
+    assert.match(await docket("waits"), /product/);
     replies = [first, { ts: `${Math.floor(Date.now() / 1000) + 60}.000300`, text: "yes, ship it", user: "U3" }];
-    assert.match(await hub("fetch", "slack-acme"), /closed #1/);
-    assert.match(await hub("items", "--needs-me", "--source", "slack"), /Ken answered: yes, ship it \| answered/);
+    assert.match(await docket("fetch", "slack-acme"), /closed #1/);
+    assert.match(await docket("items", "--needs-me", "--source", "slack"), /Ken answered: yes, ship it \| answered/);
   });
 
   test("with every scope, ids read as names, DMs are named, a ✅ from me closes a mention and a reaction answers a wait", async () => {
-    await hub("config", "fetch", '{"github":false,"slack-acme":true}');
+    await docket("config", "fetch", '{"github":false,"slack-acme":true}');
     answers.security = (args) =>
       args.includes("slack-acme") ? { code: 0, stdout: "xoxp-1\n", stderr: "" } : { code: 44, stdout: "", stderr: "" };
     const asked = ts(600);
-    await hub("wait", "ENG-42", "Ken", `https://acme.slack.com/archives/C01/p${asked.replace(".", "")}`);
+    await docket("wait", "ENG-42", "Ken", `https://acme.slack.com/archives/C01/p${asked.replace(".", "")}`);
     const dm = ts(100);
     const group = ts(110);
     const done = ts(120);
@@ -1552,26 +1552,29 @@ describe("slack", () => {
       if (u.pathname === "/api/conversations.replies") return ok({ messages: [{ ts: asked, text: "q", user: ME }] });
       return { status: 404, body: "" };
     };
-    assert.match(await hub("fetch", "slack-acme"), /items: 5 new/);
-    const needs = await hub("items", "--needs-me", "--source", "slack");
+    assert.match(await docket("fetch", "slack-acme"), /items: 5 new/);
+    const needs = await docket("items", "--needs-me", "--source", "slack");
     assert.match(needs, /DM · Ana Sato: @Khai see the doc & #releases for @oncall, @here \| reacted :eyes:/);
     assert.match(needs, /group DM @ana, @ken · Ken: lunch\? \| mention/);
     assert.match(needs, /Ken reacted :\+1: \| answered \| ENG-42/);
     assert.doesNotMatch(needs, /deploy\?/);
-    assert.match(await hub("items", "--source", "slack"), /#ops · Ken: @Khai deploy\? \| reacted :white_check_mark:/);
-    assert.match(await hub("items", "--source", "slack"), /DM @Ana Sato · me: on it \| sent/);
+    assert.match(
+      await docket("items", "--source", "slack"),
+      /#ops · Ken: @Khai deploy\? \| reacted :white_check_mark:/,
+    );
+    assert.match(await docket("items", "--source", "slack"), /DM @Ana Sato · me: on it \| sent/);
     const db = new DatabaseSync(dbFile);
     const avatars = db.prepare("SELECT author, avatar FROM item WHERE source = 'slack' ORDER BY id").all();
     db.close();
     assert.ok(avatars.some((r) => r.author === "Ana Sato" && r.avatar === "https://avatars.slack-edge.com/U2_48.png"));
     assert.ok(avatars.some((r) => r.author === "me" && r.avatar === null));
-    assert.match(await hub("waits"), /no open waits/);
-    assert.doesNotMatch(await hub("sources"), /warning/);
+    assert.match(await docket("waits"), /no open waits/);
+    assert.doesNotMatch(await docket("sources"), /warning/);
   });
 
   test("messages in alert channels are alerts that need you until my ✅, even a mention, and my thread reply keeps them open", async () => {
-    await hub("config", "fetch", '{"github":false,"slack-acme":true}');
-    await hub("config", "slackAlertChannels", '["#alerts-prod","oncall"]');
+    await docket("config", "fetch", '{"github":false,"slack-acme":true}');
+    await docket("config", "slackAlertChannels", '["#alerts-prod","oncall"]');
     answers.security = (args) =>
       args.includes("slack-acme") ? { code: 0, stdout: "xoxp-1\n", stderr: "" } : { code: 44, stdout: "", stderr: "" };
     const bot = ts(300);
@@ -1639,28 +1642,28 @@ describe("slack", () => {
       }
       return { status: 404, body: "" };
     };
-    assert.match(await hub("fetch", "slack-acme"), /items: 4 new/);
+    assert.match(await docket("fetch", "slack-acme"), /items: 4 new/);
     assert.ok(queries.some((q) => /^in:#alerts-prod after:\d{4}-\d{2}-\d{2}$/.test(q)));
     assert.ok(queries.some((q) => /^in:#oncall after:/.test(q)));
-    const needs = await hub("items", "--needs-me", "--source", "slack");
+    const needs = await docket("items", "--needs-me", "--source", "slack");
     assert.match(needs, /slack\/alert \| needs you \| #alerts-prod · Grafana: API 5xx above 2% \| alert/);
     assert.match(needs, /slack\/alert \| needs you \| #alerts-prod · U2: @U0ME db disk 90% \| alert/);
     assert.doesNotMatch(needs, /deploy failed/);
     assert.match(
-      await hub("items", "--source", "slack"),
+      await docket("items", "--source", "slack"),
       /slack\/alert \| #oncall · CI: deploy failed \| reacted :white_check_mark:/,
     );
-    assert.doesNotMatch(await hub("items", "--source", "slack"), /slack\/alert[^\n]*looking/);
+    assert.doesNotMatch(await docket("items", "--source", "slack"), /slack\/alert[^\n]*looking/);
     const page = await (await fetch(server.url)).text();
     assert.match(page, /data-group="fix"(?:(?!<\/section>)[\s\S])*API 5xx above 2%/);
     assert.match(page, /<div class="n-body md"><p>API 5xx above 2%<\/p><p>rate 2\.4%<br>service api<\/p><\/div>/);
     const settings = await (await fetch(`${server.url}/settings`)).text();
     assert.ok(settings.includes('data-config-input="slackAlertChannels" data-list value="#alerts-prod, #oncall"'));
-    await assert.rejects(hub("config", "slackAlertChannels", '["Alerts Prod"]'), /not a Slack channel name/);
+    await assert.rejects(docket("config", "slackAlertChannels", '["Alerts Prod"]'), /not a Slack channel name/);
   });
 
   test("channels typed by name are stored with their id, follow a rename, and ignored ones bring nothing", async () => {
-    await hub("config", "fetch", '{"github":false,"slack-acme":true}');
+    await docket("config", "fetch", '{"github":false,"slack-acme":true}');
     answers.security = (args) =>
       args.includes("slack-acme") ? { code: 0, stdout: "xoxp-1\n", stderr: "" } : { code: 44, stdout: "", stderr: "" };
     const names: Record<string, string> = { C07: "alerts-prod", C09: "random", C10: "eng" };
@@ -1704,21 +1707,30 @@ describe("slack", () => {
       new Date().toISOString(),
     );
     db.close();
-    assert.match(await hub("config", "slackIgnoreChannels"), /\[\{"id":"","name":"random"\}\]/);
-    await hub("config", "slackAlertChannels", '["#alerts-prod"]');
-    await hub("config", "slackIgnoreChannels", '["random"]');
-    assert.match(await hub("config", "slackAlertChannels"), /\[\{"id":"C07","name":"alerts-prod","team":"T0ACME"\}\]/);
-    assert.match(await hub("config", "slackIgnoreChannels"), /\[\{"id":"C09","name":"random","team":"T0ACME"\}\]/);
-    await assert.rejects(hub("config", "slackIgnoreChannels", '["random","nope"]'), /no Slack channel #nope/);
-    await assert.rejects(hub("config", "slackAlertChannels", '["Alerts Prod"]'), /not a Slack channel name or id/);
+    assert.match(await docket("config", "slackIgnoreChannels"), /\[\{"id":"","name":"random"\}\]/);
+    await docket("config", "slackAlertChannels", '["#alerts-prod"]');
+    await docket("config", "slackIgnoreChannels", '["random"]');
+    assert.match(
+      await docket("config", "slackAlertChannels"),
+      /\[\{"id":"C07","name":"alerts-prod","team":"T0ACME"\}\]/,
+    );
+    assert.match(await docket("config", "slackIgnoreChannels"), /\[\{"id":"C09","name":"random","team":"T0ACME"\}\]/);
+    await assert.rejects(docket("config", "slackIgnoreChannels", '["random","nope"]'), /no Slack channel #nope/);
+    await assert.rejects(docket("config", "slackAlertChannels", '["Alerts Prod"]'), /not a Slack channel name or id/);
 
     names.C07 = "alerts-new";
     names.C09 = "watercooler";
-    assert.match(await hub("fetch", "slack-acme"), /items: 2 new/);
-    assert.match(await hub("config", "slackAlertChannels"), /\[\{"id":"C07","name":"alerts-new","team":"T0ACME"\}\]/);
-    assert.match(await hub("config", "slackIgnoreChannels"), /\[\{"id":"C09","name":"watercooler","team":"T0ACME"\}\]/);
+    assert.match(await docket("fetch", "slack-acme"), /items: 2 new/);
+    assert.match(
+      await docket("config", "slackAlertChannels"),
+      /\[\{"id":"C07","name":"alerts-new","team":"T0ACME"\}\]/,
+    );
+    assert.match(
+      await docket("config", "slackIgnoreChannels"),
+      /\[\{"id":"C09","name":"watercooler","team":"T0ACME"\}\]/,
+    );
     assert.ok(queries.some((q) => q.startsWith("in:#alerts-new after:")));
-    const list = await hub("items", "--source", "slack");
+    const list = await docket("items", "--source", "slack");
     assert.match(list, /slack\/alert \| needs you \| #alerts-new · ana: disk/);
     assert.match(list, /#eng · ana: @U0ME look/);
     assert.doesNotMatch(list, /#watercooler|#random/);
@@ -1746,22 +1758,22 @@ describe("slack", () => {
       }
       return { status: 404, body: "" };
     };
-    await hub("config", "slackAlertChannels", '[" C10 ", "#alerts-prod ", "C42"]');
+    await docket("config", "slackAlertChannels", '[" C10 ", "#alerts-prod ", "C42"]');
     assert.match(
-      await hub("config", "slackAlertChannels"),
+      await docket("config", "slackAlertChannels"),
       /\[\{"id":"C10","name":"eng","team":"T0ACME"\},\{"id":"C07","name":"alerts-prod","team":"T0ACME"\},\{"id":"C99","name":"c42","team":"T0ACME"\}\]/,
     );
     const settings = await (await fetch(`${server.url}/settings`)).text();
     assert.ok(settings.includes('value="#eng, #alerts-prod, #c42"'));
     assert.ok(settings.includes('<span class="chip tone-grey">#eng · C10</span>'));
     await assert.rejects(
-      hub("config", "slackIgnoreChannels", '["C55"]'),
+      docket("config", "slackIgnoreChannels", '["C55"]'),
       /could not look up C55 in Slack: failed conversations\.info channel_not_found/,
     );
   });
 
   test("a listed channel the fetch cannot find is named in the source warning", async () => {
-    await hub("config", "fetch", '{"github":false,"slack-acme":true}');
+    await docket("config", "fetch", '{"github":false,"slack-acme":true}');
     const db = new DatabaseSync(dbFile);
     db.prepare("INSERT OR REPLACE INTO config(key, value, updated_at) VALUES (?, ?, ?)").run(
       "slackWatchChannels",
@@ -1781,13 +1793,13 @@ describe("slack", () => {
       if (u.pathname === "/api/search.messages") return ok({ messages: { matches: [] } });
       return { status: 404, body: "" };
     };
-    await hub("fetch", "slack-acme");
-    assert.match(await hub("sources"), /slack-acme \| .*warning: .*no channel C55 \(slackWatchChannels\)/);
+    await docket("fetch", "slack-acme");
+    assert.match(await docket("sources"), /slack-acme \| .*warning: .*no channel C55 \(slackWatchChannels\)/);
   });
 
   test("every message in a watch channel needs me, with or without a mention, except my own", async () => {
-    await hub("config", "fetch", '{"github":false,"slack-acme":true}');
-    await hub("config", "slackWatchChannels", '[{"id":"C10","name":"eng"}]');
+    await docket("config", "fetch", '{"github":false,"slack-acme":true}');
+    await docket("config", "slackWatchChannels", '[{"id":"C10","name":"eng"}]');
     answers.security = (args) =>
       args.includes("slack-acme") ? { code: 0, stdout: "xoxp-1\n", stderr: "" } : { code: 44, stdout: "", stderr: "" };
     const [plain, mentioned, mine] = [ts(300), ts(200), ts(100)];
@@ -1815,17 +1827,17 @@ describe("slack", () => {
       }
       return ok({ messages: { matches: [] } });
     };
-    assert.match(await hub("fetch", "slack-acme"), /items: 2 new/);
+    assert.match(await docket("fetch", "slack-acme"), /items: 2 new/);
     assert.ok(queries.some((q) => /^in:#eng after:\d{4}-\d{2}-\d{2}$/.test(q)));
-    const needs = await hub("items", "--needs-me", "--source", "slack");
+    const needs = await docket("items", "--needs-me", "--source", "slack");
     assert.match(needs, /slack\/message \| needs you \| #eng · ana: build is slow today \| channel/);
     assert.match(needs, /slack\/message \| needs you \| #eng · ana: @U0ME can you check\? \| mention/);
     assert.doesNotMatch(needs, /on it/);
   });
 
   test("a bot message with no text is named by its block or attachment text, else (no text)", async () => {
-    await hub("config", "fetch", '{"github":false,"slack-acme":true}');
-    await hub("config", "slackAlertChannels", '["#tech_platform"]');
+    await docket("config", "fetch", '{"github":false,"slack-acme":true}');
+    await docket("config", "slackAlertChannels", '["#tech_platform"]');
     answers.security = (args) =>
       args.includes("slack-acme") ? { code: 0, stdout: "xoxp-1\n", stderr: "" } : { code: 44, stdout: "", stderr: "" };
     const channel = { id: "C09", name: "tech_platform" };
@@ -1862,15 +1874,15 @@ describe("slack", () => {
         },
       });
     };
-    assert.match(await hub("fetch", "slack-acme"), /items: 3 new/);
-    const list = await hub("items", "--source", "slack");
+    assert.match(await docket("fetch", "slack-acme"), /items: 3 new/);
+    const list = await docket("items", "--source", "slack");
     assert.match(list, /#tech_platform · Linear: ENG-9 moved to \*Done\* by Ana \|/);
     assert.match(list, /#tech_platform · Linear: ENG-10 created \|/);
     assert.match(list, /#tech_platform · Linear: \(no text\) \|/);
   });
 
   test("my later reply in a mention's thread takes it off my list, in this fetch or a later one", async () => {
-    await hub("config", "fetch", '{"github":false,"slack-acme":true}');
+    await docket("config", "fetch", '{"github":false,"slack-acme":true}');
     answers.security = (args) =>
       args.includes("slack-acme") ? { code: 0, stdout: "xoxp-1\n", stderr: "" } : { code: 44, stdout: "", stderr: "" };
     const top = ts(600);
@@ -1912,21 +1924,21 @@ describe("slack", () => {
       if (u.pathname === "/api/reactions.get") return { status: 200, body: JSON.stringify({ ok: true, message: {} }) };
       return { status: 404, body: "" };
     };
-    await hub("fetch", "slack-acme");
-    const needs = await hub("items", "--needs-me", "--source", "slack");
+    await docket("fetch", "slack-acme");
+    const needs = await docket("items", "--needs-me", "--source", "slack");
     assert.doesNotMatch(needs, /on call\?/);
     assert.match(needs, /#ops · ana: @U0ME can you review\? \| mention/);
-    assert.match(await hub("items", "--source", "slack"), /#ops · ana: @U0ME are you on call\? \| replied/);
+    assert.match(await docket("items", "--source", "slack"), /#ops · ana: @U0ME are you on call\? \| replied/);
 
     sent = [reply(ts(5), other, "approved")];
     mentions = [];
-    assert.match(await hub("fetch", "slack-acme"), /items: 1 new, 1 changed/);
-    assert.doesNotMatch(await hub("items", "--needs-me", "--source", "slack"), /can you review\?/);
-    assert.match(await hub("items", "--source", "slack"), /can you review\? \| replied/);
+    assert.match(await docket("fetch", "slack-acme"), /items: 1 new, 1 changed/);
+    assert.doesNotMatch(await docket("items", "--needs-me", "--source", "slack"), /can you review\?/);
+    assert.match(await docket("items", "--source", "slack"), /can you review\? \| replied/);
   });
 
   test("DMs and replies in threads I posted in need me without a mention, until my later reply", async () => {
-    await hub("config", "fetch", '{"github":false,"slack-acme":true}');
+    await docket("config", "fetch", '{"github":false,"slack-acme":true}');
     answers.security = (args) =>
       args.includes("slack-acme") ? { code: 0, stdout: "xoxp-1\n", stderr: "" } : { code: 44, stdout: "", stderr: "" };
     const link = (channel: string, t: string, thread?: string) =>
@@ -1997,14 +2009,14 @@ describe("slack", () => {
       if (u.pathname === "/api/reactions.get") return ok({ message: { reactions: [] } });
       return { status: 404, body: "" };
     };
-    assert.match(await hub("fetch", "slack-acme"), /items: 6 new/);
+    assert.match(await docket("fetch", "slack-acme"), /items: 6 new/);
     assert.ok(queries.some((q) => new RegExp(`^to:<@${ME}> after:\\d{4}-\\d{2}-\\d{2}$`).test(q)));
-    const needs = await hub("items", "--needs-me", "--source", "slack");
+    const needs = await docket("items", "--needs-me", "--source", "slack");
     assert.match(needs, /slack\/message \| needs you \| DM · Ana: can we talk\? \| dm/);
     assert.match(needs, /slack\/message \| needs you \| #ops · Bo: thanks, merged \| reply/);
     assert.match(needs, /slack\/message \| needs you \| #web · Yui: @U0ME looks good \| mention/);
     assert.doesNotMatch(needs, /not a DM|build is green|mine/);
-    const all = await hub("items", "--source", "slack");
+    const all = await docket("items", "--source", "slack");
     assert.doesNotMatch(all, /build finished|standup|new comment|deploy finished|was assigned/);
     assert.match(all, /DM · Ken: build is green \| replied/);
     assert.equal(all.match(/looks good/g)?.length, 1);
@@ -2013,16 +2025,16 @@ describe("slack", () => {
     toMe = [];
     mentions = [];
     inOps = [];
-    assert.match(await hub("fetch", "slack-acme"), /items: 1 new, 1 changed/);
-    const later = await hub("items", "--needs-me", "--source", "slack");
+    assert.match(await docket("fetch", "slack-acme"), /items: 1 new, 1 changed/);
+    const later = await docket("items", "--needs-me", "--source", "slack");
     assert.doesNotMatch(later, /thanks, merged/);
     assert.match(later, /DM · Ana: can we talk\? \| dm/);
-    assert.match(await hub("items", "--source", "slack"), /#ops · Bo: thanks, merged \| replied/);
+    assert.match(await docket("items", "--source", "slack"), /#ops · Bo: thanks, merged \| replied/);
   });
 
   test("a mention of a group I am in needs me only in a group channel, named by the group, and a direct mention wins on the same message", async () => {
-    await hub("config", "fetch", '{"github":false,"slack-acme":true}');
-    await hub("config", "slackGroupChannels", '[{"id":"C01","name":"ops"}]');
+    await docket("config", "fetch", '{"github":false,"slack-acme":true}');
+    await docket("config", "slackGroupChannels", '[{"id":"C01","name":"ops"}]');
     answers.security = (args) =>
       args.includes("slack-acme") ? { code: 0, stdout: "xoxp-1\n", stderr: "" } : { code: 44, stdout: "", stderr: "" };
     const both = ts(100);
@@ -2075,25 +2087,25 @@ describe("slack", () => {
       if (u.pathname === "/api/reactions.get") return ok({ message: { reactions: [] } });
       return { status: 404, body: "" };
     };
-    assert.match(await hub("fetch", "slack-acme"), /items: 2 new/);
+    assert.match(await docket("fetch", "slack-acme"), /items: 2 new/);
     assert.ok(queries.some((q) => /^<!subteam\^S1> after:\d{4}-\d{2}-\d{2}$/.test(q)));
     assert.ok(!queries.some((q) => q.startsWith("<!subteam^S2>")));
-    const needs = await hub("items", "--needs-me", "--source", "slack");
+    const needs = await docket("items", "--needs-me", "--source", "slack");
     assert.match(needs, /#ops · ana: @U0ME @backend who owns the queue\? \| mention \|/);
     assert.match(needs, /#ops · ana: @backend deploy freeze at 5 \| mention @backend/);
     assert.doesNotMatch(needs, /new icons/);
     assert.doesNotMatch(needs, /lunch/);
 
-    await hub("config", "slackGroupChannels", "[]");
+    await docket("config", "slackGroupChannels", "[]");
     queries.length = 0;
-    await hub("fetch", "slack-acme");
+    await docket("fetch", "slack-acme");
     assert.ok(queries.length > 0);
     assert.ok(!queries.some((q) => q.startsWith("<!subteam^")));
   });
 
   test("a scope Slack refuses leaves its details out and becomes a warning, not an error", async () => {
-    await hub("config", "fetch", '{"github":false,"slack-acme":true}');
-    await hub("config", "slackGroupChannels", '[{"id":"C01","name":"ops"}]');
+    await docket("config", "fetch", '{"github":false,"slack-acme":true}');
+    await docket("config", "slackGroupChannels", '[{"id":"C01","name":"ops"}]');
     answers.security = (args) =>
       args.includes("slack-acme") ? { code: 0, stdout: "xoxp-1\n", stderr: "" } : { code: 44, stdout: "", stderr: "" };
     const at = ts(100);
@@ -2126,10 +2138,10 @@ describe("slack", () => {
       if (u.pathname === "/api/usergroups.list") return refused("usergroups:read");
       return { status: 404, body: "" };
     };
-    assert.match(await hub("fetch", "slack-acme"), /items: 1 new/);
-    assert.match(await hub("items", "--needs-me", "--source", "slack"), /DM · U2: @U9 ping \| mention/);
+    assert.match(await docket("fetch", "slack-acme"), /items: 1 new/);
+    assert.match(await docket("items", "--needs-me", "--source", "slack"), /DM · U2: @U9 ping \| mention/);
     assert.match(
-      await hub("sources"),
+      await docket("sources"),
       /warning: missing im:read, reactions:read, usergroups:read, users:read: names, DMs, group mentions or reactions are left out/,
     );
     const page = await (await fetch(`${server.url}/settings?part=1`)).text();
@@ -2139,7 +2151,7 @@ describe("slack", () => {
   });
 
   test("a DM whose sender lookup fails is held with the cursor and checked again next sync", async () => {
-    await hub("config", "fetch", '{"github":false,"slack-acme":true}');
+    await docket("config", "fetch", '{"github":false,"slack-acme":true}');
     answers.security = (args) =>
       args.includes("slack-acme") ? { code: 0, stdout: "xoxp-1\n", stderr: "" } : { code: 44, stdout: "", stderr: "" };
     const link = (channel: string, t: string) => `https://acme.slack.com/archives/${channel}/p${t.replace(".", "")}`;
@@ -2169,8 +2181,8 @@ describe("slack", () => {
       if (u.pathname === "/api/usergroups.list") return ok({ usergroups: [] });
       return { status: 404, body: "" };
     };
-    assert.match(await hub("fetch", "slack-acme"), /nothing new/);
-    const sources = await hub("sources");
+    assert.match(await docket("fetch", "slack-acme"), /nothing new/);
+    const sources = await docket("sources");
     assert.match(sources, /warning: failed users\.info slack\.com answered 429; 3 DMs from unchecked senders wait/);
     assert.doesNotMatch(sources, /missing users:read/);
     const cursor = /slack-acme \| last sync .* \| cursor (\d+(?:\.\d+)?)/.exec(sources)?.[1];
@@ -2178,17 +2190,17 @@ describe("slack", () => {
 
     lookup = (id) =>
       ok({ user: { id, is_bot: id === "U7", profile: { display_name: id === "U2" ? "Ana" : "incident" } } });
-    assert.match(await hub("fetch", "slack-acme"), /items: 1 new/);
-    const all = await hub("items", "--source", "slack");
+    assert.match(await docket("fetch", "slack-acme"), /items: 1 new/);
+    const all = await docket("items", "--source", "slack");
     assert.match(all, /DM · Ana: can we talk\? \| dm/);
     assert.doesNotMatch(all, /incident/);
-    assert.doesNotMatch(await hub("sources"), /warning/);
+    assert.doesNotMatch(await docket("sources"), /warning/);
   });
 
   test("a Slack error answer is the source error", async () => {
     answers.security = () => ({ code: 0, stdout: "xoxp-1\n", stderr: "" });
     httpAnswer = () => ({ status: 200, body: JSON.stringify({ ok: false, error: "missing_scope" }) });
-    assert.match(await hub("fetch", "slack-acme"), /^slack-acme: slack auth.test: missing_scope$/);
+    assert.match(await docket("fetch", "slack-acme"), /^slack-acme: slack auth.test: missing_scope$/);
   });
 });
 
@@ -2201,16 +2213,16 @@ describe("script sources", () => {
         err += t;
       },
       readStdin: () => "",
-      env: { HUB_DB: dbFile, HUB_URL: server.url },
+      env: { DOCKET_DB: dbFile, DOCKET_URL: server.url },
       now: () => new Date(),
     };
     assert.equal(await run(argv, io), 1);
     return err;
   }
 
-  test("added from the terminal, run with HUB_SINCE, their lines become items under the script's name", async () => {
+  test("added from the terminal, run with DOCKET_SINCE, their lines become items under the script's name", async () => {
     assert.match(
-      await hub("source", "add", "pagerduty", "--every", "5m", "--", "pd-items", "--team", "web"),
+      await docket("source", "add", "pagerduty", "--every", "5m", "--", "pd-items", "--team", "web"),
       /^script source pagerduty: pd-items --team web, every 5m$/,
     );
     const seen: string[][] = [];
@@ -2223,21 +2235,21 @@ describe("script sources", () => {
         stderr: "",
       };
     };
-    assert.match(await hub("fetch", "pagerduty"), /^pagerduty: items: 2 new/);
+    assert.match(await docket("fetch", "pagerduty"), /^pagerduty: items: 2 new/);
     assert.deepEqual(seen[0], ["--team", "web"]);
-    assert.match(await hub("items", "--needs-me"), /pagerduty\/alert \| needs you \| API down/);
-    assert.match(await hub("items", "--source", "pd"), /pd\/alert \| disk/);
-    assert.match(await hub("sources"), /script pagerduty: pd-items --team web \| every 5m/);
+    assert.match(await docket("items", "--needs-me"), /pagerduty\/alert \| needs you \| API down/);
+    assert.match(await docket("items", "--source", "pd"), /pd\/alert \| disk/);
+    assert.match(await docket("sources"), /script pagerduty: pd-items --team web \| every 5m/);
     const settings = await (await fetch(`${server.url}/settings?part=1`)).text();
     assert.match(settings, /data-act="source-set" data-name="pagerduty" data-on="0"[\s\S]*?pd-items --team web/);
     assert.match(settings, /data-source="pagerduty" data-field="every" value="5m"/);
-    assert.doesNotMatch(settings, /hub source remove pagerduty/);
-    assert.match(await hub("source", "remove", "pagerduty"), /removed/);
+    assert.doesNotMatch(settings, /docket source remove pagerduty/);
+    assert.match(await docket("source", "remove", "pagerduty"), /removed/);
     assert.match(await fails("fetch", "pagerduty"), /no source pagerduty to fetch/);
   });
 
   test("the dashboard turns a script source off and on, changes its interval and removes it, never its command", async () => {
-    await hub("source", "add", "inc", "--every", "5m", "--", "inc-items");
+    await docket("source", "add", "inc", "--every", "5m", "--", "inc-items");
     let runs = 0;
     answers["inc-items"] = () => {
       runs += 1;
@@ -2250,54 +2262,54 @@ describe("script sources", () => {
         body: JSON.stringify(body),
       });
     assert.equal((await api("PATCH", "/sources/inc", { on: false })).status, 200);
-    assert.match(await hub("fetch"), /^github:/);
+    assert.match(await docket("fetch"), /^github:/);
     assert.equal(runs, 0);
     const settings = await (await fetch(`${server.url}/settings?part=1`)).text();
     assert.match(settings, /data-act="source-set" data-name="inc" data-on="1"/);
-    assert.match(await hub("fetch", "inc"), /^inc: nothing new/);
+    assert.match(await docket("fetch", "inc"), /^inc: nothing new/);
     assert.equal(runs, 1);
-    assert.match(await hub("source", "set", "inc", "--on", "--every", "2h"), /^script source inc: on, every 2h$/);
+    assert.match(await docket("source", "set", "inc", "--on", "--every", "2h"), /^script source inc: on, every 2h$/);
     assert.equal((await api("PATCH", "/sources/inc", { every: "soon" })).status, 400);
     assert.equal((await api("PATCH", "/sources/inc", { argv: ["sh", "-c", "id"] })).status, 400);
     assert.equal((await api("PATCH", "/sources/nope", { on: true })).status, 400);
-    assert.match(await hub("sources"), /script inc: inc-items \| every 2h/);
-    assert.match(await fails("source", "set", "inc"), /usage: hub source set/);
+    assert.match(await docket("sources"), /script inc: inc-items \| every 2h/);
+    assert.match(await fails("source", "set", "inc"), /usage: docket source set/);
     assert.equal((await api("POST", "/sources/inc/remove", {})).status, 200);
     assert.match(await fails("fetch", "inc"), /no source inc to fetch/);
   });
 
   test("a script source with a section puts its items in a card of that name, which moves and hides like the others", async () => {
-    await hub("source", "add", "oncall", "--every", "5m", "--", "oncall-items");
+    await docket("source", "add", "oncall", "--every", "5m", "--", "oncall-items");
     answers["oncall-items"] = () => ({
       code: 0,
       stdout: '{"kind":"alert","ref":"OC-1","title":"pager fired","needs_me":true}\n',
       stderr: "",
     });
-    await hub("fetch", "oncall");
+    await docket("fetch", "oncall");
     const page = async () => (await fetch(`${server.url}/?part=1`)).text();
     const card = (html: string, id: string) =>
       html.match(new RegExp(`data-block="${id}" id="b-${id}">([\\s\\S]*?)</section></div>`))?.[1] ?? "";
     assert.match(card(await page(), "fix"), /pager fired/);
 
     assert.match(
-      await hub("source", "set", "oncall", "--section", "On call"),
+      await docket("source", "set", "oncall", "--section", "On call"),
       /^script source oncall: on, every 5m, section On call$/,
     );
     const html = await page();
     assert.match(card(html, "section-on-call"), /g-label">On call<[\s\S]*pager fired/);
     assert.doesNotMatch(card(html, "fix"), /pager fired/);
     assert.match(html, /href="#b-section-on-call"/);
-    assert.match(await hub("sources"), /script oncall: oncall-items \| every 5m \| section On call/);
+    assert.match(await docket("sources"), /script oncall: oncall-items \| every 5m \| section On call/);
     const settings = await (await fetch(`${server.url}/settings?part=1`)).text();
     assert.match(settings, /data-source="oncall" data-field="section" value="On call"/);
     assert.match(settings, /data-config="hiddenBlocks" data-value="\[&quot;section-on-call&quot;\]">On call</);
 
-    await hub("config", "layout", '{"top":["section-on-call","overview"],"left":[],"right":[]}');
+    await docket("config", "layout", '{"top":["section-on-call","overview"],"left":[],"right":[]}');
     assert.match(await page(), /data-col="top"><div class="block" data-block="section-on-call"/);
-    await hub("config", "hiddenBlocks", '["section-on-call"]');
+    await docket("config", "hiddenBlocks", '["section-on-call"]');
     assert.match(await page(), /data-block="section-on-call" id="b-section-on-call" hidden>/);
-    await hub("config", "hiddenBlocks", "[]");
-    await hub("config", "layout", JSON.stringify(DEFAULT_LAYOUT));
+    await docket("config", "hiddenBlocks", "[]");
+    await docket("config", "layout", JSON.stringify(DEFAULT_LAYOUT));
 
     assert.match(await fails("source", "set", "oncall", "--section", "!!!"), /a section is a card title/);
     const r = await fetch(`${server.url}/api/v1/sources/oncall`, {
@@ -2307,31 +2319,31 @@ describe("script sources", () => {
     });
     assert.equal(r.status, 200);
     assert.match(card(await page(), "section-当番"), /pager fired/);
-    await hub("source", "set", "oncall", "--section", "");
+    await docket("source", "set", "oncall", "--section", "");
     assert.match(card(await page(), "fix"), /pager fired/);
-    await hub("source", "remove", "oncall");
+    await docket("source", "remove", "oncall");
   });
 
   test("Settings shows the add command for the terminal, with no form", async () => {
     const settings = await (await fetch(`${server.url}/settings?part=1`)).text();
-    assert.match(settings, /hub source add &lt;name&gt; --every 5m -- &lt;program&gt;/);
+    assert.match(settings, /docket source add &lt;name&gt; --every 5m -- &lt;program&gt;/);
     assert.doesNotMatch(settings, /data-source-form|<input[^>]*name="command"/);
   });
 
   test("a failing run or a bad line writes nothing and is the source error", async () => {
-    await hub("source", "add", "cf", "--every", "1m", "--", "cf-items");
+    await docket("source", "add", "cf", "--every", "1m", "--", "cf-items");
     answers["cf-items"] = () => ({
       code: 0,
       stdout: '{"kind":"alert","ref":"a","title":"ok"}\n{"kind":"nope","ref":"b"}\n',
       stderr: "",
     });
-    assert.match(await hub("fetch", "cf"), /^cf: line 2: kind must be one of/);
-    assert.match(await hub("items", "--all", "--source", "cf"), /no items/);
+    assert.match(await docket("fetch", "cf"), /^cf: line 2: kind must be one of/);
+    assert.match(await docket("items", "--all", "--source", "cf"), /no items/);
     answers["cf-items"] = () => ({ code: 3, stdout: "", stderr: "warming up\nunauthorized: check the key\n" });
-    assert.match(await hub("fetch", "cf"), /^cf: exit 3: unauthorized: check the key$/);
-    assert.match(await hub("sources"), /cf \| last sync .* \| error: exit 3: unauthorized: check the key/);
+    assert.match(await docket("fetch", "cf"), /^cf: exit 3: unauthorized: check the key$/);
+    assert.match(await docket("sources"), /cf \| last sync .* \| error: exit 3: unauthorized: check the key/);
     answers["cf-items"] = () => ({ code: 1, stdout: "", stderr: "", timedOut: true });
-    assert.match(await hub("fetch", "cf"), /^cf: timed out after 2m$/);
+    assert.match(await docket("fetch", "cf"), /^cf: timed out after 2m$/);
   });
 
   test("names of built-ins are taken, an interval and a program are required, and the API cannot add one", async () => {
@@ -2339,7 +2351,7 @@ describe("script sources", () => {
       await fails("source", "add", "github", "--every", "5m", "--", "x"),
       /github, linear, slack and slack-\* are taken/,
     );
-    assert.match(await fails("source", "add", "cf", "--", "x"), /usage: hub source add/);
+    assert.match(await fails("source", "add", "cf", "--", "x"), /usage: docket source add/);
     assert.match(await fails("source", "add", "cf", "--every", "soon", "--", "x"), /--every takes a duration/);
     assert.match(await fails("source", "add", "cf", "--every", "5m"), /give the program after --/);
     const r = await fetch(`${server.url}/api/v1/sources/cf`, {
@@ -2350,7 +2362,7 @@ describe("script sources", () => {
     assert.equal(r.status, 400);
   });
 
-  test("the real runner passes argv with no shell and HUB_SINCE from the last good run", async () => {
+  test("the real runner passes argv with no shell and DOCKET_SINCE from the last good run", async () => {
     await server.close();
     server = await serve({
       dbPath: dbFile,
@@ -2363,11 +2375,11 @@ describe("script sources", () => {
     const script = join(dir, "echo-items.mjs");
     writeFileSync(
       script,
-      'process.stdout.write(JSON.stringify({kind:"other",ref:"since-"+(process.env.HUB_SINCE||"none"),title:process.argv.slice(2).join("|")})+"\\n")',
+      'process.stdout.write(JSON.stringify({kind:"other",ref:"since-"+(process.env.DOCKET_SINCE||"none"),title:process.argv.slice(2).join("|")})+"\\n")',
     );
-    await hub("source", "add", "echo", "--every", "1m", "--", process.execPath, script, "a b", "$(id)");
-    await hub("fetch", "echo");
-    assert.match(await hub("items", "--source", "echo"), /echo\/other \| a b\|\$\(id\) \| since-none/);
+    await docket("source", "add", "echo", "--every", "1m", "--", process.execPath, script, "a b", "$(id)");
+    await docket("fetch", "echo");
+    assert.match(await docket("items", "--source", "echo"), /echo\/other \| a b\|\$\(id\) \| since-none/);
     const settings = await (await fetch(`${server.url}/settings?part=1`)).text();
     assert.ok(
       settings.includes(
@@ -2378,8 +2390,8 @@ describe("script sources", () => {
       settings,
       /<label class="src-field">Every<input class="text src-every" data-source="echo" data-field="every" value="1m"/,
     );
-    const cursor = (await hub("sources")).match(/echo \| last sync .* \| cursor (\S+)/)?.[1] ?? "";
-    await hub("fetch", "echo");
-    assert.match(await hub("items", "--source", "echo"), new RegExp(`since-${cursor.replaceAll(".", "\\.")}`));
+    const cursor = (await docket("sources")).match(/echo \| last sync .* \| cursor (\S+)/)?.[1] ?? "";
+    await docket("fetch", "echo");
+    assert.match(await docket("items", "--source", "echo"), new RegExp(`since-${cursor.replaceAll(".", "\\.")}`));
   });
 });

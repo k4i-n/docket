@@ -11,7 +11,7 @@ const ACTIONS = DEFAULTS.recordActions;
 let dir = "";
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "hub-gate-"));
+  dir = mkdtempSync(join(tmpdir(), "docket-gate-"));
 });
 
 afterEach(() => {
@@ -23,7 +23,7 @@ function bash(command: string): object {
 }
 
 function tool(name: string): object {
-  return { name: `mcp__plugin_engineer-hub_hub__${name}`, input: {} };
+  return { name: `mcp__plugin_docket_docket__${name}`, input: {} };
 }
 
 function transcript(...uses: object[]): string {
@@ -40,20 +40,20 @@ function stop(...uses: object[]): string {
   return gate({ hook_event_name: "Stop", transcript_path: transcript(...uses) }, ACTIONS);
 }
 
-test("an action followed by a hub write passes", () => {
+test("an action followed by a docket write passes", () => {
   assert.equal(stop(bash("git push -u origin feat/x"), tool("link"), tool("ticket_set")), "");
-  assert.equal(stop(bash("gh pr create --title x"), bash("hub log ENG-7 'opened the PR'")), "");
-  assert.equal(stop(bash("git push && hub link ENG-7 https://example.com/pr/1")), "");
+  assert.equal(stop(bash("gh pr create --title x"), bash("docket log ENG-7 'opened the PR'")), "");
+  assert.equal(stop(bash("git push && docket link ENG-7 https://example.com/pr/1")), "");
 });
 
-test("an action with no hub write after it blocks, naming the last commands", () => {
+test("an action with no docket write after it blocks, naming the last commands", () => {
   const result = JSON.parse(
     stop(
       tool("log"),
       bash("git push"),
       bash("gh pr comment 1 --body ok"),
-      bash("hub drafts"),
-      bash("hub note-show ENG-7 Runbook"),
+      bash("docket drafts"),
+      bash("docket note-show ENG-7 Runbook"),
       bash("gh pr merge 1\n--merge"),
       bash("gh issue close 2"),
     ),
@@ -62,7 +62,7 @@ test("an action with no hub write after it blocks, naming the last commands", ()
   assert.equal(
     result.reason,
     [
-      "Nothing was recorded in hub after:",
+      "Nothing was recorded in docket after:",
       "- gh pr comment 1 --body ok",
       "- gh pr merge 1",
       "- gh issue close 2",
@@ -71,7 +71,7 @@ test("an action with no hub write after it blocks, naming the last commands", ()
   );
 });
 
-test("an action whose printed PR hub already links passes", () => {
+test("an action whose printed PR docket already links passes", () => {
   const path = join(dir, "linked.jsonl");
   const pr = "https://github.com/acme/web/pull/140";
   const lines = [
@@ -103,7 +103,7 @@ test("a read-only session passes", () => {
 test("an action named inside a heredoc body is not an action", () => {
   const note = "cat > notes.md <<'EOF'\nthen git push and gh pr merge 1\nEOF";
   assert.equal(stop(bash(note)), "");
-  const result = stop(bash("git push"), bash("cat > notes.md <<EOF\nhub log ENG-7 pushed\nEOF"));
+  const result = stop(bash("git push"), bash("cat > notes.md <<EOF\ndocket log ENG-7 pushed\nEOF"));
   assert.match(result, /"decision":"block"/);
 });
 

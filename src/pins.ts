@@ -1,12 +1,12 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { Ctx, Result } from "./commands.ts";
 import { all } from "./db.ts";
-import { HubError, nowIso } from "./util.ts";
+import { DocketError, nowIso } from "./util.ts";
 
 const PIN_KEY = /^(item|wait|match|gate)-.{1,300}$/;
 
 export function setPin(ctx: Ctx, key: string, on: boolean): Result {
-  if (!PIN_KEY.test(key)) throw new HubError(`not a row key: ${key}`);
+  if (!PIN_KEY.test(key)) throw new DocketError(`not a row key: ${key}`);
   if (on) ctx.db.prepare("INSERT OR IGNORE INTO pin(key, pinned_at) VALUES (?, ?)").run(key, nowIso(ctx.now));
   else ctx.db.prepare("DELETE FROM pin WHERE key = ?").run(key);
   return { text: `${key} ${on ? "pinned" : "unpinned"}`, json: { key, pinned: on } };

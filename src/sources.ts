@@ -1,6 +1,6 @@
 import type { Ctx, Result } from "./commands.ts";
 import { all, one, type ScriptRow, type SourceRow } from "./db.ts";
-import { cut, HubError, nowIso, nowTs } from "./util.ts";
+import { cut, DocketError, nowIso, nowTs } from "./util.ts";
 
 export const SOURCE_NAME = /^[a-z][a-z0-9-]{0,39}$/;
 const MAX_CURSOR = 2048;
@@ -10,9 +10,9 @@ export type SyncOptions = { cursor: string | null; error: string | null; warning
 
 export function synced(ctx: Ctx, name: string, options: SyncOptions): Result {
   if (!SOURCE_NAME.test(name))
-    throw new HubError(`source must be a lowercase name such as github or slack, not ${name}`);
+    throw new DocketError(`source must be a lowercase name such as github or slack, not ${name}`);
   if (options.cursor !== null && options.cursor.length > MAX_CURSOR) {
-    throw new HubError(`--cursor is ${options.cursor.length} chars (max ${MAX_CURSOR})`);
+    throw new DocketError(`--cursor is ${options.cursor.length} chars (max ${MAX_CURSOR})`);
   }
   const error = options.error === null ? null : cut(options.error, MAX_ERROR);
   const warning = options.warning == null ? null : cut(options.warning, MAX_ERROR);

@@ -80,8 +80,8 @@ const dm = (n: number, who = "ana") => ({
 });
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "hub-away-"));
-  db = openDb(join(dir, "hub.db"));
+  dir = mkdtempSync(join(tmpdir(), "docket-away-"));
+  db = openDb(join(dir, "docket.db"));
   clock = Date.parse("2026-08-07T09:00:00Z");
   idle = 0;
   locked = false;
@@ -128,32 +128,32 @@ describe("away ping without a judge", () => {
     idle = 12 * MIN;
     await away().check();
     assert.deepEqual(posts, [
-      "hub: 3 new | Fix now 1 | Reply 2\nFix now: #alerts (Grafana) ×2, [FIRING:3] HighErrorRate\nReply: DM (ana) ×2, question 5\nReply: DM (bo), question 6",
+      "docket: 3 new | Fix now 1 | Reply 2\nFix now: #alerts (Grafana) ×2, [FIRING:3] HighErrorRate\nReply: DM (ana) ×2, question 5\nReply: DM (bo), question 6",
     ]);
     assert.equal(awayState(ctx()).lastPing, new Date(clock).toISOString());
   });
 
   test("at most one post per awayEvery; what arrives meanwhile goes in the next", async () => {
-    const hub = away();
+    const docket = away();
     idle = 20 * MIN;
     clock += MIN;
     arrive(alert(1));
-    await hub.check();
+    await docket.check();
     clock += 5 * MIN;
     idle += 5 * MIN;
     arrive(dm(2));
-    await hub.check();
+    await docket.check();
     assert.equal(posts.length, 1);
     clock += 30 * MIN;
     idle += 30 * MIN;
-    await hub.check();
+    await docket.check();
     assert.deepEqual(posts, [
-      "hub: 1 new | Fix now 1\nFix now: #alerts (Grafana), [FIRING:1] HighErrorRate",
-      "hub: 1 new | Reply 1\nReply: DM (ana), question 2",
+      "docket: 1 new | Fix now 1\nFix now: #alerts (Grafana), [FIRING:1] HighErrorRate",
+      "docket: 1 new | Reply 1\nReply: DM (ana), question 2",
     ]);
     clock += 30 * MIN;
     idle += 30 * MIN;
-    await hub.check();
+    await docket.check();
     assert.equal(posts.length, 2);
   });
 
@@ -163,7 +163,7 @@ describe("away ping without a judge", () => {
     idle = 30_000;
     locked = true;
     await away().check();
-    assert.deepEqual(posts, ["hub: 1 new | Reply 1\nReply: DM (ana), question 1"]);
+    assert.deepEqual(posts, ["docket: 1 new | Reply 1\nReply: DM (ana), question 1"]);
   });
 
   test("closed rows and review requests are not candidates", async () => {
@@ -172,7 +172,7 @@ describe("away ping without a judge", () => {
     idle = 20 * MIN;
     clock += 10 * MIN;
     await away().check();
-    assert.deepEqual(posts, ["hub: 1 new | Reply 1\nReply: DM (bo), question 2"]);
+    assert.deepEqual(posts, ["docket: 1 new | Reply 1\nReply: DM (bo), question 2"]);
   });
 
   test("no webhook URL: the error is kept and nothing is posted", async () => {
@@ -180,13 +180,13 @@ describe("away ping without a judge", () => {
     arrive(alert(1));
     idle = 20 * MIN;
     clock += MIN;
-    const hub = away();
-    await hub.check();
+    const docket = away();
+    await docket.check();
     assert.deepEqual(posts, []);
-    assert.equal(hub.hasUrl, false);
+    assert.equal(docket.hasUrl, false);
     assert.match(
       awayState(ctx()).error ?? "",
-      /no webhook URL: security add-generic-password -U -s engineer-hub -a webhook -w/,
+      /no webhook URL: security add-generic-password -U -s docket -a webhook -w/,
     );
   });
 
@@ -195,36 +195,36 @@ describe("away ping without a judge", () => {
     idle = 20 * MIN;
     clock += MIN;
     status = 500;
-    const hub = away();
-    await hub.check();
+    const docket = away();
+    await docket.check();
     const failed = awayState(ctx());
     assert.equal(failed.lastPing, null);
     assert.equal(failed.error, "webhook answered 500");
     status = 200;
     clock += MIN;
-    await hub.check();
+    await docket.check();
     assert.equal(posts.length, 2);
     assert.equal(awayState(ctx()).error, null);
   });
 
   test("Linux is never away; Test reads the URL from the environment", async () => {
     arrive(alert(1));
-    const linux = away(sys("linux", { HUB_WEBHOOK_KEY: HOOK }));
+    const linux = away(sys("linux", { DOCKET_WEBHOOK_KEY: HOOK }));
     await linux.check();
     assert.deepEqual(posts, []);
     const sample =
-      "hub test: 3 new | Fix now 1 | Reply 2\nFix now: #alerts (Grafana) ×3, API 5xx above 2%\nReply: #help-desk (ana), can you confirm the app scopes?\nReply: DM (bo), got a minute?";
-    assert.equal(await linux.test(), "posted hub test: 3 new | Fix now 1 | Reply 2");
+      "docket test: 3 new | Fix now 1 | Reply 2\nFix now: #alerts (Grafana) ×3, API 5xx above 2%\nReply: #help-desk (ana), can you confirm the app scopes?\nReply: DM (bo), got a minute?";
+    assert.equal(await linux.test(), "posted docket test: 3 new | Fix now 1 | Reply 2");
     assert.deepEqual(posts, [sample]);
   });
 
   test("Remove deletes the keychain item; an environment URL is named instead", async () => {
-    const hub = away();
-    assert.equal(await hub.remove(), "webhook URL removed");
+    const docket = away();
+    assert.equal(await docket.remove(), "webhook URL removed");
     assert.equal(stored, null);
-    assert.equal(hub.hasUrl, false);
-    assert.equal(await hub.remove(), "webhook URL removed");
-    await assert.rejects(away(sys("darwin", { HUB_WEBHOOK_KEY: HOOK })).remove(), /HUB_WEBHOOK_KEY is set/);
+    assert.equal(docket.hasUrl, false);
+    assert.equal(await docket.remove(), "webhook URL removed");
+    await assert.rejects(away(sys("darwin", { DOCKET_WEBHOOK_KEY: HOOK })).remove(), /DOCKET_WEBHOOK_KEY is set/);
   });
 });
 
@@ -311,7 +311,7 @@ describe("judge", () => {
     });
     await away().check();
     assert.deepEqual(posts, [
-      "hub: 2 need you\nReply: DM (kida), asks to confirm app scopes\nFix now: #alerts (Grafana) ×2, after infra#5433 merge &lt;!channel&gt;",
+      "docket: 2 need you\nReply: DM (kida), asks to confirm app scopes\nFix now: #alerts (Grafana) ×2, after infra#5433 merge &lt;!channel&gt;",
     ]);
     assert.deepEqual(verdicts(), [
       ["p1", 1, "asks to confirm app scopes"],
@@ -329,11 +329,11 @@ describe("judge", () => {
       [id.p2 as number]: { ping: false, why: "thanks" },
       [id.p4 as number]: { ping: false, why: "routine" },
     });
-    const hub = away();
-    await hub.check();
+    const docket = away();
+    await docket.check();
     clock += MIN;
     idle += MIN;
-    await hub.check();
+    await docket.check();
     assert.equal(judged.length, 1);
     assert.deepEqual(posts, []);
     assert.equal(awayState(ctx()).lastPing, null);
@@ -341,17 +341,17 @@ describe("judge", () => {
     clock += MIN;
     idle += MIN;
     judge = answer({ [ids().p5 as number]: { ping: true, why: "blocked on you" } });
-    await hub.check();
+    await docket.check();
     assert.equal(judged.length, 2);
     assert.doesNotMatch(judged[1]?.input ?? "", /question 1/);
-    assert.deepEqual(posts, ["hub: 1 need you\nReply: DM (bo), blocked on you"]);
+    assert.deepEqual(posts, ["docket: 1 need you\nReply: DM (bo), blocked on you"]);
   });
 
   test("an id the judge leaves out is posted as no verdict", async () => {
     judge = answer({ [ids().p2 as number]: { ping: false, why: "thanks" } });
     await away().check();
     assert.deepEqual(posts, [
-      "hub: 2 need you\nReply: DM (kida), no verdict\nFix now: #alerts (Grafana) ×2, no verdict",
+      "docket: 2 need you\nReply: DM (kida), no verdict\nFix now: #alerts (Grafana) ×2, no verdict",
     ]);
   });
 
@@ -359,7 +359,7 @@ describe("judge", () => {
     judge = () => ({ code: 1, stdout: "", stderr: "rate limited" });
     await away().check();
     assert.deepEqual(posts, [
-      "hub: 3 new | Fix now 1 | Reply 2, judge failed\nFix now: #alerts (Grafana) ×2, [FIRING:4] HighErrorRate\nReply: DM (kida), question 1\nReply: #general (taro), thanks everyone!",
+      "docket: 3 new | Fix now 1 | Reply 2, judge failed\nFix now: #alerts (Grafana) ×2, [FIRING:4] HighErrorRate\nReply: DM (kida), question 1\nReply: #general (taro), thanks everyone!",
     ]);
     assert.equal(awayState(ctx()).judgeError, "judge exit 1: rate limited");
     assert.equal(all<ItemRow>(db, "SELECT * FROM item WHERE judged_at IS NOT NULL").length, 0);
@@ -369,7 +369,7 @@ describe("judge", () => {
     judge = () => ({ code: 0, stdout: "I think the first one matters.", stderr: "" });
     await away().check();
     assert.deepEqual(posts, [
-      "hub: 3 new | Fix now 1 | Reply 2, judge failed\nFix now: #alerts (Grafana) ×2, [FIRING:4] HighErrorRate\nReply: DM (kida), question 1\nReply: #general (taro), thanks everyone!",
+      "docket: 3 new | Fix now 1 | Reply 2, judge failed\nFix now: #alerts (Grafana) ×2, [FIRING:4] HighErrorRate\nReply: DM (kida), question 1\nReply: #general (taro), thanks everyone!",
     ]);
     assert.equal(awayState(ctx()).judgeError, "judge answer was not JSON with a verdict per id");
   });
@@ -456,7 +456,7 @@ describe("dashboard", () => {
   beforeEach(async () => {
     db.close();
     server = await serve({
-      dbPath: join(dir, "hub.db"),
+      dbPath: join(dir, "docket.db"),
       port: 0,
       now: () => new Date(clock),
       env: {},
@@ -464,7 +464,7 @@ describe("dashboard", () => {
       fetchers: [],
       awayCheckMs: 3_600_000,
     });
-    db = openDb(join(dir, "hub.db"));
+    db = openDb(join(dir, "docket.db"));
   });
 
   afterEach(async () => {
@@ -484,7 +484,7 @@ describe("dashboard", () => {
     });
     assert.equal(r.status, 200);
     assert.deepEqual(posts, [
-      "hub test: 2 need you\nReply: #help-desk (ana), asks you to confirm app scopes\nFix now: #alerts (Grafana) ×3, matches ENG-12 after web#123 merge",
+      "docket test: 2 need you\nReply: #help-desk (ana), asks you to confirm app scopes\nFix now: #alerts (Grafana) ×3, matches ENG-12 after web#123 merge",
     ]);
     assert.equal(all<ItemRow>(db, "SELECT * FROM item").length, 0);
   });
@@ -504,7 +504,7 @@ describe("dashboard", () => {
     assert.match(before, /data-act="away-remove"/);
     assert.match(
       before,
-      /<details class="replace-fold"[\s\S]*security add-generic-password -U -s engineer-hub -a webhook -w/,
+      /<details class="replace-fold"[\s\S]*security add-generic-password -U -s docket -a webhook -w/,
     );
     const r = await fetch(`${server.url}/api/v1/away/remove`, {
       method: "POST",

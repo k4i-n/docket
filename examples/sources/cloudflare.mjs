@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// hub source add cloudflare --every 5m -- node examples/sources/cloudflare.mjs <account id>
+// docket source add cloudflare --every 5m -- node examples/sources/cloudflare.mjs <account id>
 // Key: a Cloudflare API token with Account > Notifications: Read, stored as sealcall route "cloudflare"
-// or Keychain item engineer-hub/cloudflare. Lists notifications Cloudflare sent since the last run.
+// or Keychain item docket/cloudflare. Lists notifications Cloudflare sent since the last run.
 import { spawnSync } from "node:child_process";
 
 const NAME = "cloudflare";
@@ -22,17 +22,17 @@ async function get(path) {
   }
   const key =
     process.env.CLOUDFLARE_KEY ??
-    spawnSync("security", ["find-generic-password", "-s", "engineer-hub", "-a", NAME, "-w"], {
+    spawnSync("security", ["find-generic-password", "-s", "docket", "-a", NAME, "-w"], {
       encoding: "utf8",
     }).stdout?.trim();
-  if (!key) fail(`no ${NAME} key: security add-generic-password -s engineer-hub -a ${NAME} -w`);
+  if (!key) fail(`no ${NAME} key: security add-generic-password -s docket -a ${NAME} -w`);
   const r = await fetch(`https://${HOST}${path}`, { headers: { Authorization: `Bearer ${key}` } });
   if (!r.ok) fail(`${HOST} answered ${r.status}`);
   return r.json();
 }
 
 if (!/^[0-9a-f]{32}$/.test(account ?? "")) fail("give the Cloudflare account id as the first argument");
-const since = process.env.HUB_SINCE || new Date(Date.now() - 86_400_000).toISOString();
+const since = process.env.DOCKET_SINCE || new Date(Date.now() - 86_400_000).toISOString();
 const { result } = await get(
   `/client/v4/accounts/${account}/alerting/v3/history?since=${encodeURIComponent(since)}&per_page=50`,
 );
