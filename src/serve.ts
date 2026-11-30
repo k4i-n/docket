@@ -14,7 +14,7 @@ import { getTicket, one, openDb, SCHEMA_VERSION, type SourceRow } from "./db.ts"
 import { type Fetcher, isOn, Runner } from "./fetch.ts";
 import { FETCHERS } from "./fetchers/index.ts";
 import { resolveChannels, workspaceFetchers } from "./fetchers/slack.ts";
-import { fileHref, filesRoot, insideFolder, reindex, show } from "./files.ts";
+import { fileHref, filesRoot, insideFolder, looksText, reindex, show } from "./files.ts";
 import { type System, system } from "./keys.ts";
 import { handleRpc } from "./mcp.ts";
 import { loadToken, tokenPath } from "./token.ts";
@@ -101,27 +101,11 @@ const RAW_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".htm": "text/html; charset=utf-8",
 };
-const PLAIN = new Set([
-  ".md",
-  ".markdown",
-  ".txt",
-  ".csv",
-  ".json",
-  ".log",
-  ".py",
-  ".sh",
-  ".ts",
-  ".js",
-  ".sql",
-  ".yaml",
-  ".yml",
-]);
-
 function sendRaw(res: ServerResponse, full: string, path: string): void {
   const ext = extname(path).toLowerCase();
-  const plain = PLAIN.has(ext);
+  const plain = RAW_TYPES[ext] === undefined && looksText(full);
   const type = RAW_TYPES[ext] ?? (plain ? "text/plain; charset=utf-8" : "application/octet-stream");
-  const html = show(path) === "html";
+  const html = ext === ".html" || ext === ".htm";
   const headers: Record<string, string> = {
     "content-type": type,
     "cache-control": "no-store",
@@ -505,7 +489,7 @@ export function serve(options: ServeOptions): Promise<Server> {
         sendRaw(res, full, path);
         return;
       }
-      if (show(path) === "raw") {
+      if (show(full, path) === "raw") {
         res.writeHead(302, { location: fileHref(id, path, true) }).end();
         return;
       }

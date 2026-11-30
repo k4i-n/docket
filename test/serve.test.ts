@@ -2455,24 +2455,27 @@ describe("ticket files on the dashboard", () => {
     assert.doesNotMatch(ticket, /<details data-key="folder-[^"]*" open/);
   });
 
-  test("the ticket page lists files, and each opens as rendered markdown, a sandboxed frame, an image or raw", async () => {
+  test("the ticket page lists files, and each opens as markdown, a frame, an image, a table, text or a download", async () => {
     await docket(["ticket-new", "ENG-1", "Plan"]);
     const folder = join(dir, "files", "ENG-1");
     mkdirSync(join(folder, "img"), { recursive: true });
     writeFileSync(join(folder, "plan.md"), "# Plan\n\n- **ship** it");
     writeFileSync(join(folder, "report.html"), "<script>document.title = 'r'</script><p>done</p>");
     writeFileSync(join(folder, "img", "shot one.png"), "png");
-    writeFileSync(join(folder, "rows.csv"), "a,b");
-    writeFileSync(join(folder, "tool.bin"), "x");
+    writeFileSync(join(folder, "rows.csv"), 'name,count\n"Lee, A",12\nKim,3\n');
+    writeFileSync(join(folder, "counts.tsv"), "series\tcount\nui\t9\n");
+    writeFileSync(join(folder, "run.log"), "<b>step</b> ok\n");
+    writeFileSync(join(folder, "tool.bin"), "x\0y");
 
     const ticket = await (await fetch(`${server.url}/t/ENG-1`)).text();
-    assert.match(ticket, /data-fold="Files" aria-expanded="true">Files<\/button><\/h2><span class="count">5<\/span>/);
+    assert.match(ticket, /data-fold="Files" aria-expanded="true">Files<\/button><\/h2><span class="count">7<\/span>/);
     assert.match(ticket, /href="\/t\/ENG-1\/files\/plan\.md">plan\.md<\/a>/);
     assert.match(
       ticket,
       /<li class="folder"><details data-key="folder-ENG-1\/img"><summary class="file"><span class="f-path">img\/<\/span><span class="f-count">1 file<\/span><span class="f-size">3 B<\/span>[\s\S]*?href="\/t\/ENG-1\/files\/img\/shot%20one\.png">shot one\.png<\/a>/,
     );
-    assert.match(ticket, /href="\/t\/ENG-1\/raw\/rows\.csv" target="_blank" rel="noreferrer">rows\.csv<\/a>/);
+    assert.match(ticket, /href="\/t\/ENG-1\/files\/rows\.csv">rows\.csv<\/a>/);
+    assert.match(ticket, /href="\/t\/ENG-1\/files\/tool\.bin">tool\.bin<\/a>/);
     assert.ok(ticket.includes(`data-copy="${folder}"`));
 
     const md = await fetch(`${server.url}/t/ENG-1/files/plan.md`);
@@ -2495,9 +2498,25 @@ describe("ticket files on the dashboard", () => {
       "image/png",
     );
 
-    const csv = await fetch(`${server.url}/t/ENG-1/files/rows.csv`, { redirect: "manual" });
-    assert.equal(csv.status, 302);
-    assert.equal(csv.headers.get("location"), "/t/ENG-1/raw/rows.csv");
+    const csv = await (await fetch(`${server.url}/t/ENG-1/files/rows.csv`)).text();
+    assert.match(
+      csv,
+      /<div class="file-table"><table><thead><tr><th><button type="button" class="sort" data-sort>name<\/button><\/th><th><button type="button" class="sort" data-sort>count<\/button><\/th><\/tr><\/thead><tbody><tr><td>Lee, A<\/td><td>12<\/td><\/tr><tr><td>Kim<\/td><td>3<\/td><\/tr><\/tbody><\/table><\/div>/,
+    );
+    const tsv = await (await fetch(`${server.url}/t/ENG-1/files/counts.tsv`)).text();
+    assert.match(
+      tsv,
+      /<th><button type="button" class="sort" data-sort>series<\/button><\/th>[\s\S]*<td>ui<\/td><td>9<\/td>/,
+    );
+    assert.equal(
+      (await fetch(`${server.url}/t/ENG-1/raw/counts.tsv`)).headers.get("content-type"),
+      "text/plain; charset=utf-8",
+    );
+    const log = await (await fetch(`${server.url}/t/ENG-1/files/run.log`)).text();
+    assert.match(log, /<pre class="file-text">&lt;b&gt;step&lt;\/b&gt; ok\n<\/pre>/);
+    const binView = await fetch(`${server.url}/t/ENG-1/files/tool.bin`, { redirect: "manual" });
+    assert.equal(binView.status, 302);
+    assert.equal(binView.headers.get("location"), "/t/ENG-1/raw/tool.bin");
     const bin = await fetch(`${server.url}/t/ENG-1/raw/tool.bin`);
     assert.equal(bin.headers.get("content-disposition"), "attachment; filename*=UTF-8''tool.bin");
 
