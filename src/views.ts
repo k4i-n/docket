@@ -44,7 +44,7 @@ import {
   type Ticket,
   type WaitRow,
 } from "./db.ts";
-import { type FileEntry, fileHref, insideFolder, listFiles, show, sizeText, ticketFolder } from "./files.ts";
+import { type FileEntry, fileHref, insideFolder, listFiles, separator, show, sizeText, ticketFolder } from "./files.ts";
 import { groupTickets, isGrouped, type TicketGroup } from "./groups.ts";
 import { series, span } from "./horizon.ts";
 import { type IntervalKey, intervalText, KEEP_RANGE, ladder, minutes } from "./intervals.ts";
@@ -55,6 +55,7 @@ import * as plan from "./plan.ts";
 import { sections } from "./scripts.ts";
 import { teamOf, workspaceOf, workspacesByTeam } from "./slackteam.ts";
 import { isDoing, progress } from "./steps.ts";
+import { parseTable } from "./table.ts";
 import { githubRef, isDate, nowIso, nowTs, sinceDate, startOfDayIso, today } from "./util.ts";
 
 export const BRAND = "Docket";
@@ -1674,10 +1675,7 @@ function readmeFirst(a: FileEntry, b: FileEntry): number {
 }
 
 function fileRow(ctx: Ctx, id: string, f: FileEntry): string {
-  const raw = show(f.path) === "raw";
-  const href = fileHref(id, f.path, raw);
-  const target = raw ? ` target="_blank" rel="noreferrer"` : "";
-  return `<li class="file"><a class="f-path" href="${esc(href)}"${target}>${esc(baseName(f.path))}</a><span class="f-size">${sizeText(f.size)}</span><span class="ts" title="${esc(f.modified)}">${ago(ctx, f.modified)}</span></li>`;
+  return `<li class="file"><a class="f-path" href="${esc(fileHref(id, f.path))}">${esc(baseName(f.path))}</a><span class="f-size">${sizeText(f.size)}</span><span class="ts" title="${esc(f.modified)}">${ago(ctx, f.modified)}</span></li>`;
 }
 
 function folderRow(ctx: Ctx, id: string, d: Folder): string {
@@ -1705,12 +1703,21 @@ function filesSection(ctx: Ctx, id: string, files: FileEntry[]): string {
   return section("Files", files.length, fileList(ctx, id, fileTree(files)), "files-sec", menu);
 }
 
+function fileTable(rows: string[][]): string {
+  const [head = [], ...body] = rows;
+  const th = head.map((c) => `<th><button type="button" class="sort" data-sort>${esc(c)}</button></th>`).join("");
+  const tr = body.map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join("")}</tr>`).join("");
+  return `<div class="file-table"><table><thead><tr>${th}</tr></thead><tbody>${tr}</tbody></table></div>`;
+}
+
 export function fileBody(ctx: Ctx, id: string, path: string, live: Live): string {
   const t = getTicket(ctx.db, id);
   const full = insideFolder(ctx.files, id, path);
   const raw = fileHref(t.id, path, true);
-  const kind = show(path);
+  const kind = show(full, path);
   let content = `<a href="${esc(raw)}">${esc(path)}</a>`;
+  if (kind === "table") content = fileTable(parseTable(readFileSync(full, "utf8"), separator(path)));
+  if (kind === "text") content = `<pre class="file-text">${esc(readFileSync(full, "utf8"))}</pre>`;
   if (kind === "markdown")
     content = `<section class="file-doc md">${markdown(ctx, readFileSync(full, "utf8"))}</section>`;
   if (kind === "html") {

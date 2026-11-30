@@ -788,6 +788,28 @@ function openDay(date) {
   refresh();
 }
 
+function cellValue(text) {
+  const n = Number(text.replaceAll(",", ""));
+  return text.trim() === "" || Number.isNaN(n) ? null : n;
+}
+
+function sortTable(b) {
+  const th = b.closest("th");
+  const col = [...th.parentElement.children].indexOf(th);
+  const dir = b.dataset.sort === "asc" ? "desc" : "asc";
+  for (const other of th.parentElement.querySelectorAll("[data-sort]")) other.dataset.sort = "";
+  b.dataset.sort = dir;
+  const body = th.closest("table").tBodies[0];
+  const text = (tr) => tr.cells[col]?.textContent ?? "";
+  const rows = [...body.rows].sort((x, y) => {
+    const a = cellValue(text(x));
+    const c = cellValue(text(y));
+    const order = a !== null && c !== null ? a - c : text(x).localeCompare(text(y), undefined, { numeric: true });
+    return dir === "asc" ? order : -order;
+  });
+  body.append(...rows);
+}
+
 document.addEventListener("click", async (e) => {
   closeMenus(e.target.closest("details.menu"));
   if (!e.target.closest(".search")) hideResults();
@@ -809,6 +831,10 @@ document.addEventListener("click", async (e) => {
   }
   if (b?.dataset.foldToggle !== undefined) {
     toggleFolded(b.closest("li[data-fold-key]"));
+    return;
+  }
+  if (b?.dataset.sort !== undefined) {
+    sortTable(b);
     return;
   }
   if (b?.dataset.tab) {

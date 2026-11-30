@@ -1331,6 +1331,48 @@ button.busy::after {
   border-radius: 12px;
   background: #fff;
 }
+.file-text {
+  margin: 0;
+  font-size: 12.5px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.file-table {
+  max-width: 100%;
+  max-height: calc(100vh - 150px);
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.file-table table {
+  border-collapse: collapse;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.file-table th,
+.file-table td {
+  border-bottom: 1px solid var(--line);
+  padding: 4px 10px;
+  text-align: left;
+  vertical-align: top;
+  white-space: nowrap;
+}
+.file-table th {
+  position: sticky;
+  top: 0;
+  background: var(--sunk);
+}
+.sort {
+  all: unset;
+  cursor: pointer;
+  font-weight: 600;
+}
+.sort[data-sort="asc"]::after {
+  content: " ▲";
+}
+.sort[data-sort="desc"]::after {
+  content: " ▼";
+}
 .file-img {
   display: block;
   max-width: 100%;

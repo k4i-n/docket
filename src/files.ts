@@ -1,9 +1,12 @@
 import {
+  closeSync,
   cpSync,
   existsSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
+  readSync,
   realpathSync,
   renameSync,
   rmSync,
@@ -16,18 +19,41 @@ import { DocketError } from "./util.ts";
 
 export type FileEntry = { path: string; size: number; modified: string };
 
-const TEXT = new Set([".md", ".markdown", ".txt", ".csv", ".json", ".html", ".htm"]);
+const TEXT = new Set([".md", ".markdown", ".txt", ".csv", ".tsv", ".json", ".html", ".htm"]);
 const IMAGE = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"]);
+const SEPARATOR: Record<string, string> = { ".csv": ",", ".tsv": "\t" };
 
-export type Show = "markdown" | "html" | "image" | "raw";
+export type Show = "markdown" | "html" | "image" | "table" | "text" | "raw";
 const MAX_INDEXED = 1_000_000;
+const MAX_VIEW = 5_000_000;
+const SNIFF = 8192;
 
-export function show(path: string): Show {
+export function show(full: string, path: string): Show {
   const ext = extname(path).toLowerCase();
   if (ext === ".md" || ext === ".markdown") return "markdown";
   if (ext === ".html" || ext === ".htm") return "html";
   if (IMAGE.has(ext)) return "image";
-  return "raw";
+  if (statSync(full).size > MAX_VIEW || !looksText(full)) return "raw";
+  return SEPARATOR[ext] === undefined ? "text" : "table";
+}
+
+export function separator(path: string): string {
+  return SEPARATOR[extname(path).toLowerCase()] ?? ",";
+}
+
+export function looksText(full: string): boolean {
+  const head = Buffer.alloc(SNIFF);
+  const fd = openSync(full, "r");
+  const n = readSync(fd, head, 0, SNIFF, 0);
+  closeSync(fd);
+  const bytes = head.subarray(0, n);
+  if (bytes.includes(0)) return false;
+  try {
+    new TextDecoder("utf-8", { fatal: true }).decode(bytes, { stream: true });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function fileHref(id: string, path: string, raw = false): string {
