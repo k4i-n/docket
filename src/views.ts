@@ -132,6 +132,7 @@ const PRIORITY_BARS: Record<string, number> = { low: 1, medium: 2, high: 3 };
 const EVENT_TONE: Record<string, Tone> = {
   step: "green",
   decision: "amber",
+  answer: "teal",
   sync: "blue",
   slack: "teal",
   pr: "violet",
@@ -1444,10 +1445,11 @@ function todaySection(ctx: Ctx, asked: string | null): string {
 function eventRow(ctx: Ctx, e: EventRow, showTicket: boolean): string {
   const link = linker(ctx);
   const tone = EVENT_TONE[e.kind] ?? "grey";
-  return `<li class="event"><span class="dot tone-${tone}"></span><span class="ts">${esc(e.ts.length > 10 && e.ts.startsWith(today(ctx.now, ctx.config.timezone)) ? e.ts.slice(11) : e.ts.slice(5))}</span>${showTicket ? ticketLink(e.ticket_id) : ""}<span class="e-text">${line(ctx, e.text)}</span>${e.ref ? link(e.ref, "↗", "e-ref") : ""}</li>`;
+  const text = e.kind === "answer" ? e.text.replace("\n", " → ") : e.text;
+  return `<li class="event"><span class="dot tone-${tone}"></span><span class="ts">${esc(e.ts.length > 10 && e.ts.startsWith(today(ctx.now, ctx.config.timezone)) ? e.ts.slice(11) : e.ts.slice(5))}</span>${showTicket ? ticketLink(e.ticket_id) : ""}<span class="e-text">${line(ctx, text)}</span>${e.ref ? link(e.ref, "↗", "e-ref") : ""}</li>`;
 }
 
-const WORK_EVENTS = new Set(["step", "decision", "pr", "tracker", "slack", "action"]);
+const WORK_EVENTS = new Set(["step", "decision", "answer", "pr", "tracker", "slack", "action"]);
 
 function eventTabs(group: string, events: EventRow[]): { tabs: string; work: EventRow[] } {
   const work = events.filter((e) => WORK_EVENTS.has(e.kind));
@@ -1768,6 +1770,11 @@ export function ticketBody(ctx: Ctx, id: string, live: Live): string {
     MAX_TIMELINE,
   );
   const notes = all<NoteRow>(ctx.db, "SELECT * FROM note WHERE ticket_id = ? ORDER BY position, id", id);
+  const answers = all<EventRow>(
+    ctx.db,
+    "SELECT * FROM event WHERE ticket_id = ? AND kind = 'answer' ORDER BY ts DESC, id DESC",
+    id,
+  );
   const files = listFiles(ctx.files, id);
   const p = progress(ctx.db, id);
 
@@ -1846,6 +1853,14 @@ export function ticketBody(ctx: Ctx, id: string, live: Live): string {
         ],
       )}</div><div class="md">${markdown(ctx, n.body)}</div></details>`,
   );
+  const answerRows = answers.map((e, i) => {
+    const cut = e.text.indexOf("\n");
+    const question = cut < 0 ? e.text : e.text.slice(0, cut);
+    const answer = cut < 0 ? "" : e.text.slice(cut + 1);
+    return `<details data-key="answer-${e.id}"${i === 0 ? " open" : ""}><summary>${line(ctx, question)} <span class="ts">${esc(e.ts.slice(5, 10))}</span></summary><div class="md">${markdown(ctx, answer)}</div></details>`;
+  });
+  const answerSection =
+    answers.length === 0 ? "" : section("Answers", answers.length, answerRows.join(""), "notes answers");
   const parts = [
     {
       name: "steps",
@@ -1895,7 +1910,7 @@ export function ticketBody(ctx: Ctx, id: string, live: Live): string {
 ${head}
 <main class="grid">
 <div class="col">${ticketNeeds}${section("State", null, state, "state-sec")}${shown(["steps"])}${section("Timeline", null, timeline, "timeline", timelineTabs)}</div>
-<div class="col">${shown(["items", "waits", "drafts"])}${section("Notes", notes.length, noteRows.length === 0 ? empty() : noteRows.join(""), "notes")}${shown(["files"])}${noneLine}</div>
+<div class="col">${shown(["items", "waits", "drafts"])}${answerSection}${section("Notes", notes.length, noteRows.length === 0 ? empty() : noteRows.join(""), "notes")}${shown(["files"])}${noneLine}</div>
 </main>`;
 }
 
