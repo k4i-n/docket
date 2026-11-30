@@ -357,6 +357,16 @@ describe("writes", () => {
     assert.match((await docket("log", "ENG-7", "x", "--kind", "chat")).err, /--kind must be one of/);
   });
 
+  test("an answer keeps its question and reads as one line in events", async () => {
+    await imported();
+    now = new Date("2026-07-31T23:30:00Z");
+    await ok("log", "ENG-7", "No, after the launch.", "--kind", "answer", "--question", "Is export in round 1?");
+    const events = await ok("events", "ENG-7");
+    assert.equal(events.split("\n")[0], "2026-08-01 08:30 [answer] Is export in round 1? → No, after the launch.");
+    assert.match((await docket("log", "ENG-7", "No.", "--kind", "answer")).err, /an answer needs --question/);
+    assert.match((await docket("log", "ENG-7", "x", "--question", "Why?")).err, /--question goes with --kind answer/);
+  });
+
   test("note, draft, posted and day set round-trip through the DB", async () => {
     await imported();
     stdin = "# Runbook\nrestart the worker";

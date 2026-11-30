@@ -253,10 +253,12 @@ export const ROUTES: Route[] = [
     name: "log",
     method: "POST",
     path: "/tickets/{id}/events",
-    about: "Add a log line: what changed, readings, decisions.",
+    about:
+      "Add a log line: what changed, readings, decisions. An answer to the human's question about the ticket that they will want again later: kind answer with the question.",
     body: {
-      text: { type: "string", required: true, about: "the line" },
-      kind: { type: "string", about: "log, reading, decision, tracker, pr, slack, sync (default log)" },
+      text: { type: "string", required: true, about: "the line, or the answer" },
+      kind: { type: "string", about: "log, reading, decision, answer, tracker, pr, slack, sync (default log)" },
+      question: { type: "string", about: "with kind answer: the question, one line" },
       source: { type: "string", about: "agent, human, sync (default agent)" },
       ref: { type: "string", about: "url this line is about" },
     },
@@ -265,6 +267,7 @@ export const ROUTES: Route[] = [
         kind: opt(a, "kind") ?? "log",
         source: opt(a, "source") ?? "agent",
         ref: opt(a, "ref"),
+        question: opt(a, "question"),
       }),
   },
   {
