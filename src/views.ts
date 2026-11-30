@@ -468,7 +468,7 @@ function needs(ctx: Ctx, tickets: Ticket[]): Need[] {
   );
   const cards = sections(ctx);
   const list: Need[] = [];
-  const rowKeys = new Set(items.filter((i) => itemOpen(ctx, i)).flatMap((i) => [i.ref, i.url ?? i.ref]));
+  const rowKeys = new Set(items.filter((i) => itemOpen(ctx, i) && !queued(i)).flatMap((i) => [i.ref, i.url ?? i.ref]));
   for (const i of items) {
     const section = cards.get(i.source);
     list.push({ ...itemNeed(ctx, i), ...(section === undefined ? {} : { section: sectionId(section) }) });

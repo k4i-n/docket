@@ -917,6 +917,33 @@ describe("serve", () => {
     assert.doesNotMatch(row, /one-line/);
   });
 
+  test("a draft on a queued review request is a Send row with its text and comments", async () => {
+    const pr = "https://github.com/acme/web/pull/143";
+    const file = join(dir, "comments.json");
+    writeFileSync(file, JSON.stringify([{ path: "src/limit.ts", line: 12, body: "Make it configurable." }]));
+    await docket(
+      ["item", "put", "--stdin"],
+      JSON.stringify({ source: "github", kind: "review_request", url: pr, title: "Cap bursts", needs_me: true }),
+    );
+    const items = (await (await call("GET", "/items?needs_me=true")).json()) as { id: number; url: string }[];
+    const id = items.find((i) => i.url === pr)?.id;
+    assert.equal((await call("POST", `/items/${id}/answer`, { answer: "yes" })).status, 200);
+    await docket(["draft", pr, "web-143", "--stdin", "--verdict", "comment", "--comments", file], "Two notes.");
+
+    const home = await (await fetch(`${server.url}/?part=1`)).text();
+    const send = new RegExp(`data-key="send-${pr}-web-143"[\\s\\S]*?</li>`).exec(home)?.[0] ?? "";
+    assert.match(send, /<div class="n-body md"><p>Two notes\.<\/p><\/div>/);
+    assert.match(send, /src\/limit\.ts:12/);
+
+    await docket(
+      ["item", "put", "--stdin"],
+      JSON.stringify({ source: "github", kind: "review_request", url: pr, title: "Cap bursts v2", needs_me: true }),
+    );
+    const after = await (await fetch(`${server.url}/?part=1`)).text();
+    assert.doesNotMatch(after, new RegExp(`data-key="send-${pr}`));
+    assert.match(after, /<div class="n-body n-draft md"><p>Two notes\.<\/p><\/div>/);
+  });
+
   test("a ticket page marks its drafts sent like the dashboard", async () => {
     await docket(["draft", "ENG-7", "ask ops", "--stdin"], "can we cap exports?");
     const page = await (await fetch(`${server.url}/t/ENG-7?part=1`)).text();
