@@ -2,7 +2,17 @@ import { readFileSync } from "node:fs";
 import type { AwayState } from "./away.ts";
 import type { Backup, BackupState } from "./backup.ts";
 import { area, bar, donut, half, legend, percent, ring, type Slice, stack } from "./charts.ts";
-import { asks, byOrder, type Ctx, has, letters, listedToday, openTickets, recentlyDone } from "./commands.ts";
+import {
+  asks,
+  byOrder,
+  type Ctx,
+  draftHref,
+  getDraft,
+  letters,
+  listedToday,
+  openTickets,
+  recentlyDone,
+} from "./commands.ts";
 import {
   BLOCKS,
   type Config,
@@ -1195,7 +1205,7 @@ function draftChips(ctx: Ctx, drafts: DraftRow[], open: string | null, labels: b
     .map((d) =>
       askChips("", [
         labels
-          ? `<span class="chip tone-${d.status === "draft" ? "teal" : "grey"}" title="draft">${line(ctx, d.label, 40)}</span>`
+          ? `<a class="chip tone-${d.status === "draft" ? "teal" : "grey"}" href="${esc(draftHref(d))}" title="draft">${line(ctx, d.label, 40)}</a>`
           : "",
         verdictPill(d),
         draftButtons(ctx, d, "chip-btn", open),
@@ -1210,6 +1220,32 @@ function draftPanel(d: DraftRow): string {
 
 function rowList(rows: string[], open: number): string {
   return rows.length === 0 ? empty() : `<ul class="rows">${rows.join("")}${openRows(open)}</ul>`;
+}
+
+function draftRow(ctx: Ctx, d: DraftRow): string {
+  return `<li class="draft" data-key="td-${esc(ticketDraftKey(d))}"${draftPanel(d)}><div class="d-head">${itemLink(ctx, d.item)}<span class="d-label">${line(ctx, d.label)}</span>${verdictPill(d)}${pill(d.status, d.status === "draft" ? "blue" : "green")}${d.channel ? pill(d.channel, "teal") : ""}<span class="d-actions">${draftButtons(ctx, d, "", draftUrl(ctx, d))}${moreMenu(
+    `menu-td-${ticketDraftKey(d)}`,
+    [
+      copyId(`${draftOwner(d)}/${d.label}`),
+      menuItem("edit", "Rename", {
+        act: "draft-rename",
+        ticket: draftOwner(d),
+        label: d.label,
+        ask: "Label",
+        "ask-value": d.label,
+      }),
+      ...(d.status === "draft"
+        ? [
+            menuItem("trash", "Remove", {
+              act: "draft-remove",
+              ticket: draftOwner(d),
+              label: d.label,
+              confirm: `Remove draft "${d.label}"?`,
+            }),
+          ]
+        : []),
+    ],
+  )}</span></div><div class="d-body md">${markdown(ctx, d.sent_text ?? d.body)}</div>${commentList(ctx, draftComments(ctx, d))}</li>`;
 }
 
 function draftList(drafts: DraftRow[], rows: string[]): string {
@@ -1687,6 +1723,19 @@ ${head}
 <main class="file-view" data-still>${content}</main>`;
 }
 
+export function draftBody(ctx: Ctx, owner: string, label: string, live: Live): string {
+  const d = getDraft(ctx, owner, label);
+  const item =
+    d.item === null
+      ? undefined
+      : one<ItemRow>(ctx.db, "SELECT * FROM item WHERE ref = ? OR url = ? ORDER BY id LIMIT 1", d.item, d.item);
+  const ticket = d.ticket_id ?? item?.ticket_id ?? null;
+  const head = `<div class="page-head">${ticketLink(ticket)}<h1>${line(ctx, d.label)}</h1></div>`;
+  return `${header(ctx, live, "ticket")}
+${head}
+<main class="draft-view"><ul class="rows">${draftRow(ctx, d)}</ul></main>`;
+}
+
 export function ticketBody(ctx: Ctx, id: string, live: Live): string {
   const link = linker(ctx);
   const t = getTicket(ctx.db, id);
@@ -1754,32 +1803,7 @@ export function ticketBody(ctx: Ctx, id: string, live: Live): string {
     const n = waitNeed(ctx, w);
     return needRow(ctx, { ...n, ticket: null, ...(w.closed_at === null ? {} : { panel: "all" }) }, pinned.has(n.key));
   });
-  const draftRows = drafts.map(
-    (d) =>
-      `<li class="draft" data-key="td-${esc(ticketDraftKey(d))}"${draftPanel(d)}><div class="d-head">${itemLink(ctx, d.item)}<span class="d-label">${line(ctx, d.label)}</span>${verdictPill(d)}${pill(d.status, d.status === "draft" ? "blue" : "green")}${d.channel ? pill(d.channel, "teal") : ""}<span class="d-actions">${draftButtons(ctx, d, "", draftUrl(ctx, d))}${moreMenu(
-        `menu-td-${ticketDraftKey(d)}`,
-        [
-          copyId(`${draftOwner(d)}/${d.label}`),
-          menuItem("edit", "Rename", {
-            act: "draft-rename",
-            ticket: draftOwner(d),
-            label: d.label,
-            ask: "Label",
-            "ask-value": d.label,
-          }),
-          ...(d.status === "draft"
-            ? [
-                menuItem("trash", "Remove", {
-                  act: "draft-remove",
-                  ticket: draftOwner(d),
-                  label: d.label,
-                  confirm: `Remove draft "${d.label}"?`,
-                }),
-              ]
-            : []),
-        ],
-      )}</span></div><div class="d-body md">${markdown(ctx, d.sent_text ?? d.body)}</div>${commentList(ctx, draftComments(ctx, d))}</li>`,
-  );
+  const draftRows = drafts.map((d) => draftRow(ctx, d));
   const own = needs(ctx, [t]).filter(
     (n) => n.ticket === t.id && needsYou(n) && !n.key.startsWith("wait-") && !n.key.startsWith("item-"),
   );

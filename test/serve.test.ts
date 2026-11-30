@@ -750,7 +750,9 @@ describe("serve", () => {
     const home = await (await fetch(`${server.url}/?part=1`)).text();
     const row =
       /<li[^>]*data-key="item-\d+"[\s\S]*?<\/li>/.exec(home.slice(home.indexOf("Cap exports") - 2000))?.[0] ?? "";
-    assert.match(row, /<span class="chip tone-teal" title="draft">review<\/span>/);
+    assert.ok(
+      row.includes(`<a class="chip tone-teal" href="/d/${encodeURIComponent(pr)}/review" title="draft">review</a>`),
+    );
     assert.match(row, /class="chip-btn" data-copy="LGTM">Copy</);
     assert.match(
       row,
@@ -942,6 +944,40 @@ describe("serve", () => {
     const after = await (await fetch(`${server.url}/?part=1`)).text();
     assert.doesNotMatch(after, new RegExp(`data-key="send-${pr}`));
     assert.match(after, /<div class="n-body n-draft md"><p>Two notes\.<\/p><\/div>/);
+  });
+
+  test("a draft on an item with no ticket opens its own page from search and from the item row", async () => {
+    const pr = "https://github.com/acme/web/pull/144";
+    const file = join(dir, "comments.json");
+    writeFileSync(file, JSON.stringify([{ path: "src/limit.ts", line: 12, body: "Make it configurable." }]));
+    await docket(
+      ["item", "put", "--stdin"],
+      JSON.stringify({ source: "github", kind: "review_request", url: pr, title: "Cap spikes", needs_me: true }),
+    );
+    await docket(["draft", pr, "web-144", "--stdin", "--verdict", "comment", "--comments", file], "Two notes.");
+    const href = `/d/${encodeURIComponent(pr)}/web-144`;
+
+    const home = await (await fetch(`${server.url}/?part=1`)).text();
+    assert.ok(home.includes(`<a class="chip tone-teal" href="${href}" title="draft">web-144</a>`));
+    const found = async (q: string) =>
+      ((await (await call("GET", `/find?q=${encodeURIComponent(q)}`)).json()) as { kind: string; href: string }[]).find(
+        (f) => f.kind === "Draft",
+      )?.href;
+    assert.equal(await found("web-144"), href);
+    assert.equal(await found(`${pr}/web-144`), href);
+
+    const view = await fetch(`${server.url}${href}`);
+    assert.equal(view.status, 200);
+    const page = await view.text();
+    assert.match(page, /<h1>web-144<\/h1>/);
+    assert.match(page, /<div class="d-body md"><p>Two notes\.<\/p><\/div>/);
+    assert.match(page, /<span class="pill tone-blue">comment<\/span>/);
+    assert.match(page, /<code class="d-path" title="src\/limit\.ts:12">/);
+    assert.match(
+      page,
+      /data-act="sent" data-ticket="https:\/\/github\.com\/acme\/web\/pull\/144" data-label="web-144"/,
+    );
+    assert.equal((await fetch(`${server.url}/d/${encodeURIComponent(pr)}/nope`)).status, 404);
   });
 
   test("a ticket page marks its drafts sent like the dashboard", async () => {

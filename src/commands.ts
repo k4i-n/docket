@@ -110,10 +110,15 @@ function findDraft(ctx: Ctx, owner: Owner, label: string): DraftRow | undefined 
   return rows[0];
 }
 
-function getDraft(ctx: Ctx, id: string, label: string): DraftRow {
+export function getDraft(ctx: Ctx, id: string, label: string): DraftRow {
   const draft = findDraft(ctx, draftOwnerOf(ctx, id), label);
   if (!draft) throw new DocketError(`no draft "${label}" on ${id} (docket drafts ${id} lists them)`);
   return draft;
+}
+
+export function draftHref(d: Pick<DraftRow, "ticket_id" | "item" | "label">): string {
+  if (d.ticket_id !== null) return `/t/${encodeURIComponent(d.ticket_id)}`;
+  return `/d/${encodeURIComponent(d.item ?? "")}/${encodeURIComponent(d.label)}`;
 }
 
 export function draftTicket(ctx: Ctx, id: string, label: string): { ticket: string | null; on: string } {
@@ -427,7 +432,7 @@ function byToken(ctx: Ctx, q: string): Found[] {
       kind: "Draft",
       title: d.label,
       sub: `${draftOwner(d)}/${d.label} · ${d.status}`,
-      href: page(d.ticket_id),
+      href: draftHref(d),
       out: null,
       ticket: d.ticket_id,
     },
@@ -448,22 +453,22 @@ export function searchAll(ctx: Ctx, query: string, limit: number): Found[] {
   const hits =
     words.length === 0
       ? []
-      : all<Hit & { head: number }>(
+      : all<Hit & { head: number; item: string | null }>(
           ctx.db,
           `SELECT 'ticket' AS tbl, id AS ticket_id, title AS label, ${snip("ticket_fts")} AS snip, bm25(ticket_fts) AS score,
-            CASE WHEN id = ?4 COLLATE NOCASE THEN 0 WHEN ${opens("id")} THEN 1 WHEN ${opens("title")} THEN 2 ELSE 3 END AS head
+            CASE WHEN id = ?4 COLLATE NOCASE THEN 0 WHEN ${opens("id")} THEN 1 WHEN ${opens("title")} THEN 2 ELSE 3 END AS head, NULL AS item
        FROM ticket_fts WHERE ticket_fts MATCH ?1
      UNION ALL
-     SELECT 'note', ticket_id, title, ${snip("note_fts")}, bm25(note_fts), CASE WHEN ${opens("title")} THEN 2 ELSE 3 END
+     SELECT 'note', ticket_id, title, ${snip("note_fts")}, bm25(note_fts), CASE WHEN ${opens("title")} THEN 2 ELSE 3 END, NULL
        FROM note_fts WHERE note_fts MATCH ?1
      UNION ALL
-     SELECT 'event', e.ticket_id, e.ts, ${snip("event_fts")}, bm25(event_fts), 3
+     SELECT 'event', e.ticket_id, e.ts, ${snip("event_fts")}, bm25(event_fts), 3, NULL
        FROM event_fts JOIN event e ON e.id = event_fts.rowid WHERE event_fts MATCH ?1
      UNION ALL
-     SELECT 'draft', ticket_id, label, ${snip("draft_fts")}, bm25(draft_fts), CASE WHEN ${opens("label")} THEN 2 ELSE 3 END
-       FROM draft_fts WHERE draft_fts MATCH ?1
+     SELECT 'draft', d.ticket_id, d.label, ${snip("draft_fts")}, bm25(draft_fts), CASE WHEN ${opens("d.label")} THEN 2 ELSE 3 END, d.item
+       FROM draft_fts JOIN draft d ON d.id = draft_fts.rowid WHERE draft_fts MATCH ?1
      UNION ALL
-     SELECT 'file', ticket_id, path, ${snip("file_fts")}, bm25(file_fts), CASE WHEN ${opens("path")} THEN 2 ELSE 3 END
+     SELECT 'file', ticket_id, path, ${snip("file_fts")}, bm25(file_fts), CASE WHEN ${opens("path")} THEN 2 ELSE 3 END, NULL
        FROM file_fts WHERE file_fts MATCH ?1
      ORDER BY head, score LIMIT ?2`,
           ftsQuery(words.join(" ")),
@@ -492,6 +497,11 @@ export function searchAll(ctx: Ctx, query: string, limit: number): Found[] {
   );
   const page = (id: string | null) => (id === null ? null : `/t/${encodeURIComponent(id)}`);
   const itemHref = (i: ItemRow) => page(i.ticket_id) ?? (listedToday(ctx, i) ? `/#item-${i.id}` : null);
+  const hitHref = (h: Hit & { item: string | null }) => {
+    if (h.tbl === "file") return files.fileHref(h.ticket_id, h.label);
+    if (h.tbl === "draft") return draftHref({ ticket_id: h.ticket_id, item: h.item, label: h.label });
+    return page(h.ticket_id);
+  };
   const found: (Found & { head: number })[] = [
     ...hits
       .filter((h) => h.tbl === "ticket")
@@ -528,7 +538,7 @@ export function searchAll(ctx: Ctx, query: string, limit: number): Found[] {
         kind: FOUND_KIND[h.tbl] ?? h.tbl,
         title: h.label ?? "",
         sub: h.snip,
-        href: h.tbl === "file" ? files.fileHref(h.ticket_id, h.label) : page(h.ticket_id),
+        href: hitHref(h),
         out: null,
         ticket: h.ticket_id,
         head: h.head,

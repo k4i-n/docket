@@ -1316,8 +1316,12 @@ button.busy::after {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.file-view {
+.file-view,
+.draft-view {
   padding: 18px 24px 40px;
+}
+.draft-view .d-body {
+  max-height: none;
 }
 .file-frame {
   display: block;
