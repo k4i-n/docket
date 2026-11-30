@@ -151,6 +151,17 @@ describe("github", () => {
     assert.ok(calls.some((c) => c.includes(`mine=is:pr author:@me updated:>=${cursor}`)));
   });
 
+  test("a tracked PR that joins the review search becomes a review request", async () => {
+    const url = "https://github.com/acme/web/pull/90";
+    answers.gh = graphql([], [PR(url, { viewerDidAuthor: false })]);
+    await docket("fetch", "github");
+    assert.match(await docket("items", "--all", "--source", "github"), /github\/pr \| title of 90/);
+
+    answers.gh = graphql([PR(url, { viewerDidAuthor: false })], [], { [url]: PR(url, { viewerDidAuthor: false }) });
+    await docket("fetch", "github");
+    assert.match(await docket("items", "--needs-me"), /github\/review_request \| needs you \| title of 90 \| open/);
+  });
+
   test("a PR's description is kept without template comments or HTML tags and unfolds under its row", async () => {
     const body =
       "<!-- describe the change -->\nAdds the **cookie** path.\n\n- one\n- two\n\n<details>\n<summary>Notes</summary>\n<p>keeps <code>Map<string, number></code></p>\n</details>";

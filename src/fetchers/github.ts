@@ -185,6 +185,7 @@ async function fetchGithub(sys: System, ctx: Ctx, cursor: string | null): Promis
     if (pr.url !== undefined) prs.set(pr.url, pr);
   }
   for (const [ref, pr] of prs) {
+    if (open.has(ref)) continue;
     const s = prState(pr);
     out.push({
       source: "github",
