@@ -21,6 +21,7 @@ import { loadToken, tokenPath } from "./token.ts";
 import { afterDuration, DocketError, nowIso } from "./util.ts";
 import {
   BRAND,
+  draftBody,
   type Fetching,
   fileBody,
   indexBody,
@@ -546,9 +547,10 @@ export function serve(options: ServeOptions): Promise<Server> {
       serveFile(res, file[1] ?? "", file[2] === "raw", file[3] ?? "", part);
       return;
     }
+    const draft = /^\/d\/([^/]+)\/([^/]+)$/.exec(url.pathname);
     if (
       req.method === "GET" &&
-      (url.pathname === "/" || url.pathname === "/settings" || url.pathname.startsWith("/t/"))
+      (url.pathname === "/" || url.pathname === "/settings" || url.pathname.startsWith("/t/") || draft !== null)
     ) {
       const c = ctx();
       let body: string;
@@ -571,13 +573,17 @@ export function serve(options: ServeOptions): Promise<Server> {
             fetching(c, runner),
             { ...awayState(c), hasUrl: away.hasUrl, command: webhookCommand(sys.platform) },
           );
+        } else if (draft !== null) {
+          const label = decodeURIComponent(draft[2] ?? "");
+          title = `${label} · ${BRAND}`;
+          body = draftBody(c, decodeURIComponent(draft[1] ?? ""), label, live(c));
         } else {
           const id = decodeURIComponent(url.pathname.slice(3));
           title = `${id} · ${BRAND}`;
           body = ticketBody(c, id, live(c));
         }
       } catch (error) {
-        if (!(error instanceof DocketError)) throw error;
+        if (!(error instanceof DocketError) && !(error instanceof URIError)) throw error;
         send(res, 404, "text/plain", error.message);
         return;
       }
