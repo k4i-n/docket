@@ -35,7 +35,7 @@ import { cut, DocketError, nowIso, nowTs, pastTime, sendTime, sinceDate, startOf
 export type Ctx = { db: DatabaseSync; config: Config; now: Date; files: string };
 export type Result = { text: string; json: unknown; exitCode?: number };
 
-const EVENT_KINDS = ["log", "reading", "decision", "tracker", "pr", "slack", "sync", "step", "import"];
+const EVENT_KINDS = ["log", "reading", "decision", "answer", "tracker", "pr", "slack", "sync", "step", "import"];
 const EVENT_SOURCES = ["agent", "human", "sync", "import"];
 const NOTE_KINDS = ["ticket_body", "detail", "state_notes", "other"];
 const PRIORITY_RANK: Record<string, number> = { urgent: 0, high: 1, medium: 2, low: 3 };
@@ -555,7 +555,10 @@ export function searchAll(ctx: Ctx, query: string, limit: number): Found[] {
 export function events(ctx: Ctx, id: string, limit: number, full: boolean): Result {
   getTicket(ctx.db, id);
   const rows = lastEvents(ctx, id, limit);
-  const lines = rows.map((e) => `${e.ts} [${e.kind}] ${full ? e.text : cut(e.text, 120)}`);
+  const lines = rows.map((e) => {
+    const text = e.kind === "answer" ? e.text.replace("\n", " → ") : e.text;
+    return `${e.ts} [${e.kind}] ${full ? text : cut(text, 120)}`;
+  });
   return { text: lines.join("\n") || "no events", json: rows };
 }
 
@@ -828,17 +831,22 @@ export function reopenGate(ctx: Ctx, id: string): Result {
   return { text: `${id} gate open again`, json: { id, gate } };
 }
 
-export type LogOptions = { kind: string; source: string; ref: string | null };
+export type LogOptions = { kind: string; source: string; ref: string | null; question?: string | null };
 
 export function log(ctx: Ctx, id: string, text: string, options: LogOptions): Result {
   oneOf("--kind", options.kind, EVENT_KINDS);
   oneOf("--source", options.source, EVENT_SOURCES);
   if (!text.trim()) throw new DocketError("log text is empty");
+  const question = options.question?.trim() ?? "";
+  if (options.kind === "answer" && question === "") throw new DocketError("an answer needs --question");
+  if (options.kind !== "answer" && question !== "") throw new DocketError("--question goes with --kind answer");
+  if (question.includes("\n")) throw new DocketError("the question is one line");
   getTicket(ctx.db, id);
   const ts = nowTs(ctx.now, ctx.config.timezone);
+  const body = question === "" ? text : `${question}\n${text.trim()}`;
   const result = ctx.db
     .prepare("INSERT INTO event(ticket_id, ts, kind, text, source, ref, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
-    .run(id, ts, options.kind, text, options.source, options.ref, nowIso(ctx.now));
+    .run(id, ts, options.kind, body, options.source, options.ref, nowIso(ctx.now));
   if (options.ref !== null) judged(ctx, options.ref);
   touch(ctx, id);
   return { text: `${id} logged ${ts}`, json: { id: Number(result.lastInsertRowid), ticket_id: id, ts } };

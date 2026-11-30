@@ -159,6 +159,18 @@ describe("serve", () => {
     assert.equal((await fetch(`${server.url}/t/NOPE-1`)).status, 404);
   });
 
+  test("a ticket page lists answers under Answers, newest open, and only when there is one", async () => {
+    assert.doesNotMatch(await (await fetch(`${server.url}/t/ENG-42?part=1`)).text(), /class="notes answers"/);
+    await docket(["log", "ENG-42", "Yes, on 11/13.", "--kind", "answer", "--question", "Did GC ask before round 1?"]);
+    await docket(["log", "ENG-42", "**No**, docs only.", "--kind", "answer", "--question", "Does the merge redeploy?"]);
+    const page = await (await fetch(`${server.url}/t/ENG-42?part=1`)).text();
+    assert.match(
+      page,
+      /class="notes answers"><div class="sec-head">[\s\S]*?<span class="count">2<\/span>[\s\S]*?<details data-key="answer-\d+" open><summary>Does the merge redeploy\? <span class="ts">[\d-]+<\/span><\/summary><div class="md"><p><strong>No<\/strong>, docs only.<\/p><\/div><\/details><details data-key="answer-\d+"><summary>Did GC ask before round 1\?/,
+    );
+    assert.match(page, /<span class="e-text">Does the merge redeploy\? → <strong>No<\/strong>, docs only.<\/span>/);
+  });
+
   test("needs you ranks by kind, keeps done rows in place dimmed with undo, and answers gates", async () => {
     await askGate();
     const lines = [

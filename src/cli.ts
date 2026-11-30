@@ -35,7 +35,7 @@ read:   ticket <id> | board [regex] | next | gates | changed --since <YYYY-MM-DD
         drafts [id] | draft-show <id> <label> | day [date] [--full] | lint | config [key]
         items [--needs-me] [--source <s>] [--ticket <id>] [--all] | waits [--due] | sources | brief
         steps <id> | files <id>
-write:  set <id> <field> <value> | log <id> <text> [--kind log] [--source agent] [--ref <url>]
+write:  set <id> <field> <value> | log <id> <text> [--kind log] [--source agent] [--ref <url>] [--question <q>]
         note <id> <title> (--file <path> | --stdin) [--kind detail] | note-rm <id> <title> | note-mv <id> <title> <new title>
         draft <id | item url> <label> (--file <path> | --stdin) [--channel <c>] [--send-at <when>] [--item <url>]
         [--verdict approve|request_changes|comment] [--comments <json file of [{path, line, body}]>] [--internal]
@@ -89,6 +89,7 @@ const OPTIONS = {
   comments: { type: "string" },
   at: { type: "string" },
   answer: { type: "string" },
+  question: { type: "string" },
   title: { type: "string" },
   "needs-me": { type: "boolean" },
   internal: { type: "boolean" },
@@ -137,6 +138,7 @@ type Values = {
   comments?: string;
   at?: string;
   answer?: string;
+  question?: string;
   title?: string;
   "needs-me"?: boolean;
   internal?: boolean;
@@ -275,6 +277,7 @@ const COMMANDS: Record<string, Handler> = {
       kind: v.kind ?? "log",
       source: v.source ?? "agent",
       ...(v.ref === undefined ? {} : { ref: v.ref }),
+      ...(v.question === undefined ? {} : { question: v.question }),
     }),
   note: (a, v, io) => {
     const usage = "note <id> <title> (--file <path> | --stdin)";
