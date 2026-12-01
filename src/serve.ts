@@ -17,7 +17,9 @@ import { resolveChannels, workspaceFetchers } from "./fetchers/slack.ts";
 import { fileHref, filesRoot, insideFolder, looksText, reindex, show } from "./files.ts";
 import { type System, system } from "./keys.ts";
 import { handleRpc } from "./mcp.ts";
-import { loadToken, newToken, phoneKeyPath, tokenPath } from "./token.ts";
+import { isPaired, loadPhones, newPhone, phoneName, phonesPath, savePhones } from "./phones.ts";
+import { qrSvg } from "./qr.ts";
+import { loadToken, tokenPath } from "./token.ts";
 import { afterDuration, DocketError, nowIso } from "./util.ts";
 import {
   BRAND,
@@ -393,8 +395,8 @@ export function serve(options: ServeOptions): Promise<Server> {
   }
 
   const lanHost = options.lanHost ?? null;
-  const phoneKeyFile = phoneKeyPath(options.dbPath);
-  let phoneKey = lanHost === null ? null : loadToken(phoneKeyFile);
+  const phonesFile = phonesPath(options.dbPath);
+  let phones = lanHost === null ? [] : loadPhones(phonesFile);
   let pairing: { code: string; until: number } | null = null;
   let pairTimer: NodeJS.Timeout | undefined;
   const pairUrl = (code: string) => `http://${lanHost}:${port}/pair?code=${code}`;
@@ -413,26 +415,31 @@ export function serve(options: ServeOptions): Promise<Server> {
     pairTimer = setTimeout(endPairing, PAIR_LINK_MS);
     pairTimer.unref();
     broadcast();
+    const link = pairUrl(code);
     const until = new Date(pairing.until).toISOString();
-    return { text: `${pairUrl(code)} (until ${until})`, json: { link: pairUrl(code), until } };
+    return { text: `${link} (until ${until})`, json: { link, until, seconds: PAIR_LINK_MS / 1000, qr: qrSvg(link) } };
   }
 
   function unpairAll(): Result {
     if (lanHost === null) throw new DocketError("pairing needs docket serve --lan-host");
-    phoneKey = newToken(phoneKeyFile);
+    phones = [];
+    savePhones(phonesFile, phones);
     endPairing();
     return { text: "every paired phone is signed out", json: { signedOut: true } };
   }
 
-  function pair(res: ServerResponse, url: URL): void {
+  function pair(req: IncomingMessage, res: ServerResponse, url: URL): void {
     const code = url.searchParams.get("code") ?? "";
     const open = pairing !== null && options.now().getTime() < pairing.until && same(code, pairing.code);
-    if (!open || phoneKey === null) {
+    if (!open) {
       send(res, 401, "text/plain", "QR used or expired: make a new one in docket Settings");
       return;
     }
+    const { key, phone } = newPhone(phoneName(req.headers["user-agent"] ?? ""), nowIso(options.now()));
+    phones = [...phones, phone];
+    savePhones(phonesFile, phones);
     endPairing();
-    const set = `${PAIR_COOKIE}=${phoneKey}; Path=/; Max-Age=${PAIR_AGE_S}; HttpOnly; SameSite=Lax`;
+    const set = `${PAIR_COOKIE}=${key}; Path=/; Max-Age=${PAIR_AGE_S}; HttpOnly; SameSite=Lax`;
     res.writeHead(303, { location: "/", "set-cookie": set, "cache-control": "no-store" }).end();
   }
 
@@ -442,10 +449,10 @@ export function serve(options: ServeOptions): Promise<Server> {
       if (LOOPBACK.has(req.socket.remoteAddress ?? "")) return true;
     } else if (lanHost !== null && host === `${lanHost}:${port}`) {
       if (url.pathname === "/pair") {
-        pair(res, url);
+        pair(req, res, url);
         return false;
       }
-      if (phoneKey !== null && same(cookie(req, PAIR_COOKIE), phoneKey)) return true;
+      if (isPaired(phones, cookie(req, PAIR_COOKIE))) return true;
       send(res, 401, "text/plain", "not paired: scan the QR in docket Settings on the Mac");
       return false;
     }
@@ -630,7 +637,7 @@ export function serve(options: ServeOptions): Promise<Server> {
               backupFolder: folder(),
               backups: listBackups(folder()),
               schema: schema ?? SCHEMA_VERSION,
-              phone: lanHost === null ? null : { link: pairing === null ? null : pairUrl(pairing.code) },
+              phones: lanHost === null ? null : phones,
             },
             fetching(c, runner),
             { ...awayState(c), hasUrl: away.hasUrl, command: webhookCommand(sys.platform) },
