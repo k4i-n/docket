@@ -18,6 +18,8 @@ const NOT_TOOLS = [
   "file_import_refs",
   "away_remove",
   "away_test",
+  "pair",
+  "unpair",
   "find",
   "pin",
   "config",

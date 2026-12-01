@@ -52,6 +52,7 @@ import { folds, KIND_NAME } from "./items.ts";
 import { esc, renderLine, renderMarkdown } from "./markdown.ts";
 import { pins } from "./pins.ts";
 import * as plan from "./plan.ts";
+import { qrSvg } from "./qr.ts";
 import { sections } from "./scripts.ts";
 import { teamOf, workspaceOf, workspacesByTeam } from "./slackteam.ts";
 import { isDoing, progress } from "./steps.ts";
@@ -78,7 +79,7 @@ export type DbInfo = {
   schema: string;
   backupFolder: string;
   backups: Backup[];
-  pair: string | null;
+  phone: { link: string | null } | null;
 };
 
 type Tone = "red" | "orange" | "amber" | "green" | "teal" | "blue" | "violet" | "grey";
@@ -2171,6 +2172,11 @@ function addSourceRow(): string {
   );
 }
 
+function phoneRow(link: string | null): string {
+  const qr = `<div class="qr-box">${link === null ? "" : qrSvg(link)}</div>`;
+  return `${qr}<div class="pair-actions">${button("Pair a phone", { act: "pair" })}${button("Sign out all phones", { act: "unpair", confirm: "Sign out every paired phone?" })}</div>`;
+}
+
 function lastBackup(ctx: Ctx, newest: Backup | undefined): string {
   const state = backupState(ctx);
   if (state?.error != null) return `<span class="src-state tone-red">${esc(state.error)}</span>`;
@@ -2289,9 +2295,7 @@ ${section(
   row("Path", `<code class="path">${esc(db.path)}</code>${button("Copy", { copy: db.path })}`) +
     row("Size", esc(size(db.size))) +
     row("Schema", `v${esc(db.schema)}`) +
-    (db.pair === null
-      ? ""
-      : row("Phone", `<code class="path">${esc(db.pair)}</code>${button("Copy", { copy: db.pair })}`)) +
+    (db.phone === null ? "" : row("Phone", phoneRow(db.phone.link))) +
     row("Backup", toggle("autoBackup", c.autoBackup)) +
     row("Every", intervalSlider("backupEvery", c.backupEvery), !c.autoBackup) +
     row(

@@ -2050,6 +2050,26 @@ button.n-caret {
   min-width: 0;
   flex: 1;
 }
+.set-control:has(> .qr-box) {
+  flex-wrap: wrap;
+}
+.qr-box {
+  width: 168px;
+  height: 168px;
+  flex: none;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.pair-actions {
+  display: flex;
+  gap: 8px;
+}
+.qr {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
 .path {
   font:
     12.5px / 1.5 ui-monospace,

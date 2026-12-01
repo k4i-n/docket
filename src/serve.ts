@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { timingSafeEqual } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -17,7 +17,7 @@ import { resolveChannels, workspaceFetchers } from "./fetchers/slack.ts";
 import { fileHref, filesRoot, insideFolder, looksText, reindex, show } from "./files.ts";
 import { type System, system } from "./keys.ts";
 import { handleRpc } from "./mcp.ts";
-import { loadToken, tokenPath } from "./token.ts";
+import { loadToken, newToken, phoneKeyPath, tokenPath } from "./token.ts";
 import { afterDuration, DocketError, nowIso } from "./util.ts";
 import {
   BRAND,
@@ -75,6 +75,7 @@ const STATIC: Record<string, { type: string; body: string }> = {
 const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 const PAIR_COOKIE = "docket_pair";
 const PAIR_AGE_S = 365 * 86_400;
+const PAIR_LINK_MS = 60_000;
 
 function cookie(req: IncomingMessage, name: string): string {
   for (const part of (req.headers.cookie ?? "").split(";")) {
@@ -392,20 +393,60 @@ export function serve(options: ServeOptions): Promise<Server> {
   }
 
   const lanHost = options.lanHost ?? null;
-  const pairLink = () => (lanHost === null ? null : `http://${lanHost}:${port}/pair?key=${token}`);
+  const phoneKeyFile = phoneKeyPath(options.dbPath);
+  let phoneKey = lanHost === null ? null : loadToken(phoneKeyFile);
+  let pairing: { code: string; until: number } | null = null;
+  let pairTimer: NodeJS.Timeout | undefined;
+  const pairUrl = (code: string) => `http://${lanHost}:${port}/pair?code=${code}`;
+
+  function endPairing(): void {
+    clearTimeout(pairTimer);
+    pairing = null;
+    broadcast();
+  }
+
+  function pairLink(): Result {
+    if (lanHost === null) throw new DocketError("pairing needs docket serve --lan-host");
+    const code = randomBytes(16).toString("hex");
+    pairing = { code, until: options.now().getTime() + PAIR_LINK_MS };
+    clearTimeout(pairTimer);
+    pairTimer = setTimeout(endPairing, PAIR_LINK_MS);
+    pairTimer.unref();
+    broadcast();
+    const until = new Date(pairing.until).toISOString();
+    return { text: `${pairUrl(code)} (until ${until})`, json: { link: pairUrl(code), until } };
+  }
+
+  function unpairAll(): Result {
+    if (lanHost === null) throw new DocketError("pairing needs docket serve --lan-host");
+    phoneKey = newToken(phoneKeyFile);
+    endPairing();
+    return { text: "every paired phone is signed out", json: { signedOut: true } };
+  }
+
+  function pair(res: ServerResponse, url: URL): void {
+    const code = url.searchParams.get("code") ?? "";
+    const open = pairing !== null && options.now().getTime() < pairing.until && same(code, pairing.code);
+    if (!open || phoneKey === null) {
+      send(res, 401, "text/plain", "QR used or expired: make a new one in docket Settings");
+      return;
+    }
+    endPairing();
+    const set = `${PAIR_COOKIE}=${phoneKey}; Path=/; Max-Age=${PAIR_AGE_S}; HttpOnly; SameSite=Lax`;
+    res.writeHead(303, { location: "/", "set-cookie": set, "cache-control": "no-store" }).end();
+  }
 
   function admitted(req: IncomingMessage, res: ServerResponse, url: URL): boolean {
     const host = req.headers.host ?? "";
     if (host === `127.0.0.1:${port}` || host === `localhost:${port}`) {
       if (LOOPBACK.has(req.socket.remoteAddress ?? "")) return true;
     } else if (lanHost !== null && host === `${lanHost}:${port}`) {
-      if (url.pathname === "/pair" && same(url.searchParams.get("key") ?? "", token)) {
-        const set = `${PAIR_COOKIE}=${token}; Path=/; Max-Age=${PAIR_AGE_S}; HttpOnly; SameSite=Lax`;
-        res.writeHead(303, { location: "/", "set-cookie": set, "cache-control": "no-store" }).end();
+      if (url.pathname === "/pair") {
+        pair(res, url);
         return false;
       }
-      if (same(cookie(req, PAIR_COOKIE), token)) return true;
-      send(res, 401, "text/plain", "not paired: open the pairing link from docket Settings on this device");
+      if (phoneKey !== null && same(cookie(req, PAIR_COOKIE), phoneKey)) return true;
+      send(res, 401, "text/plain", "not paired: scan the QR in docket Settings on the Mac");
       return false;
     }
     send(res, 403, "text/plain", "forbidden host");
@@ -513,6 +554,8 @@ export function serve(options: ServeOptions): Promise<Server> {
       };
     },
     restore,
+    pairLink,
+    unpairAll,
   };
 
   function serveFile(res: ServerResponse, rawId: string, raw: boolean, rawPath: string, part: boolean): void {
@@ -587,7 +630,7 @@ export function serve(options: ServeOptions): Promise<Server> {
               backupFolder: folder(),
               backups: listBackups(folder()),
               schema: schema ?? SCHEMA_VERSION,
-              pair: pairLink(),
+              phone: lanHost === null ? null : { link: pairing === null ? null : pairUrl(pairing.code) },
             },
             fetching(c, runner),
             { ...awayState(c), hasUrl: away.hasUrl, command: webhookCommand(sys.platform) },
@@ -631,6 +674,7 @@ export function serve(options: ServeOptions): Promise<Server> {
   });
 
   const close = async () => {
+    clearTimeout(pairTimer);
     clearInterval(watcher);
     clearInterval(keepalive);
     clearInterval(autoSync);
