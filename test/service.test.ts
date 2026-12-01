@@ -81,6 +81,19 @@ test("install writes a LaunchAgent that serves the database at login and keeps i
   assert.equal(sleeps, 0);
 });
 
+test("install with --lan-host serves paired devices on that name too", async () => {
+  const r = await docket(["service", "install", "--lan-host", "Air.local"]);
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, /\(paired devices: http:\/\/air\.local:7420, link in Settings\)/);
+  const plist = readFileSync(join(home, "Library", "LaunchAgents", "docket.plist"), "utf8");
+  assert.match(plist, /<string>7420<\/string>\s*<string>--lan-host<\/string>\s*<string>air\.local<\/string>/);
+  assert.match((await docket(["service", "install", "--lan-host", "air local"])).err, /--lan-host takes a host name/);
+  assert.doesNotMatch(
+    readFileSync(join(home, "Library", "LaunchAgents", "docket.plist"), "utf8").replace("air.local", ""),
+    /air local/,
+  );
+});
+
 test("install waits for the old job to exit before bootstrapping", async () => {
   stillRunning = 3;
   const r = await docket(["service", "install"]);

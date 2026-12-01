@@ -15,7 +15,14 @@ export type System = {
   sleep: (ms: number) => void;
 };
 
-export type ServiceSpec = { node: string; cli: string; dbFile: string; port: number; path: string };
+export type ServiceSpec = {
+  node: string;
+  cli: string;
+  dbFile: string;
+  port: number;
+  lanHost: string | null;
+  path: string;
+};
 
 export function system(env: NodeJS.ProcessEnv): System {
   return {
@@ -54,7 +61,16 @@ export function plist(spec: ServiceSpec): string {
   <string>${LABEL}</string>
   <key>ProgramArguments</key>
   <array>
-${strings([spec.node, spec.cli, "serve", "--db", spec.dbFile, "--port", String(spec.port)])}
+${strings([
+  spec.node,
+  spec.cli,
+  "serve",
+  "--db",
+  spec.dbFile,
+  "--port",
+  String(spec.port),
+  ...(spec.lanHost === null ? [] : ["--lan-host", spec.lanHost]),
+])}
   </array>
   <key>EnvironmentVariables</key>
   <dict>
@@ -94,8 +110,9 @@ export function install(sys: System, spec: ServiceSpec): Result {
   const loaded = sys.launchctl(["bootstrap", domain, file]);
   if (loaded.code !== 0) throw new DocketError(`launchctl bootstrap failed: ${loaded.out}`);
   const url = `http://127.0.0.1:${spec.port}`;
+  const lan = spec.lanHost === null ? "" : ` (paired devices: http://${spec.lanHost}:${spec.port}, link in Settings)`;
   return {
-    text: `docket runs at login and restarts if it stops: ${url}, log ${logPath(spec.dbFile)}`,
+    text: `docket runs at login and restarts if it stops: ${url}${lan}, log ${logPath(spec.dbFile)}`,
     json: { label: LABEL, plist: file, url, log: logPath(spec.dbFile) },
   };
 }
