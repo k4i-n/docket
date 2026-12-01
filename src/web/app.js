@@ -375,6 +375,7 @@ async function refresh() {
     if (focusKey && !boxFocused)
       app.querySelector(`[data-key="${CSS.escape(focusKey)}"] button`)?.focus({ preventScroll: true });
     afterRender(false, shown);
+    closePairOnNewPhone();
   } finally {
     busy = false;
     if (again) {
@@ -546,12 +547,58 @@ async function act(button) {
       location.href = data.go.replace("{value}", encodeURIComponent(data.value ?? ""));
       return;
     }
+    if (name === "pair") showPair(result);
     if (name !== "sync") offerUndo(steps);
   } catch (error) {
     fail(error.message);
   } finally {
     button.classList.remove("busy");
   }
+}
+
+let pairTimer = null;
+let pairPhones = 0;
+
+const phoneCount = () => Number(app.querySelector("[data-phones]")?.dataset.phones ?? 0);
+
+function pairDialog() {
+  const found = document.querySelector("dialog.pair-dialog");
+  if (found) return found;
+  const dialog = document.createElement("dialog");
+  dialog.className = "pair-dialog";
+  dialog.setAttribute("aria-label", "Pair a phone");
+  dialog.innerHTML =
+    '<div class="pair-qr"></div><div class="pair-foot"><span class="pair-count"></span><button type="button" data-pair-close>Close</button></div>';
+  dialog.addEventListener("close", () => {
+    clearInterval(pairTimer);
+    pairTimer = null;
+  });
+  dialog.addEventListener("click", (e) => {
+    if (e.target === dialog || e.target.closest("[data-pair-close]")) dialog.close();
+  });
+  document.body.append(dialog);
+  return dialog;
+}
+
+function showPair(result) {
+  const dialog = pairDialog();
+  dialog.querySelector(".pair-qr").innerHTML = result.qr;
+  const count = dialog.querySelector(".pair-count");
+  const end = Date.now() + result.seconds * 1000;
+  const countDown = () => {
+    const left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+    count.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+    if (left === 0) dialog.close();
+  };
+  clearInterval(pairTimer);
+  pairPhones = phoneCount();
+  pairTimer = setInterval(countDown, 250);
+  countDown();
+  if (!dialog.open) dialog.showModal();
+}
+
+function closePairOnNewPhone() {
+  if (pairTimer !== null && phoneCount() > pairPhones) document.querySelector("dialog.pair-dialog")?.close();
 }
 
 function tick() {
@@ -1090,6 +1137,7 @@ document.addEventListener("focusin", (e) => {
 
 document.addEventListener("keydown", (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (document.querySelector("dialog[open]")) return;
   if (e.target.matches?.("[data-search-box]")) {
     searchKey(e);
     return;
