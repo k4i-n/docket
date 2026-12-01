@@ -363,7 +363,7 @@ describe("serve", () => {
   test("settings show the database and save config through the same checks as the CLI", async () => {
     const html = await (await fetch(`${server.url}/settings`)).text();
     assert.ok(html.includes(dbFile));
-    assert.match(html, /Schema<\/span><div class="set-control">v31/);
+    assert.match(html, /Schema<\/span><div class="set-control">v32/);
     const titles = [...html.matchAll(/<h2><button type="button" class="fold" data-fold="([^"]+)"/g)].map((m) => m[1]);
     assert.deepEqual(titles, ["Sources", "Agent", "Away", "Database", "Behavior", "Dashboard", "Keyboard"]);
     assert.equal(html.match(/<div class="col">/g)?.length, 1);
@@ -663,7 +663,7 @@ describe("serve", () => {
     const row = /<li[^>]*data-key="send-ENG-7-ask ops"[\s\S]*?<\/li>/.exec(html)?.[0] ?? "";
     assert.match(
       row,
-      /data-fold-key="nfold-send-ENG-7-ask ops">\s*<button type="button" class="n-caret" data-fold-toggle aria-expanded="false"[\s\S]*?<span class="need-main">[\s\S]*?<span class="need-ticket">[\s\S]*?<span class="need-age">[\s\S]*?<span class="rail">[\s\S]*?<div class="n-ask">[\s\S]*?<div class="n-more"><div class="n-body md"><p>a long body<\/p><\/div><\/div>\s*<\/li>/,
+      /data-fold-key="nfold-send-ENG-7-ask ops">\s*<button type="button" class="n-caret" data-fold-toggle aria-expanded="false"[\s\S]*?<span class="need-main">[\s\S]*?<span class="need-ticket">[\s\S]*?<span class="need-age"[^>]*>[\s\S]*?<span class="rail">[\s\S]*?<div class="n-ask">[\s\S]*?<div class="n-more"><div class="n-body md"><p>a long body<\/p><\/div><\/div>\s*<\/li>/,
     );
     assert.match(row, /class="chip-btn" data-copy="a long body">Copy</);
     assert.match(row, /class="chip-btn primary" data-act="sent" data-ticket="ENG-7" data-label="ask ops">Sent</);
@@ -1023,7 +1023,7 @@ describe("serve", () => {
     assert.match(html, /data-copy="Run:\n```\nmake db\n```"/);
     const page = await (await fetch(`${server.url}/t/ENG-7?part=1`)).text();
     assert.match(page, /<span class="d-label">ask <code>ops<\/code><\/span>/);
-    assert.match(page, /<summary>about <strong>limits<\/strong><\/summary>/);
+    assert.match(page, /<summary>about <strong>limits<\/strong> <span class="ts">added [^<]+<\/span><\/summary>/);
   });
 
   test("the page shows each thing once: no ticket id twice, a Sent? draft has no Send row", async () => {
@@ -2438,6 +2438,72 @@ describe("ticket items open and all", () => {
     for (const title of ["merged pr", "closed pr", "reviewed", "handled"]) assert.ok(onlyAll(title), title);
     for (const title of ["open pr", "asks", "spec doc"]) assert.ok(!onlyAll(title), title);
     assert.match(await docket(["ticket", "ENG-7"]), /items: 3 open, 1 need you/);
+  });
+});
+
+describe("drop and times", () => {
+  test("Reply and Review rows drop from their menu; drafts and waits keep the drop on the ticket page", async () => {
+    const thread = "https://acme.slack.com/archives/C1/p9";
+    await docket(
+      ["item", "put", "--stdin"],
+      [
+        { source: "slack", kind: "message", url: thread, title: "can you look", needs_me: true, ticket: "ENG-7" },
+        {
+          source: "github",
+          kind: "review_request",
+          url: "https://github.com/acme/web/pull/9",
+          title: "rev",
+          needs_me: true,
+        },
+      ]
+        .map((i) => JSON.stringify(i))
+        .join("\n"),
+    );
+    await docket(["draft", "ENG-7", "tell qa", "--stdin"], "fix is on staging");
+    await docket(["wait", "ENG-7", "Ana", thread]);
+    const home = await (await fetch(`${server.url}/?part=1`)).text();
+    const ids = JSON.parse(await docket(["items", "--json"])) as { id: number; title: string }[];
+    const idOf = (title: string) => ids.find((i) => i.title === title)?.id;
+    const reply = idOf("can you look");
+    for (const key of [`item-${reply}`, `item-${idOf("rev")}`, "send-ENG-7-tell qa"])
+      assert.match(
+        home,
+        new RegExp(
+          `data-key="menu-${key}"[\\s\\S]*?data-act="(item-ignore|draft-drop)"[^>]*>[\\s\\S]*?<span>Drop</span>`,
+        ),
+        key,
+      );
+    const before = await (await fetch(`${server.url}/t/ENG-7?part=1`)).text();
+    assert.match(before, /data-key="menu-wait-1"[\s\S]*?data-act="wait-drop" data-id="1">[\s\S]*?<span>Drop<\/span>/);
+    assert.match(home, /<span class="need-age" title="added [^"]+">/);
+
+    assert.equal((await call("POST", `/items/${reply}/ignore`, {})).status, 200);
+    assert.equal((await call("POST", "/tickets/ENG-7/drafts/tell%20qa/drop", {})).status, 200);
+    assert.equal((await call("POST", "/waits/1/drop", {})).status, 200);
+    const after = await (await fetch(`${server.url}/?part=1`)).text();
+    assert.doesNotMatch(after, /data-key="send-ENG-7-tell qa"/);
+    for (const key of [`item-${reply}`, "wait-1"])
+      assert.match(
+        after,
+        new RegExp(
+          `<li class="need tone-\\w+ is-dim is-done" data-key="${key}"[\\s\\S]*?<span class="dim-label">dropped</span>`,
+        ),
+        key,
+      );
+
+    await docket(["step", "add", "ENG-7", "read the handler"]);
+    await docket(["step", "done", "ENG-7", "1"]);
+    const page = await (await fetch(`${server.url}/t/ENG-7?part=1`)).text();
+    assert.match(page, /read the handler<\/span><span class="stamps">added [^<·]+ · done [^<]+<\/span>/);
+    assert.match(
+      page,
+      /<span class="dim-label">dropped<\/span> · [\s\S]*?<span class="stamps">seen [^<·]+ · dropped [^<]+<\/span>/,
+    );
+    assert.match(page, /<span class="stamps">asked [^<·]+ · dropped [^<]+<\/span>/);
+    assert.match(
+      page,
+      /<li class="draft is-dropped"[^>]*data-tab-panel="all" hidden>[\s\S]*?<span class="pill tone-grey">dropped<\/span><span class="stamps">added [^<·]+ · dropped [^<]+<\/span>[\s\S]*?data-act="draft-restore"/,
+    );
   });
 });
 

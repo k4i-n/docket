@@ -648,8 +648,17 @@ a.need-title:hover {
   font-weight: 600;
   color: var(--text);
 }
+.stamps,
+summary .ts {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .need-line > .avatar,
 .need-line > .chip,
+.need-line > .stamps,
 .need-line > .dim-label {
   flex: none;
   font-size: 12px;
@@ -1322,6 +1331,11 @@ button.busy::after {
 }
 .draft-view .d-body {
   max-height: none;
+}
+.draft.is-dropped .d-label,
+.draft.is-dropped .d-body {
+  color: var(--muted);
+  text-decoration: line-through;
 }
 .file-frame {
   display: block;

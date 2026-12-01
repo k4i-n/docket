@@ -96,7 +96,9 @@ type Need = {
   ok: { label: string; data: Data } | null;
   undo: Data | null;
   later: Later | null;
-  ignore?: number;
+  drop?: Data;
+  stamps?: string;
+  showStamps?: true;
   detach?: { id: number; ticket: string };
   id?: { shown: string | null; token: string };
   fyi?: boolean;
@@ -146,7 +148,7 @@ function startOfToday(ctx: Ctx): string {
 }
 
 function when(ctx: Ctx, iso: string): string {
-  const shown = nowTs(new Date(iso), ctx.config.timezone);
+  const shown = iso.includes("T") ? nowTs(new Date(iso), ctx.config.timezone) : iso;
   const day = shown.slice(0, 10);
   const todayDate = today(ctx.now, ctx.config.timezone);
   const offset = (Date.parse(`${day}T00:00:00Z`) - Date.parse(`${todayDate}T00:00:00Z`)) / 86_400_000;
@@ -154,6 +156,14 @@ function when(ctx: Ctx, iso: string): string {
   if (offset === 1) return `tomorrow ${shown.slice(11)}`;
   if (offset === -1) return `yesterday ${shown.slice(11)}`;
   return shown.slice(5);
+}
+
+function stamps(ctx: Ctx, times: [string, string | null | undefined][]): string {
+  return times.flatMap(([what, at]) => (at ? [`${what} ${when(ctx, at)}`] : [])).join(" · ");
+}
+
+function stampSpan(text: string): string {
+  return text === "" ? "" : `<span class="stamps">${esc(text)}</span>`;
 }
 
 function ago(ctx: Ctx, iso: string): string {
@@ -311,7 +321,7 @@ function rail(n: Need, pinned: boolean, target: string | null): string {
       ? [menuItem("link", "Copy link", { copy: n.href, hotkey: "C" }, "C")]
       : []),
     ...(n.id === undefined ? [] : [copyId(n.id.token)]),
-    ...(n.ignore === undefined ? [] : [menuItem("ignore", "Ignore this PR", { act: "item-ignore", id: n.ignore })]),
+    ...(n.drop === undefined ? [] : [menuItem("ignore", "Drop", n.drop)]),
     ...(n.detach === undefined ? [] : [menuItem("ignore", "Detach", { act: "item-detach", ...n.detach })]),
   ];
   return `<span class="rail">${first}${clock}<details class="menu" data-key="menu-${esc(n.key)}"><summary class="ic ic-more" title="More" aria-label="More">${svg("more")}</summary><div class="menu-pop">${items.join("")}</div></details></span>`;
@@ -588,6 +598,8 @@ function sendNeed(ctx: Ctx, d: DraftRow): Need {
     ok: { label: "Sent", data: { act: "sent", ticket: draftOwner(d), label: d.label } },
     undo: null,
     later: { act: "draft-later", data: { ticket: draftOwner(d), label: d.label } },
+    drop: { act: "draft-drop", ticket: draftOwner(d), label: d.label },
+    stamps: draftStamps(ctx, d),
   };
 }
 
@@ -647,7 +659,7 @@ function itemNeed(ctx: Ctx, i: ItemRow): Need {
   const snoozed = i.snoozed_until !== null && i.snoozed_until > now;
   const dim =
     i.ignored !== null
-      ? "ignored"
+      ? "dropped"
       : i.closed_at !== null
         ? "done"
         : snoozed
@@ -688,7 +700,11 @@ function itemNeed(ctx: Ctx, i: ItemRow): Need {
     ok: { label: "Done", data: { act: "item-done", id: i.id } },
     undo: dim === null ? null : { act: itemUndo(i), id: i.id },
     later: dim === null ? { act: "item-snooze", data: { id: i.id } } : null,
-    ...((i.kind === "review_request" || i.kind === "pr") && i.ignored === null ? { ignore: i.id } : {}),
+    ...(i.ignored === null ? { drop: { act: "item-ignore", id: i.id } } : {}),
+    stamps: stamps(ctx, [
+      ["seen", i.first_seen],
+      [i.ignored !== null ? "dropped" : "done", i.closed_at],
+    ]),
     ...(i.needs_me === 0 ? { fyi: true } : {}),
     ...(ws === null ? {} : { ws }),
   };
@@ -711,10 +727,16 @@ function waitNeed(ctx: Ctx, w: WaitRow): Need {
     ask: "",
     ticket: w.ticket_id,
     href: w.url,
-    dim: closed ? "answered" : pinged ? "pinged" : null,
+    dim: closed ? (w.dropped_at === null ? "answered" : "dropped") : pinged ? "pinged" : null,
     ok: { label: "Answered", data: { act: "wait-close", id: w.id } },
     undo: closed ? { act: "wait-reopen", id: w.id } : null,
     later: closed ? null : { act: "wait-pinged", data: { id: w.id } },
+    ...(closed ? {} : { drop: { act: "wait-drop", id: w.id } }),
+    stamps: stamps(ctx, [
+      ["asked", w.asked_at],
+      ["pinged", w.pinged_at],
+      [w.dropped_at === null ? "answered" : "dropped", w.closed_at],
+    ]),
     ...(ws === null ? {} : { ws }),
   };
 }
@@ -724,7 +746,7 @@ function needRow(ctx: Ctx, n: Need, pinned: boolean, showVerb: boolean | "inline
   const href = target === null ? "" : ` data-href="${esc(target)}"`;
   const oneLine = n.oneLine !== undefined;
   const dimLabel = n.dim === null ? "" : `<span class="dim-label">${esc(n.dim)}</span>`;
-  const finished = n.dim !== null && ["done", "answered", "yes", "no"].includes(n.dim);
+  const finished = n.dim !== null && ["done", "answered", "dropped", "yes", "no"].includes(n.dim);
   const pin = pinned ? `<span class="pinmark" title="Pinned">${svg("pin")}</span>` : "";
   const cls = `need tone-${n.tone}${oneLine ? " one-line" : ""}${n.dim === null ? "" : " is-dim"}${finished ? " is-done" : ""}${pinned ? " pinned" : ""}`;
   const panel =
@@ -737,12 +759,13 @@ function needRow(ctx: Ctx, n: Need, pinned: boolean, showVerb: boolean | "inline
   const mark = n.today === true ? `<span class="pill tone-blue plan-mark" title="In today's plan">today</span>` : "";
   const verb = showVerb === "inline" ? `<span class="verb verb-inline">${esc(n.verb)}</span>` : "";
   const hover = n.oneLine ? ` title="${esc(n.oneLine)}"` : "";
-  const subText = `${dimLabel}${n.sub === "" || dimLabel === "" ? "" : " · "}${n.sub}`;
+  const shownStamps = n.showStamps === true ? stampSpan(n.stamps ?? "") : "";
+  const subText = [dimLabel, n.sub, shownStamps].filter((part) => part !== "").join(" · ");
   const subBody = n.id?.shown
     ? `<span class="sub-text">${subText}</span><span class="row-id">${esc(n.id.shown)}</span>`
     : subText;
   const sub = oneLine ? "" : `<span class="need-sub">${subBody}</span>`;
-  const main = `<span class="need-main"${hover}><span class="need-line">${pin}${verb}${n.title}${mark}${oneLine ? dimLabel : ""}</span>${sub}</span>`;
+  const main = `<span class="need-main"${hover}><span class="need-line">${pin}${verb}${n.title}${mark}${oneLine ? dimLabel + shownStamps : ""}</span>${sub}</span>`;
   const ask = n.ask === "" ? "" : `<div class="n-ask">${n.ask}</div>`;
   const body = n.body === undefined ? "" : `<div class="n-body md">${markdown(ctx, n.body)}</div>`;
   const more = folds && body + (n.drafts ?? "") !== "" ? `<div class="n-more">${body}${n.drafts ?? ""}</div>` : "";
@@ -752,7 +775,7 @@ ${caret}
 ${showVerb === true ? `<span class="verb">${esc(n.verb)}</span>` : ""}
 ${main}
 <span class="need-ticket">${ticketLink(n.ticket)}</span>
-<span class="need-age">${esc(ago(ctx, n.since))}</span>
+<span class="need-age"${n.stamps ? ` title="${esc(n.stamps)}"` : ""}>${esc(ago(ctx, n.since))}</span>
 ${rail(n, pinned, target)}
 ${ask}${more}
 </li>`;
@@ -1117,7 +1140,9 @@ function draftButtons(ctx: Ctx, d: DraftRow, cls = "", open: string | null = nul
   const mark =
     d.status === "draft"
       ? button("Sent", { act: "sent", ...which }, { cls: `${cls} primary`.trim(), disabled: d.match_ref !== null })
-      : button("Not sent", { act: "draft-unsent", ...which }, { cls });
+      : d.status === "dropped"
+        ? ""
+        : button("Not sent", { act: "draft-unsent", ...which }, { cls });
   const copyOpen =
     open === null || d.status !== "draft"
       ? ""
@@ -1175,7 +1200,7 @@ function itemLink(ctx: Ctx, item: string | null): string {
 function itemDrafts(ctx: Ctx, i: ItemRow, open: boolean): DraftRow[] {
   return all<DraftRow>(
     ctx.db,
-    `SELECT * FROM draft WHERE item IN (?, ?) AND internal = 0 AND sent_text IS NULL AND (status != 'draft' OR ?) ORDER BY id`,
+    `SELECT * FROM draft WHERE item IN (?, ?) AND internal = 0 AND sent_text IS NULL AND status != 'dropped' AND (status != 'draft' OR ?) ORDER BY id`,
     i.ref,
     i.url ?? i.ref,
     open ? 1 : 0,
@@ -1224,8 +1249,30 @@ function rowList(rows: string[], open: number): string {
   return rows.length === 0 ? empty() : `<ul class="rows">${rows.join("")}${openRows(open)}</ul>`;
 }
 
+function draftStamps(ctx: Ctx, d: DraftRow): string {
+  return stamps(ctx, [
+    ["added", d.created_at],
+    ["sent", d.posted_at],
+    ["dropped", d.dropped_at],
+  ]);
+}
+
+const DRAFT_TONE: Record<string, Tone> = { draft: "blue", dropped: "grey" };
+
+function draftEnd(d: DraftRow): string[] {
+  const draft = { ticket: draftOwner(d), label: d.label };
+  const remove = menuItem("trash", "Remove", {
+    act: "draft-remove",
+    ...draft,
+    confirm: `Remove draft "${d.label}"?`,
+  });
+  if (d.status === "draft") return [menuItem("ignore", "Drop", { act: "draft-drop", ...draft }), remove];
+  if (d.status === "dropped") return [menuItem("undo", "Restore", { act: "draft-restore", ...draft }), remove];
+  return [];
+}
+
 function draftRow(ctx: Ctx, d: DraftRow): string {
-  return `<li class="draft" data-key="td-${esc(ticketDraftKey(d))}"${draftPanel(d)}><div class="d-head">${itemLink(ctx, d.item)}<span class="d-label">${line(ctx, d.label)}</span>${verdictPill(d)}${pill(d.status, d.status === "draft" ? "blue" : "green")}${d.channel ? pill(d.channel, "teal") : ""}<span class="d-actions">${draftButtons(ctx, d, "", draftUrl(ctx, d))}${moreMenu(
+  return `<li class="draft${d.status === "dropped" ? " is-dropped" : ""}" data-key="td-${esc(ticketDraftKey(d))}"${draftPanel(d)}><div class="d-head">${itemLink(ctx, d.item)}<span class="d-label">${line(ctx, d.label)}</span>${verdictPill(d)}${pill(d.status, DRAFT_TONE[d.status] ?? "green")}${d.channel ? pill(d.channel, "teal") : ""}${stampSpan(draftStamps(ctx, d))}<span class="d-actions">${draftButtons(ctx, d, "", draftUrl(ctx, d))}${moreMenu(
     `menu-td-${ticketDraftKey(d)}`,
     [
       copyId(`${draftOwner(d)}/${d.label}`),
@@ -1236,16 +1283,7 @@ function draftRow(ctx: Ctx, d: DraftRow): string {
         ask: "Label",
         "ask-value": d.label,
       }),
-      ...(d.status === "draft"
-        ? [
-            menuItem("trash", "Remove", {
-              act: "draft-remove",
-              ticket: draftOwner(d),
-              label: d.label,
-              confirm: `Remove draft "${d.label}"?`,
-            }),
-          ]
-        : []),
+      ...draftEnd(d),
     ],
   )}</span></div><div class="d-body md">${markdown(ctx, d.sent_text ?? d.body)}</div>${commentList(ctx, draftComments(ctx, d))}</li>`;
 }
@@ -1641,7 +1679,14 @@ function stepRow(ctx: Ctx, ticket: string, s: StepRow): string {
   const hidden = s.done_at === null ? "" : ' data-tab-panel="all" hidden';
   const doing = isDoing(s) ? pill("doing", "blue") : "";
   const evidence = s.evidence ? linker(ctx)(s.evidence, "↗", "e-ref") : "";
-  return `<li class="${cls}" data-key="s-${s.n}"${hidden}><span class="check" data-n="${s.n}"></span><span class="s-title">${line(ctx, s.title)}</span>${doing}${evidence}${stepMenu(ticket, s)}</li>`;
+  const times = stampSpan(
+    stamps(ctx, [
+      ["added", s.created_at],
+      ["started", s.started_at === s.done_at ? null : s.started_at],
+      ["done", s.done_at],
+    ]),
+  );
+  return `<li class="${cls}" data-key="s-${s.n}"${hidden}><span class="check" data-n="${s.n}"></span><span class="s-title">${line(ctx, s.title)}</span>${doing}${evidence}${times}${stepMenu(ticket, s)}</li>`;
 }
 
 type Folder = { name: string; path: string; files: FileEntry[]; folders: Folder[] };
@@ -1811,11 +1856,19 @@ export function ticketBody(ctx: Ctx, id: string, live: Live): string {
   const itemRows = items.map((i) => {
     const n = itemNeed(ctx, i);
     const panel = itemFinished(i) ? { panel: "all" } : {};
-    return needRow(ctx, { ...n, ticket: null, detach: { id: i.id, ticket: t.id }, ...panel }, pinned.has(n.key));
+    return needRow(
+      ctx,
+      { ...n, ticket: null, detach: { id: i.id, ticket: t.id }, showStamps: true, ...panel },
+      pinned.has(n.key),
+    );
   });
   const waitRows = waits.map((w) => {
     const n = waitNeed(ctx, w);
-    return needRow(ctx, { ...n, ticket: null, ...(w.closed_at === null ? {} : { panel: "all" }) }, pinned.has(n.key));
+    return needRow(
+      ctx,
+      { ...n, ticket: null, showStamps: true, ...(w.closed_at === null ? {} : { panel: "all" }) },
+      pinned.has(n.key),
+    );
   });
   const draftRows = drafts.map((d) => draftRow(ctx, d));
   const own = needs(ctx, [t]).filter(
@@ -1832,7 +1885,7 @@ export function ticketBody(ctx: Ctx, id: string, live: Live): string {
         );
   const noteRows = notes.map(
     (n) =>
-      `<details data-key="note-${esc(n.title)}"${notes.length === 1 ? " open" : ""}><summary>${line(ctx, n.title)}</summary><div class="note-actions">${moreMenu(
+      `<details data-key="note-${esc(n.title)}"${notes.length === 1 ? " open" : ""}><summary>${line(ctx, n.title)}${n.created_at === null ? "" : ` <span class="ts">added ${esc(when(ctx, n.created_at))}</span>`}</summary><div class="note-actions">${moreMenu(
         `menu-note-${n.title}`,
         [
           menuItem("copy", "Copy markdown", { copy: n.body }),

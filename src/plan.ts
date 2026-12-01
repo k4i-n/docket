@@ -150,8 +150,9 @@ function draftState(ctx: Ctx, ref: Ref, until: string | null): RefState {
   const d = one<DraftRow>(ctx.db, "SELECT * FROM draft WHERE id = ?", ref.id);
   if (!d) return gone(ref);
   const owner = draftOwner(d);
-  const doneAt = d.status === "draft" ? null : before(postedIso(ctx, d), until);
-  const state = doneAt !== null ? "sent" : d.match_ref !== null ? "sent?" : "not sent";
+  const doneAt = d.status === "draft" ? null : before(d.dropped_at ?? postedIso(ctx, d), until);
+  const state =
+    d.dropped_at !== null ? "dropped" : doneAt !== null ? "sent" : d.match_ref !== null ? "sent?" : "not sent";
   return {
     ref,
     name: `draft ${d.label}`,

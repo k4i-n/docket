@@ -515,7 +515,7 @@ describe("github", () => {
     const page = await (await fetch(`${server.url}/?part=1`)).text();
     assert.match(
       page,
-      /<li class="need tone-\w+ is-dim" data-key="item-\d+"[^>]*>[\s\S]*?title of 101[\s\S]*?<span class="dim-label">ignored<\/span>[\s\S]*?data-act="item-unignore"/,
+      /<li class="need tone-\w+ is-dim is-done" data-key="item-\d+"[^>]*>[\s\S]*?title of 101[\s\S]*?<span class="dim-label">dropped<\/span>[\s\S]*?data-act="item-unignore"/,
     );
     assert.doesNotMatch(await (await fetch(`${server.url}/settings`)).text(), /Ignored/);
     await docket("item", "unignore", mine);
@@ -531,7 +531,7 @@ describe("github", () => {
     );
     await docket("fetch", "github");
     const page = await (await fetch(`${server.url}/?part=1`)).text();
-    assert.match(page, /<span>Ignore this PR<\/span>/);
+    assert.match(page, /data-act="item-ignore"[^>]*>[\s\S]*?<span>Drop<\/span>/);
     assert.doesNotMatch(page, /Ignore (review requests|my PRs) from/);
     await docket("config", "githubReviewQuery", '"is:pr is:open review-requested:@me -repo:acme/noisy"');
     let needs = await docket("items", "--needs-me");

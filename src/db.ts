@@ -4,7 +4,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { DEFAULTS, REVIEW_ASK, WORKSPACE } from "./config.ts";
 import { DocketError, nowIso, nowTs } from "./util.ts";
 
-export const SCHEMA_VERSION = "31";
+export const SCHEMA_VERSION = "32";
 
 export type Ticket = {
   id: string;
@@ -40,7 +40,14 @@ export type EventRow = {
   source: string;
   ref: string | null;
 };
-export type NoteRow = { ticket_id: string; title: string; body: string; kind: string; position: number };
+export type NoteRow = {
+  ticket_id: string;
+  title: string;
+  body: string;
+  kind: string;
+  position: number;
+  created_at: string | null;
+};
 export type ScriptRow = {
   name: string;
   argv: string;
@@ -71,6 +78,7 @@ export type DraftRow = {
   send_at: string | null;
   internal: number;
   created_at: string | null;
+  dropped_at: string | null;
 };
 export type CommentRow = { draft_id: number; pos: number; path: string; line: number; body: string };
 export type ItemRow = {
@@ -124,6 +132,7 @@ export type WaitRow = {
   pinged_at: string | null;
   closed_at: string | null;
   reopened_at: string | null;
+  dropped_at: string | null;
 };
 export type SourceRow = {
   name: string;
@@ -139,6 +148,7 @@ export type StepRow = {
   title: string;
   done_at: string | null;
   evidence: string | null;
+  created_at: string;
   started_at: string | null;
 };
 export type DayRow = { date: string; resume: string | null; body: string; updated_at: string | null };
@@ -231,11 +241,11 @@ CREATE TABLE ticket(
 CREATE TABLE event(id INTEGER PRIMARY KEY, ticket_id TEXT, ts TEXT, kind TEXT, text TEXT, source TEXT, ref TEXT, created_at TEXT);
 CREATE INDEX event_ticket ON event(ticket_id, ts);
 CREATE TABLE note(id INTEGER PRIMARY KEY, ticket_id TEXT, title TEXT, body TEXT, kind TEXT, position INTEGER, updated_at TEXT,
-  UNIQUE(ticket_id, title));
+  created_at TEXT, UNIQUE(ticket_id, title));
 CREATE TABLE draft(id INTEGER PRIMARY KEY, ticket_id TEXT, label TEXT, body TEXT, status TEXT, channel TEXT, posted_at TEXT,
   sent_text TEXT, sent_ref TEXT, answer TEXT, match_text TEXT, match_ref TEXT, send_at TEXT,
   created_at TEXT, updated_at TEXT, item TEXT, closed_item INTEGER, match_no TEXT,
-  verdict TEXT, match_verdict TEXT, internal INTEGER NOT NULL DEFAULT 0, UNIQUE(ticket_id, label));
+  verdict TEXT, match_verdict TEXT, internal INTEGER NOT NULL DEFAULT 0, dropped_at TEXT, UNIQUE(ticket_id, label));
 ${DRAFT_COMMENT}
 ${DRAFT_ITEM_INDEX}
 CREATE TABLE item(id INTEGER PRIMARY KEY, source TEXT NOT NULL, ref TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, title TEXT,
@@ -246,7 +256,7 @@ CREATE TABLE item(id INTEGER PRIMARY KEY, source TEXT NOT NULL, ref TEXT NOT NUL
 CREATE INDEX item_ticket ON item(ticket_id);
 ${ITEM_FOLD}
 CREATE TABLE wait(id INTEGER PRIMARY KEY, ticket_id TEXT NOT NULL, who TEXT NOT NULL, url TEXT NOT NULL,
-  asked_at TEXT NOT NULL, ping_after TEXT, pinged_at TEXT, closed_at TEXT, reopened_at TEXT);
+  asked_at TEXT NOT NULL, ping_after TEXT, pinged_at TEXT, closed_at TEXT, reopened_at TEXT, dropped_at TEXT);
 ${STEP}
 CREATE TABLE source(name TEXT PRIMARY KEY, cursor TEXT, last_sync TEXT NOT NULL, last_error TEXT, warning TEXT);
 CREATE TABLE day(date TEXT PRIMARY KEY, resume TEXT, body TEXT, updated_at TEXT);
@@ -331,6 +341,16 @@ DELETE FROM config WHERE key = 'reviewAsk';`,
   "28": { to: "29", sql: ITEM_FOLD },
   "29": { to: "30", sql: slackAsPeer },
   "30": { to: "31", sql: (db) => (one(db, "SELECT 1 FROM sqlite_master WHERE name = 'file'") ? "" : FILE) },
+  "31": {
+    to: "32",
+    sql: (db) =>
+      [
+        hasColumn(db, "note", "created_at") ? "" : "ALTER TABLE note ADD COLUMN created_at TEXT;",
+        "UPDATE note SET created_at = updated_at WHERE created_at IS NULL;",
+        hasColumn(db, "draft", "dropped_at") ? "" : "ALTER TABLE draft ADD COLUMN dropped_at TEXT;",
+        hasColumn(db, "wait", "dropped_at") ? "" : "ALTER TABLE wait ADD COLUMN dropped_at TEXT;",
+      ].join("\n"),
+  },
 };
 
 function hasColumn(db: DatabaseSync, table: string, column: string): boolean {

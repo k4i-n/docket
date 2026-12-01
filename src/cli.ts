@@ -39,14 +39,14 @@ write:  set <id> <field> <value> | log <id> <text> [--kind log] [--source agent]
         note <id> <title> (--file <path> | --stdin) [--kind detail] | note-rm <id> <title> | note-mv <id> <title> <new title>
         draft <id | item url> <label> (--file <path> | --stdin) [--channel <c>] [--send-at <when>] [--item <url>]
         [--verdict approve|request_changes|comment] [--comments <json file of [{path, line, body}]>] [--internal]
-        draft-rm <id> <label> (unsent only) | draft-mv <id> <label> <new label>
+        draft-rm <id> <label> (unsent only) | draft-drop <id> <label> | draft-restore <id> <label> | draft-mv <id> <label> <new label>
         draft-later <id> <label> [--for 1h|tomorrow|tomorrow 12:00]
         match <id> <label> --ref <url> (--file | --stdin) | match <id> <label> (yes | no)
         posted <id> <label> [--at <when>] [--channel <c>] [--answer <text>] [--ref <url>] [--file | --stdin] | unposted <id> <label>
         link <id> <url> [--kind <k>] [--title <t>]
         item put --stdin | item close <item>... | item snooze <item> [--for 1d|tomorrow] | item reopen <item> | item attach <item> <id> | item detach <item>
         item ignore <item> | item unignore <item> | item ask <item> <question> | item answer <item> (yes | no) | item unanswer <item>
-        wait <id> <who> <url> [--ping-after 1d] | wait close <wait | url> | wait pinged <wait> [--for 1d|tomorrow] | wait reopen <wait>
+        wait <id> <who> <url> [--ping-after 1d] | wait close <wait | url> | wait pinged <wait> [--for 1d|tomorrow] | wait reopen <wait> | wait drop <wait>
         wait edit <wait> [--who <w>] [--ping-after 1d]
         source <name> [--cursor <c>] [--error <text>] | fetch [source]
         source add <name> --every 5m -- <program> [args] | source remove <name>
@@ -310,6 +310,10 @@ const COMMANDS: Record<string, Handler> = {
   },
   "draft-rm": (a) =>
     c("draft_remove", { id: arg(a, 0, "draft-rm <id> <label>"), label: arg(a, 1, "draft-rm <id> <label>") }),
+  "draft-drop": (a) =>
+    c("draft_drop", { id: arg(a, 0, "draft-drop <id> <label>"), label: arg(a, 1, "draft-drop <id> <label>") }),
+  "draft-restore": (a) =>
+    c("draft_restore", { id: arg(a, 0, "draft-restore <id> <label>"), label: arg(a, 1, "draft-restore <id> <label>") }),
   "draft-mv": (a) => {
     const usage = "draft-mv <id> <label> <new label>";
     return c("draft_rename", { id: arg(a, 0, usage), label: arg(a, 1, usage), to: arg(a, 2, usage) });
@@ -358,6 +362,7 @@ const COMMANDS: Record<string, Handler> = {
     if (a[0] === "pinged")
       return c("wait_pinged", { wait: arg(a, 1, "wait pinged <wait> [--for 1d|tomorrow]"), for: v.for });
     if (a[0] === "reopen") return c("wait_reopen", { wait: arg(a, 1, "wait reopen <wait>") });
+    if (a[0] === "drop") return c("wait_drop", { wait: arg(a, 1, "wait drop <wait>") });
     if (a[0] === "edit") {
       return c("wait_edit", {
         wait: arg(a, 1, "wait edit <wait> [--who <w>] [--ping-after 1d]"),

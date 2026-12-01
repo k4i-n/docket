@@ -443,6 +443,20 @@ export const ROUTES: Route[] = [
     run: (ctx, a) => commands.draftRemove(ctx, str(a, "id"), str(a, "label")),
   },
   {
+    name: "draft_drop",
+    method: "POST",
+    path: "/tickets/{id}/drafts/{label}/drop",
+    about: "Drop a draft that will not be sent; it stays on the ticket as dropped.",
+    run: (ctx, a) => commands.draftDrop(ctx, str(a, "id"), str(a, "label")),
+  },
+  {
+    name: "draft_restore",
+    method: "POST",
+    path: "/tickets/{id}/drafts/{label}/restore",
+    about: "Bring a dropped draft back.",
+    run: (ctx, a) => commands.draftRestore(ctx, str(a, "id"), str(a, "label")),
+  },
+  {
     name: "draft_rename",
     method: "POST",
     path: "/tickets/{id}/drafts/{label}/rename",
@@ -832,6 +846,13 @@ export const ROUTES: Route[] = [
     path: "/waits/{wait}/close",
     about: "Close a wait: the person answered.",
     run: (ctx, a) => waits.closeWait(ctx, str(a, "wait")),
+  },
+  {
+    name: "wait_drop",
+    method: "POST",
+    path: "/waits/{wait}/drop",
+    about: "Stop waiting without an answer.",
+    run: (ctx, a) => waits.dropWait(ctx, str(a, "wait")),
   },
   {
     name: "wait_pinged",
@@ -1231,7 +1252,7 @@ const HUMAN_NOTES: Record<string, (ctx: Ctx, a: Args) => Note | Note[] | null> =
     [str(a, "key"), ...((a.more as string[] | undefined) ?? [])].map((key) => itemNote(ctx, key, "done")),
   item_snooze: (ctx, a) => itemNote(ctx, str(a, "key"), `later (${opt(a, "for") ?? "1d"})`),
   item_reopen: (ctx, a) => itemNote(ctx, str(a, "key"), "back in the list"),
-  item_ignore: (ctx, a) => itemNote(ctx, str(a, "key"), "ignored"),
+  item_ignore: (ctx, a) => itemNote(ctx, str(a, "key"), "dropped"),
   item_unignore: (ctx, a) => itemNote(ctx, str(a, "key"), "shown again"),
   item_answer: (ctx, a) => {
     const i = items.findItem(ctx.db, str(a, "key"));
@@ -1241,11 +1262,14 @@ const HUMAN_NOTES: Record<string, (ctx: Ctx, a: Args) => Note | Note[] | null> =
   item_unanswer: (ctx, a) => itemNote(ctx, str(a, "key"), "answer taken back"),
   wait_close: (ctx, a) => waitNote(ctx, str(a, "wait"), "answered"),
   wait_reopen: (ctx, a) => waitNote(ctx, str(a, "wait"), "waiting again"),
+  wait_drop: (ctx, a) => waitNote(ctx, str(a, "wait"), "dropped"),
   posted: (ctx, a) => draftNote(ctx, a, `sent draft "${str(a, "label")}"`),
   gate_reopen: (_ctx, a) => ({ ticket: str(a, "id"), text: "gate answer taken back" }),
   wait_unpinged: (ctx, a) => waitNote(ctx, str(a, "wait"), "ping taken back"),
   draft_send_at: (ctx, a) => draftNote(ctx, a, `draft "${str(a, "label")}" send time set back`),
   unposted: (ctx, a) => draftNote(ctx, a, `draft "${str(a, "label")}" not sent`),
+  draft_drop: (ctx, a) => draftNote(ctx, a, `dropped draft "${str(a, "label")}"`),
+  draft_restore: (ctx, a) => draftNote(ctx, a, `draft "${str(a, "label")}" back`),
   draft_later: (ctx, a) => draftNote(ctx, a, `send draft "${str(a, "label")}" later (${opt(a, "for") ?? "tomorrow"})`),
   ticket_order: (_ctx, a) => ({
     ticket: str(a, "id"),

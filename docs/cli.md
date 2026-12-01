@@ -43,11 +43,12 @@ Every read takes `--json`. Errors are one line on stderr with exit 1; an unknown
 | `docket note-mv <id> <title> <new title>`, `docket note-rm <id> <title>` | renames or removes a note |
 | `docket file add <id> <src> [--as <path>] [--move]`, `docket file rm <id> <path>` | copies (or moves) a file or folder into the ticket's folder, under its own name or `--as` a path inside it, refusing one that exists; removes a file or folder from it. Both are logged; edits are not |
 | `docket draft-mv <id> <label> <new label>`, `docket draft-rm <id> <label>` | renames a draft, or removes one never sent (a sent draft stays as the record) |
+| `docket draft-drop <id> <label>`, `docket draft-restore <id> <label>` | drops a draft that will not be sent (it stays on the ticket as dropped), or brings it back |
 | `docket item put --stdin` | stores items read from a source, one JSON object per line ([format](sources.md#items-from-connectors)) |
 | `docket item close <item>...`, `docket item snooze <item> [--for 1d|tomorrow]`, `docket item attach <item> <id>`, `docket item detach <item>` | marks items handled, hides one for a while (a change brings it back), attaches one to a ticket, takes one off its ticket (a later fetch does not match it back by id; attach does); `<item>` is the `#` number or the ref |
 | `docket item ask <item> <question>`, `docket item answer <item> (yes \| no)`, `docket item unanswer <item>` | puts a one-line yes/no question on an item (an empty question removes it), answers it, takes the answer back; the question and answer show in `docket items`, the brief and on the item's row. Review requests ask "Review this?" by themselves (No closes them); agents ask other questions (`item_ask`); only the human answers |
-| `docket item ignore <item>`, `docket item unignore <item>` | never shows the item again, whatever changes (it stays in `docket items --all`); to leave out a whole repo, add it to `skipRepos` |
-| `docket wait <id> <who> <url> [--ping-after 1d]`, `docket wait close <wait \| url>` | records a question asked of someone, closes it when they answer |
+| `docket item ignore <item>`, `docket item unignore <item>` | drops the item: never shows it again, whatever changes (it stays in `docket items --all`); to leave out a whole repo, add it to `skipRepos` |
+| `docket wait <id> <who> <url> [--ping-after 1d]`, `docket wait close <wait \| url>`, `docket wait drop <wait>` | records a question asked of someone, closes it when they answer, or drops it when no answer is needed any more |
 | `docket wait edit <wait> [--who <w>] [--ping-after 1d]` | changes who an open wait is on, or when to ping |
 | `docket source <name> [--cursor <c>] [--error <text>]` | records a sync of a source |
 | `docket slack add <workspace>`, `docket slack remove <workspace>` | adds a [Slack workspace](sources.md#sources-docket-fetches-itself) as the source `slack-<workspace>` with the key `slack-<workspace>` (also Settings → Sources), removes one |
