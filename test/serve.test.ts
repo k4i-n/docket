@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { ROUTES } from "../src/api.ts";
@@ -2457,9 +2457,13 @@ describe("ticket items open and all", () => {
 
 describe("lan host", () => {
   type Reply = { status: number; location?: string; cookie?: string; body: string };
-  const get = (base: string, path: string, host: string, cookie = ""): Promise<Reply> =>
+  const get = (base: string, path: string, host: string, cookie = "", agent = ""): Promise<Reply> =>
     new Promise((resolve, reject) => {
-      const headers: Record<string, string> = { host, ...(cookie === "" ? {} : { cookie }) };
+      const headers: Record<string, string> = {
+        host,
+        ...(cookie === "" ? {} : { cookie }),
+        ...(agent === "" ? {} : { "user-agent": agent }),
+      };
       const req = request(`${base}${path}`, { headers }, (res) => {
         let body = "";
         res.on("data", (chunk) => {
@@ -2478,7 +2482,7 @@ describe("lan host", () => {
       req.end();
     });
 
-  test("a phone pairs once by the QR link, which expires in 60 s; signing out all phones cuts it off", async () => {
+  test("each phone pairs once by its own QR, shows in Settings, and signing out all phones cuts every one off", async () => {
     let clock = Date.parse("2026-12-02T09:00:00Z");
     const lan = await serve({
       dbPath: dbFile,
@@ -2488,6 +2492,8 @@ describe("lan host", () => {
       env: process.env,
       fetchers: [],
     });
+    const iphone =
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile Safari/604.1";
     const post = async (path: string) =>
       (await (
         await fetch(`${lan.url}/api/v1${path}`, {
@@ -2495,48 +2501,59 @@ describe("lan host", () => {
           headers: { authorization: `Bearer ${lan.token}`, "content-type": "application/json" },
           body: "{}",
         })
-      ).json()) as { link: string };
-    const phoneRow = async () => {
-      const page = (await get(lan.url, "/settings?part=1", `127.0.0.1:${port}`)).body;
-      return /set-label">Phone<\/span><div class="set-control"><div class="qr-box">(.*?)<\/div>/.exec(page)?.[1];
-    };
+      ).json()) as { link: string; seconds: number; qr: string };
     const port = new URL(lan.url).port;
     const host = `air.test:${port}`;
+    const phoneRow = async () => {
+      const page = (await get(lan.url, "/settings?part=1", `127.0.0.1:${port}`)).body;
+      return /set-label">Phone<\/span><div class="set-control">(.*?)<\/div><\/div><\/div>/.exec(page)?.[1] ?? "";
+    };
     const pathOf = (link: string) => new URL(link).pathname + new URL(link).search;
+    const cookieOf = (reply: Reply) => (reply.cookie ?? "").split(";")[0] ?? "";
     try {
       assert.equal((await get(lan.url, "/", host)).status, 401);
       assert.equal((await get(lan.url, "/pair?code=", host)).status, 401);
       assert.equal((await get(lan.url, "/", "evil.example:80")).status, 403);
-      assert.equal(await phoneRow(), "");
+      assert.match(await phoneRow(), /^<div class="phones" data-phones="0"><div class="pair-actions">/);
+      assert.match(await phoneRow(), /data-act="unpair"[^>]*disabled>Sign out all phones/);
 
-      const { link } = await post("/pair");
-      assert.match(link, new RegExp(`^http://air\\.test:${port}/pair\\?code=[0-9a-f]{32}$`));
-      assert.match((await phoneRow()) ?? "", /^<svg class="qr" /);
+      const first = await post("/pair");
+      assert.match(first.link, new RegExp(`^http://air\\.test:${port}/pair\\?code=[0-9a-f]{32}$`));
+      assert.equal(first.seconds, 60);
+      assert.match(first.qr, /^<svg class="qr" /);
       assert.equal((await get(lan.url, "/pair?code=0123", host)).status, 401);
-      const paired = await get(lan.url, pathOf(link), host);
+      const paired = await get(lan.url, pathOf(first.link), host, "", iphone);
       assert.equal(paired.status, 303);
       assert.equal(paired.location, "/");
       assert.match(paired.cookie ?? "", /^docket_pair=[0-9a-f]{64}; Path=\/; Max-Age=\d+; HttpOnly; SameSite=Lax$/);
       assert.ok(!(paired.cookie ?? "").includes(lan.token));
-      assert.equal((await get(lan.url, pathOf(link), host)).status, 401);
-      assert.equal(await phoneRow(), "");
-      const cookie = (paired.cookie ?? "").split(";")[0] ?? "";
-      const home = await get(lan.url, "/", host, cookie);
+      assert.equal((await get(lan.url, pathOf(first.link), host)).status, 401);
+      const phone = cookieOf(paired);
+      const home = await get(lan.url, "/", host, phone);
       assert.equal(home.status, 200);
       assert.match(home.body, new RegExp(`<meta name="docket-token" content="${lan.token}">`));
       assert.equal((await get(lan.url, "/", host, "docket_pair=wrong")).status, 401);
       assert.equal((await get(lan.url, "/", `127.0.0.1:${port}`)).status, 200);
+      assert.match(
+        await phoneRow(),
+        /data-phones="1"><ul><li>iPhone · Safari<span class="stamps">paired 18:00<\/span><\/li><\/ul>/,
+      );
+
+      const second = cookieOf(await get(lan.url, pathOf((await post("/pair")).link), host));
+      assert.notEqual(second, phone);
+      assert.equal((await get(lan.url, "/", host, phone)).status, 200);
+      assert.equal((await get(lan.url, "/", host, second)).status, 200);
+      assert.match(await phoneRow(), /data-phones="2">.*<li>Browser<span/);
+      assert.equal(statSync(join(dirname(dbFile), "phones.json")).mode & 0o777, 0o600);
 
       const late = await post("/pair");
       clock += 60_000;
       assert.equal((await get(lan.url, pathOf(late.link), host)).status, 401);
 
       await post("/pair/reset");
-      assert.equal((await get(lan.url, "/", host, cookie)).status, 401);
-      const again = await get(lan.url, pathOf((await post("/pair")).link), host);
-      const fresh = (again.cookie ?? "").split(";")[0] ?? "";
-      assert.notEqual(fresh, cookie);
-      assert.equal((await get(lan.url, "/", host, fresh)).status, 200);
+      assert.equal((await get(lan.url, "/", host, phone)).status, 401);
+      assert.equal((await get(lan.url, "/", host, second)).status, 401);
+      assert.match(await phoneRow(), /data-phones="0">/);
     } finally {
       await lan.close();
     }

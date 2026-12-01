@@ -50,9 +50,9 @@ import { series, span } from "./horizon.ts";
 import { type IntervalKey, intervalText, KEEP_RANGE, ladder, minutes } from "./intervals.ts";
 import { folds, KIND_NAME } from "./items.ts";
 import { esc, renderLine, renderMarkdown } from "./markdown.ts";
+import type { Phone } from "./phones.ts";
 import { pins } from "./pins.ts";
 import * as plan from "./plan.ts";
-import { qrSvg } from "./qr.ts";
 import { sections } from "./scripts.ts";
 import { teamOf, workspaceOf, workspacesByTeam } from "./slackteam.ts";
 import { isDoing, progress } from "./steps.ts";
@@ -79,7 +79,7 @@ export type DbInfo = {
   schema: string;
   backupFolder: string;
   backups: Backup[];
-  phone: { link: string | null } | null;
+  phones: Phone[] | null;
 };
 
 type Tone = "red" | "orange" | "amber" | "green" | "teal" | "blue" | "violet" | "grey";
@@ -2172,9 +2172,14 @@ function addSourceRow(): string {
   );
 }
 
-function phoneRow(link: string | null): string {
-  const qr = `<div class="qr-box">${link === null ? "" : qrSvg(link)}</div>`;
-  return `${qr}<div class="pair-actions">${button("Pair a phone", { act: "pair" })}${button("Sign out all phones", { act: "unpair", confirm: "Sign out every paired phone?" })}</div>`;
+function phoneRow(ctx: Ctx, phones: Phone[]): string {
+  const list = phones.map((p) => `<li>${esc(p.name)}${stampSpan(`paired ${when(ctx, p.paired_at)}`)}</li>`).join("");
+  const signOut = button(
+    "Sign out all phones",
+    { act: "unpair", confirm: "Sign out every paired phone?" },
+    { disabled: phones.length === 0 },
+  );
+  return `<div class="phones" data-phones="${phones.length}">${list === "" ? "" : `<ul>${list}</ul>`}<div class="pair-actions">${button("Pair a phone", { act: "pair" })}${signOut}</div></div>`;
 }
 
 function lastBackup(ctx: Ctx, newest: Backup | undefined): string {
@@ -2295,7 +2300,7 @@ ${section(
   row("Path", `<code class="path">${esc(db.path)}</code>${button("Copy", { copy: db.path })}`) +
     row("Size", esc(size(db.size))) +
     row("Schema", `v${esc(db.schema)}`) +
-    (db.phone === null ? "" : row("Phone", phoneRow(db.phone.link))) +
+    (db.phones === null ? "" : row("Phone", phoneRow(ctx, db.phones))) +
     row("Backup", toggle("autoBackup", c.autoBackup)) +
     row("Every", intervalSlider("backupEvery", c.backupEvery), !c.autoBackup) +
     row(

@@ -2050,25 +2050,54 @@ button.n-caret {
   min-width: 0;
   flex: 1;
 }
-.set-control:has(> .qr-box) {
-  flex-wrap: wrap;
+.phones {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
 }
-.qr-box {
-  width: 168px;
-  height: 168px;
-  flex: none;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  overflow: hidden;
+.phones ul {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0 0;
+}
+.phones li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  line-height: 28px;
 }
 .pair-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
+}
+.pair-dialog {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--text);
+  padding: 20px;
+  box-shadow: var(--shadow);
+}
+.pair-dialog::backdrop {
+  background: rgb(0 0 0 / 40%);
 }
 .qr {
   display: block;
-  width: 100%;
-  height: 100%;
+  width: 240px;
+  height: 240px;
+  border-radius: 6px;
+}
+.pair-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 16px;
+}
+.pair-count {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 .path {
   font:
