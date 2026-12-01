@@ -800,7 +800,16 @@ const GROUPS: Group[] = [
 const PINNED_GROUP: Group = { key: "pinned", label: "Pinned", tone: "violet", verbs: [] };
 const OTHER_GROUP: Group = { key: "other", label: "Other", tone: "grey", verbs: [] };
 
-const PR_TABS: Record<string, string> = { Draft: "draft", "In review": "review", Merged: "", Linked: "" };
+const PR_TABS: Record<string, string> = {
+  "Fix PR": "fix",
+  "In review": "review",
+  Comments: "review",
+  Draft: "draft",
+  Merged: "",
+  Closed: "",
+  Linked: "",
+};
+const PR_TAB_LABEL: Record<string, string> = { open: "Approved", fix: "Fix PR", review: "In review", draft: "Draft" };
 
 function needPanel(n: Need, prs: boolean): string | undefined {
   if (n.dim !== null) return undefined;
@@ -812,10 +821,13 @@ function needPanel(n: Need, prs: boolean): string | undefined {
 
 function needTabs(g: Group, rows: Need[]): Tab[] {
   const active = rows.filter((n) => n.dim === null);
-  const tabs = [{ name: "open", label: "Open", count: active.filter((n) => PR_TABS[n.verb] === undefined).length }];
-  if (g.key === "prs")
-    for (const [verb, name] of Object.entries(PR_TABS).filter(([, tab]) => tab !== ""))
-      tabs.push({ name, label: verb, count: active.filter((n) => n.verb === verb).length });
+  const tabOf = (n: Need) => PR_TABS[n.verb] ?? "open";
+  const names = g.key === "prs" ? Object.keys(PR_TAB_LABEL) : ["open"];
+  const tabs = names.map((name) => ({
+    name,
+    label: g.key === "prs" ? (PR_TAB_LABEL[name] ?? name) : "Open",
+    count: active.filter((n) => tabOf(n) === name).length,
+  }));
   return [...tabs, { name: "all", label: "All", count: rows.length }];
 }
 

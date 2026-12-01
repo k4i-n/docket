@@ -219,7 +219,7 @@ describe("serve", () => {
       [
         pr(301, "draft", false),
         pr(302, "in review", false),
-        pr(303, "commented", true),
+        pr(303, "commented", false),
         pr(304, "changes requested", true),
         pr(305, "approved", true),
         pr(306, "merged", false),
@@ -241,8 +241,9 @@ describe("serve", () => {
     assert.deepEqual(row(305), ["green", "Approved"]);
     assert.deepEqual(row(306), ["violet", "Merged"]);
     assert.deepEqual(row(307), ["grey", "Linked"]);
-    assert.match(html, new RegExp(`data-needs-count="${before + 3}"`));
-    assert.deepEqual(tabCounts(card, "needs-prs"), { open: 3, draft: 1, review: 1, all: 8 });
+    assert.match(html, new RegExp(`data-needs-count="${before + 2}"`));
+    assert.deepEqual(tabCounts(card, "needs-prs"), { open: 1, fix: 1, review: 2, draft: 1, all: 8 });
+    assert.match(card, /data-tab="open" aria-selected="true">Approved <b>1<\/b>/);
     assert.match(
       card,
       /data-tab-panel="all" hidden>\s*<span class="n-caret"><\/span>\s*<span class="need-main">[\s\S]*?>pr 306</,
@@ -261,7 +262,15 @@ describe("serve", () => {
     );
     assert.match(
       card,
-      /data-tab-panel="open all">\s*<span class="n-caret"><\/span>\s*<span class="need-main">[\s\S]*?>pr 303</,
+      /data-tab-panel="review all" hidden>\s*<span class="n-caret"><\/span>\s*<span class="need-main">[\s\S]*?>pr 303</,
+    );
+    assert.match(
+      card,
+      /data-tab-panel="fix all" hidden>\s*<span class="n-caret"><\/span>\s*<span class="need-main">[\s\S]*?>pr 304</,
+    );
+    assert.match(
+      card,
+      /data-tab-panel="open all">\s*<span class="n-caret"><\/span>\s*<span class="need-main">[\s\S]*?>pr 305</,
     );
   });
 
