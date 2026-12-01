@@ -72,7 +72,14 @@ export type Live = {
   agentBusy: boolean;
   sources: { name: string; running: boolean }[];
 };
-export type DbInfo = { path: string; size: number; schema: string; backupFolder: string; backups: Backup[] };
+export type DbInfo = {
+  path: string;
+  size: number;
+  schema: string;
+  backupFolder: string;
+  backups: Backup[];
+  pair: string | null;
+};
 
 type Tone = "red" | "orange" | "amber" | "green" | "teal" | "blue" | "violet" | "grey";
 type Data = Record<string, string | number>;
@@ -2282,6 +2289,9 @@ ${section(
   row("Path", `<code class="path">${esc(db.path)}</code>${button("Copy", { copy: db.path })}`) +
     row("Size", esc(size(db.size))) +
     row("Schema", `v${esc(db.schema)}`) +
+    (db.pair === null
+      ? ""
+      : row("Phone", `<code class="path">${esc(db.pair)}</code>${button("Copy", { copy: db.pair })}`)) +
     row("Backup", toggle("autoBackup", c.autoBackup)) +
     row("Every", intervalSlider("backupEvery", c.backupEvery), !c.autoBackup) +
     row(
