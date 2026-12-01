@@ -68,7 +68,7 @@ write:  set <id> <field> <value> | log <id> <text> [--kind log] [--source agent]
         config <key> <json>
 backup: backup | backups | restore <name>
 import: import --root <dir> [--apply]
-serve:  serve [--port 7420] | service install [--port 7420] | service status | service uninstall
+serve:  serve [--port 7420] [--lan-host <name>.local] | service install [--port 7420] [--lan-host <name>.local] | service status | service uninstall
         mcp-headers (the Authorization header for an MCP client's headersHelper)`;
 
 const OPTIONS = {
@@ -113,6 +113,7 @@ const OPTIONS = {
   for: { type: "string" },
   who: { type: "string" },
   port: { type: "string" },
+  "lan-host": { type: "string" },
   dir: { type: "string" },
   since: { type: "string" },
   time: { type: "string" },
@@ -162,6 +163,7 @@ type Values = {
   for?: string;
   who?: string;
   port?: string;
+  "lan-host"?: string;
   dir?: string;
   since?: string;
   time?: string;
@@ -510,14 +512,25 @@ function report(io: Io, error: unknown): void {
   io.stderr(error instanceof DocketError ? message : `error: ${message.split("\n")[0]}`);
 }
 
+function lanHost(values: Values): string | null {
+  const value = values["lan-host"];
+  if (value === undefined) return null;
+  if (!/^[a-z0-9][a-z0-9.-]*$/i.test(value)) throw new DocketError(`--lan-host takes a host name, not ${value}`);
+  return value.toLowerCase();
+}
+
 function startServer(values: Values, io: Io): number {
   const fail = (error: unknown) => {
     report(io, error);
     process.exitCode = 1;
   };
   try {
-    serve({ dbPath: dbPath(values.db, io.env), port: port(values), now: io.now, env: io.env }).then(
-      (server) => io.stdout(`docket on ${server.url}`),
+    const lan = lanHost(values);
+    serve({ dbPath: dbPath(values.db, io.env), port: port(values), lanHost: lan, now: io.now, env: io.env }).then(
+      (server) =>
+        io.stdout(
+          `docket on ${server.url}${lan === null ? "" : `, and http://${lan}:${new URL(server.url).port} for paired devices`}`,
+        ),
       fail,
     );
   } catch (error) {
@@ -538,6 +551,7 @@ function runService(args: string[], values: Values, io: Io): number {
         cli: fileURLToPath(import.meta.url),
         dbFile: dbPath(values.db, io.env),
         port: port(values),
+        lanHost: lanHost(values),
         path: io.env.PATH ?? "",
       });
     } else if (sub === "status") result = service.status(sys);

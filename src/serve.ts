@@ -35,6 +35,7 @@ import {
 export type ServeOptions = {
   dbPath: string;
   port: number;
+  lanHost?: string | null;
   now: () => Date;
   env: NodeJS.ProcessEnv;
   autoSyncCheckMs?: number;
@@ -70,6 +71,24 @@ const STATIC: Record<string, { type: string; body: string }> = {
   "/app.css": { type: "text/css", body: readFileSync(new URL("./web/app.css", import.meta.url), "utf8") },
   "/app.js": { type: "text/javascript", body: readFileSync(new URL("./web/app.js", import.meta.url), "utf8") },
 };
+
+const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
+const PAIR_COOKIE = "docket_pair";
+const PAIR_AGE_S = 365 * 86_400;
+
+function cookie(req: IncomingMessage, name: string): string {
+  for (const part of (req.headers.cookie ?? "").split(";")) {
+    const [key, ...value] = part.trim().split("=");
+    if (key === name) return value.join("=");
+  }
+  return "";
+}
+
+function same(given: string, want: string): boolean {
+  const a = Buffer.from(given);
+  const b = Buffer.from(want);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
 
 function send(
   res: ServerResponse,
@@ -369,9 +388,28 @@ export function serve(options: ServeOptions): Promise<Server> {
   }
 
   function authorized(req: IncomingMessage): boolean {
-    const given = Buffer.from(req.headers.authorization ?? "");
-    const want = Buffer.from(`Bearer ${token}`);
-    return given.length === want.length && timingSafeEqual(given, want);
+    return same(req.headers.authorization ?? "", `Bearer ${token}`);
+  }
+
+  const lanHost = options.lanHost ?? null;
+  const pairLink = () => (lanHost === null ? null : `http://${lanHost}:${port}/pair?key=${token}`);
+
+  function admitted(req: IncomingMessage, res: ServerResponse, url: URL): boolean {
+    const host = req.headers.host ?? "";
+    if (host === `127.0.0.1:${port}` || host === `localhost:${port}`) {
+      if (LOOPBACK.has(req.socket.remoteAddress ?? "")) return true;
+    } else if (lanHost !== null && host === `${lanHost}:${port}`) {
+      if (url.pathname === "/pair" && same(url.searchParams.get("key") ?? "", token)) {
+        const set = `${PAIR_COOKIE}=${token}; Path=/; Max-Age=${PAIR_AGE_S}; HttpOnly; SameSite=Lax`;
+        res.writeHead(303, { location: "/", "set-cookie": set, "cache-control": "no-store" }).end();
+        return false;
+      }
+      if (same(cookie(req, PAIR_COOKIE), token)) return true;
+      send(res, 401, "text/plain", "not paired: open the pairing link from docket Settings on this device");
+      return false;
+    }
+    send(res, 403, "text/plain", "forbidden host");
+    return false;
   }
 
   async function api(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
@@ -502,12 +540,8 @@ export function serve(options: ServeOptions): Promise<Server> {
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const host = req.headers.host ?? "";
-    if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) {
-      send(res, 403, "text/plain", "forbidden host");
-      return;
-    }
-    const url = new URL(req.url ?? "/", `http://${host}`);
+    const url = new URL(req.url ?? "/", "http://docket");
+    if (!admitted(req, res, url)) return;
     const part = url.searchParams.has("part");
 
     if (req.method === "GET" && url.pathname === "/events") {
@@ -553,6 +587,7 @@ export function serve(options: ServeOptions): Promise<Server> {
               backupFolder: folder(),
               backups: listBackups(folder()),
               schema: schema ?? SCHEMA_VERSION,
+              pair: pairLink(),
             },
             fetching(c, runner),
             { ...awayState(c), hasUrl: away.hasUrl, command: webhookCommand(sys.platform) },
@@ -622,7 +657,7 @@ export function serve(options: ServeOptions): Promise<Server> {
       watch.close();
       reject(error);
     });
-    server.listen(options.port, "127.0.0.1", () => {
+    server.listen(options.port, lanHost === null ? "127.0.0.1" : "::", () => {
       port = (server.address() as AddressInfo).port;
       resolve({ url: `http://127.0.0.1:${port}`, token, close });
     });

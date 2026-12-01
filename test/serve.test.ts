@@ -1442,6 +1442,11 @@ describe("serve", () => {
     assert.equal((await call("POST", "/items/1/close", {}, "wrong")).status, 401);
   });
 
+  test("without --lan-host the dashboard has no phone link and a LAN name is refused", async () => {
+    assert.equal(await rawGet("/", `air.test:${new URL(server.url).port}`), 403);
+    assert.doesNotMatch(await (await fetch(`${server.url}/settings?part=1`)).text(), /set-label">Phone</);
+  });
+
   test("the token is kept in a file only the user can read and survives a restart", async () => {
     const file = join(dir, "token");
     assert.equal(statSync(file).mode & 0o777, 0o600);
@@ -2447,6 +2452,65 @@ describe("ticket items open and all", () => {
     for (const title of ["merged pr", "closed pr", "reviewed", "handled"]) assert.ok(onlyAll(title), title);
     for (const title of ["open pr", "asks", "spec doc"]) assert.ok(!onlyAll(title), title);
     assert.match(await docket(["ticket", "ENG-7"]), /items: 3 open, 1 need you/);
+  });
+});
+
+describe("lan host", () => {
+  type Reply = { status: number; location?: string; cookie?: string; body: string };
+  const get = (base: string, path: string, host: string, cookie = ""): Promise<Reply> =>
+    new Promise((resolve, reject) => {
+      const headers: Record<string, string> = { host, ...(cookie === "" ? {} : { cookie }) };
+      const req = request(`${base}${path}`, { headers }, (res) => {
+        let body = "";
+        res.on("data", (chunk) => {
+          body += chunk;
+        });
+        res.on("end", () =>
+          resolve({
+            status: res.statusCode ?? 0,
+            ...(res.headers.location === undefined ? {} : { location: res.headers.location }),
+            ...(res.headers["set-cookie"] === undefined ? {} : { cookie: res.headers["set-cookie"][0] }),
+            body,
+          }),
+        );
+      });
+      req.on("error", reject);
+      req.end();
+    });
+
+  test("a device on the LAN name needs the pairing link once, then reads and acts like the Mac", async () => {
+    const lan = await serve({
+      dbPath: dbFile,
+      port: 0,
+      lanHost: "air.test",
+      now: () => new Date(),
+      env: process.env,
+      fetchers: [],
+    });
+    try {
+      const port = new URL(lan.url).port;
+      const host = `air.test:${port}`;
+      assert.equal((await get(lan.url, "/", host)).status, 401);
+      assert.equal((await get(lan.url, "/pair?key=wrong", host)).status, 401);
+      assert.equal((await get(lan.url, "/", "evil.example:80")).status, 403);
+      const paired = await get(lan.url, `/pair?key=${lan.token}`, host);
+      assert.equal(paired.status, 303);
+      assert.equal(paired.location, "/");
+      assert.match(paired.cookie ?? "", /^docket_pair=[^;]+; Path=\/; Max-Age=\d+; HttpOnly; SameSite=Lax$/);
+      const cookie = (paired.cookie ?? "").split(";")[0] ?? "";
+      const home = await get(lan.url, "/", host, cookie);
+      assert.equal(home.status, 200);
+      assert.match(home.body, new RegExp(`<meta name="docket-token" content="${lan.token}">`));
+      assert.equal((await get(lan.url, "/", host, "docket_pair=wrong")).status, 401);
+      assert.equal((await get(lan.url, "/", `127.0.0.1:${port}`)).status, 200);
+      const settings = await get(lan.url, "/settings?part=1", `127.0.0.1:${port}`);
+      assert.match(
+        settings.body,
+        new RegExp(`set-label">Phone</span>[\\s\\S]*?http://air.test:${port}/pair\\?key=${lan.token}`),
+      );
+    } finally {
+      await lan.close();
+    }
   });
 });
 
