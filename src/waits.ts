@@ -114,7 +114,9 @@ export function unpinged(ctx: Ctx, key: string, pingAfter: string | null, pinged
 
 export function reopenWait(ctx: Ctx, key: string): Result {
   const w = openWait(ctx, key);
-  ctx.db.prepare("UPDATE wait SET closed_at = NULL, reopened_at = ? WHERE id = ?").run(nowIso(ctx.now), w.id);
+  ctx.db
+    .prepare("UPDATE wait SET closed_at = NULL, dropped_at = NULL, reopened_at = ? WHERE id = ?")
+    .run(nowIso(ctx.now), w.id);
   return { text: `wait #${w.id} reopened`, json: { id: w.id } };
 }
 
@@ -128,6 +130,14 @@ export function closeWait(ctx: Ctx, key: string): Result {
     for (const w of rows) ctx.db.prepare("UPDATE wait SET closed_at = ? WHERE id = ?").run(at, w.id);
   });
   return { text: `closed ${rows.map((w) => `#${w.id}`).join(", ")}`, json: rows.map((w) => w.id) };
+}
+
+export function dropWait(ctx: Ctx, key: string): Result {
+  const w = openWait(ctx, key);
+  if (w.closed_at !== null) throw new DocketError(`wait #${w.id} is closed`);
+  const at = nowIso(ctx.now);
+  ctx.db.prepare("UPDATE wait SET closed_at = ?, dropped_at = ? WHERE id = ?").run(at, at, w.id);
+  return { text: `wait #${w.id} dropped`, json: { id: w.id } };
 }
 
 export function waits(ctx: Ctx, due: boolean): Result {

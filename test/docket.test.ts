@@ -777,6 +777,29 @@ describe("edit notes, drafts and steps", () => {
     assert.deepEqual(sql("SELECT key FROM pin"), []);
   });
 
+  test("a dropped draft stays as dropped, leaves the open list and comes back on restore or a new save", async () => {
+    await ok("ticket-new", "ENG-42", "Sync sessions");
+    stdin = "Can we drop the old table?";
+    await ok("draft", "ENG-42", "M1", "--stdin");
+    assert.equal(await ok("draft-drop", "ENG-42", "M1"), 'ENG-42 draft "M1" dropped');
+    assert.deepEqual(sql("SELECT status, dropped_at FROM draft"), [
+      { status: "dropped", dropped_at: "2026-07-31T05:20:00.000Z" },
+    ]);
+    assert.equal(await ok("drafts"), "no open drafts");
+    assert.doesNotMatch(await ok("drafts", "ENG-42"), /wording pending/);
+    assert.match((await docket("draft-drop", "ENG-42", "M1")).err, /already dropped/);
+    assert.match((await docket("unposted", "ENG-42", "M1")).err, /is not sent/);
+    assert.equal(await ok("draft-restore", "ENG-42", "M1"), 'ENG-42 draft "M1" restored');
+    assert.deepEqual(sql("SELECT status, dropped_at FROM draft"), [{ status: "draft", dropped_at: null }]);
+    assert.match((await docket("draft-restore", "ENG-42", "M1")).err, /is not dropped/);
+    await ok("draft-drop", "ENG-42", "M1");
+    await ok("draft", "ENG-42", "M1", "--stdin");
+    assert.deepEqual(sql("SELECT status, dropped_at FROM draft"), [{ status: "draft", dropped_at: null }]);
+    await ok("draft-drop", "ENG-42", "M1");
+    await ok("draft-rm", "ENG-42", "M1");
+    assert.deepEqual(sql("SELECT label FROM draft"), []);
+  });
+
   test("steps are inserted, edited, undone and removed, and stay numbered 1 to n", async () => {
     await ok("ticket-new", "ENG-42", "Sync sessions");
     await ok("step", "add", "ENG-42", "read the code");
@@ -935,6 +958,19 @@ describe("detach and wait edit", () => {
 });
 
 describe("waits", () => {
+  test("a dropped wait closes without an answer and reopens as a plain open wait", async () => {
+    await ok("ticket-new", "ENG-42", "Sync sessions");
+    await ok("wait", "ENG-42", "Ana", "https://acme.slack.com/archives/C1/p1");
+    assert.equal(await ok("wait", "drop", "1"), "wait #1 dropped");
+    assert.deepEqual(sql("SELECT closed_at, dropped_at FROM wait"), [
+      { closed_at: "2026-07-31T05:20:00.000Z", dropped_at: "2026-07-31T05:20:00.000Z" },
+    ]);
+    assert.equal(await ok("waits"), "no open waits");
+    assert.match((await docket("wait", "drop", "1")).err, /wait #1 is closed/);
+    await ok("wait", "reopen", "1");
+    assert.deepEqual(sql("SELECT closed_at, dropped_at FROM wait"), [{ closed_at: null, dropped_at: null }]);
+  });
+
   test("a wait shows ping now once its time passes and closes by number or url", async () => {
     await imported();
     const thread = "https://acme.slack.com/archives/C1/p1763011200";
@@ -1419,7 +1455,7 @@ describe("db", () => {
     db.close();
     assert.throws(
       () => serve({ dbPath: dbFile, port: 0, now: () => now, env: {}, fetchers: [] }),
-      /has schema v1, this docket needs v31: move the file aside and re-import/,
+      /has schema v1, this docket needs v32: move the file aside and re-import/,
     );
     server = await serve({ dbPath: join(dir, "other.db"), port: 0, now: () => now, env: {}, fetchers: [] });
   });

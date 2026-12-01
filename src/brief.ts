@@ -48,7 +48,7 @@ export function brief(ctx: Ctx): Result {
   const drafts = all<DraftRow>(ctx.db, "SELECT * FROM draft WHERE status = 'draft' ORDER BY ticket_id, label");
   const pending = all<DraftRow>(
     ctx.db,
-    "SELECT * FROM draft WHERE status != 'draft' AND sent_text IS NULL ORDER BY ticket_id, label",
+    "SELECT * FROM draft WHERE status NOT IN ('draft', 'dropped') AND sent_text IS NULL ORDER BY ticket_id, label",
   );
   const waits = all<WaitRow>(ctx.db, "SELECT * FROM wait WHERE closed_at IS NULL ORDER BY asked_at, id");
   const items = all<ItemRow>(ctx.db, "SELECT * FROM item WHERE closed_at IS NULL ORDER BY changed_at DESC, id DESC");

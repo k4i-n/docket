@@ -616,7 +616,7 @@ export function drafts(ctx: Ctx, id: string | undefined): Result {
       ? all<DraftRow>(ctx.db, "SELECT * FROM draft WHERE item = ? ORDER BY id", owner.item)
       : all<DraftRow>(ctx.db, "SELECT * FROM draft WHERE ticket_id = ? ORDER BY id", owner.ticket);
   const lines = rows.map((d) => {
-    const pending = d.status !== "draft" && d.sent_text === null ? "wording pending" : null;
+    const pending = d.status !== "draft" && d.status !== "dropped" && d.sent_text === null ? "wording pending" : null;
     const proposed = d.match_ref === null ? null : "match proposed";
     const comments = draftComments(ctx.db, d.id).length;
     const review =
@@ -860,10 +860,10 @@ export function note(ctx: Ctx, id: string, title: string, body: string, kind: st
     one<{ p: number | null }>(ctx.db, "SELECT max(position) AS p FROM note WHERE ticket_id = ?", id)?.p ?? -1;
   ctx.db
     .prepare(
-      `INSERT INTO note(ticket_id, title, body, kind, position, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+      `INSERT INTO note(ticket_id, title, body, kind, position, updated_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(ticket_id, title) DO UPDATE SET body = excluded.body, kind = excluded.kind, updated_at = excluded.updated_at`,
     )
-    .run(id, title, body, kind, position + 1, nowIso(ctx.now));
+    .run(id, title, body, kind, position + 1, nowIso(ctx.now), nowIso(ctx.now));
   touch(ctx, id);
   return { text: `${id} note "${title}" saved (${body.length} chars)`, json: { ticket_id: id, title, kind } };
 }
@@ -897,7 +897,8 @@ export function noteRename(ctx: Ctx, id: string, title: string, to: string): Res
 
 export function draftRemove(ctx: Ctx, id: string, label: string): Result {
   const draft = getDraft(ctx, id, label);
-  if (draft.status !== "draft") throw new DocketError(`draft "${label}" on ${id} was sent; it stays as the record`);
+  if (draft.status !== "draft" && draft.status !== "dropped")
+    throw new DocketError(`draft "${label}" on ${id} was sent; it stays as the record`);
   transaction(ctx.db, () => {
     ctx.db.prepare("DELETE FROM draft_comment WHERE draft_id = ?").run(draft.id);
     ctx.db.prepare("DELETE FROM draft WHERE id = ?").run(draft.id);
@@ -907,9 +908,31 @@ export function draftRemove(ctx: Ctx, id: string, label: string): Result {
   return { text: `${id} draft "${label}" removed`, json: { ticket_id: id, label } };
 }
 
+export function draftDrop(ctx: Ctx, id: string, label: string): Result {
+  const draft = getDraft(ctx, id, label);
+  if (draft.status !== "draft") throw new DocketError(`draft "${label}" on ${id} is already ${draft.status}`);
+  const at = nowIso(ctx.now);
+  ctx.db
+    .prepare("UPDATE draft SET status = 'dropped', dropped_at = ?, updated_at = ? WHERE id = ?")
+    .run(at, at, draft.id);
+  touch(ctx, draft.ticket_id);
+  return { text: `${id} draft "${label}" dropped`, json: { ticket_id: id, label, status: "dropped" } };
+}
+
+export function draftRestore(ctx: Ctx, id: string, label: string): Result {
+  const draft = getDraft(ctx, id, label);
+  if (draft.status !== "dropped") throw new DocketError(`draft "${label}" on ${id} is not dropped`);
+  ctx.db
+    .prepare("UPDATE draft SET status = 'draft', dropped_at = NULL, updated_at = ? WHERE id = ?")
+    .run(nowIso(ctx.now), draft.id);
+  touch(ctx, draft.ticket_id);
+  return { text: `${id} draft "${label}" restored`, json: { ticket_id: id, label, status: "draft" } };
+}
+
 export function unposted(ctx: Ctx, id: string, label: string): Result {
   const draft = getDraft(ctx, id, label);
-  if (draft.status === "draft") throw new DocketError(`draft "${label}" on ${id} is not sent`);
+  if (draft.status === "draft" || draft.status === "dropped")
+    throw new DocketError(`draft "${label}" on ${id} is not sent`);
   transaction(ctx.db, () => {
     ctx.db
       .prepare(
@@ -1019,7 +1042,7 @@ export function draft(
         .prepare(
           `UPDATE draft SET body = ?, status = 'draft', item = ?, channel = coalesce(?, channel), send_at = ?, verdict = ?,
              internal = ?, posted_at = NULL, sent_text = NULL, sent_ref = NULL, answer = NULL, match_text = NULL, match_ref = NULL,
-             match_verdict = NULL, closed_item = NULL, updated_at = ? WHERE id = ?`,
+             match_verdict = NULL, closed_item = NULL, dropped_at = NULL, updated_at = ? WHERE id = ?`,
         )
         .run(
           body,
