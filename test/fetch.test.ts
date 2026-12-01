@@ -228,8 +228,8 @@ describe("github", () => {
       "approved",
     ]);
     const needs = await docket("items", "--needs-me");
-    assert.doesNotMatch(needs, /title of 20[12]/);
-    assert.match(needs, /title of 203/);
+    assert.doesNotMatch(needs, /title of 20[123]/);
+    assert.match(needs, /title of 204/);
     const query = (calls.find((c) => c[1] === "api") ?? []).join(" ");
     assert.match(query, /isDraft/);
     assert.match(query, /latestReviews\(first: 20\) \{ nodes \{ state author \{ login \} \} \}/);

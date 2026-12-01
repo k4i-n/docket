@@ -122,7 +122,7 @@ export function prState(pr: Pr): { state: string; needsMe: boolean } {
   if (checks === "FAILURE" || checks === "ERROR") return { state: "checks failing", needsMe: true };
   if (pr.reviewDecision === "APPROVED") return { state: "approved", needsMe: true };
   if (pr.isDraft) return { state: "draft", needsMe: false };
-  if (pr.latestReviews?.nodes.some((r) => r.state === "COMMENTED")) return { state: "commented", needsMe: true };
+  if (pr.latestReviews?.nodes.some((r) => r.state === "COMMENTED")) return { state: "commented", needsMe: false };
   return { state: "in review", needsMe: false };
 }
 
