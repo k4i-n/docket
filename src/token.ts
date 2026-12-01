@@ -7,6 +7,16 @@ export function tokenPath(dbFile: string): string {
   return join(dirname(dbFile), "token");
 }
 
+export function phoneKeyPath(dbFile: string): string {
+  return join(dirname(dbFile), "phone-key");
+}
+
+export function newToken(path: string): string {
+  const token = randomBytes(32).toString("hex");
+  writeFileSync(path, `${token}\n`, { mode: 0o600 });
+  return token;
+}
+
 export function loadToken(path: string): string {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   try {

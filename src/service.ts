@@ -110,7 +110,7 @@ export function install(sys: System, spec: ServiceSpec): Result {
   const loaded = sys.launchctl(["bootstrap", domain, file]);
   if (loaded.code !== 0) throw new DocketError(`launchctl bootstrap failed: ${loaded.out}`);
   const url = `http://127.0.0.1:${spec.port}`;
-  const lan = spec.lanHost === null ? "" : ` (paired devices: http://${spec.lanHost}:${spec.port}, link in Settings)`;
+  const lan = spec.lanHost === null ? "" : ` (paired phones: http://${spec.lanHost}:${spec.port}, QR in Settings)`;
   return {
     text: `docket runs at login and restarts if it stops: ${url}${lan}, log ${logPath(spec.dbFile)}`,
     json: { label: LABEL, plist: file, url, log: logPath(spec.dbFile) },

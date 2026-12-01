@@ -2478,36 +2478,65 @@ describe("lan host", () => {
       req.end();
     });
 
-  test("a device on the LAN name needs the pairing link once, then reads and acts like the Mac", async () => {
+  test("a phone pairs once by the QR link, which expires in 60 s; signing out all phones cuts it off", async () => {
+    let clock = Date.parse("2026-12-02T09:00:00Z");
     const lan = await serve({
       dbPath: dbFile,
       port: 0,
       lanHost: "air.test",
-      now: () => new Date(),
+      now: () => new Date(clock),
       env: process.env,
       fetchers: [],
     });
+    const post = async (path: string) =>
+      (await (
+        await fetch(`${lan.url}/api/v1${path}`, {
+          method: "POST",
+          headers: { authorization: `Bearer ${lan.token}`, "content-type": "application/json" },
+          body: "{}",
+        })
+      ).json()) as { link: string };
+    const phoneRow = async () => {
+      const page = (await get(lan.url, "/settings?part=1", `127.0.0.1:${port}`)).body;
+      return /set-label">Phone<\/span><div class="set-control"><div class="qr-box">(.*?)<\/div>/.exec(page)?.[1];
+    };
+    const port = new URL(lan.url).port;
+    const host = `air.test:${port}`;
+    const pathOf = (link: string) => new URL(link).pathname + new URL(link).search;
     try {
-      const port = new URL(lan.url).port;
-      const host = `air.test:${port}`;
       assert.equal((await get(lan.url, "/", host)).status, 401);
-      assert.equal((await get(lan.url, "/pair?key=wrong", host)).status, 401);
+      assert.equal((await get(lan.url, "/pair?code=", host)).status, 401);
       assert.equal((await get(lan.url, "/", "evil.example:80")).status, 403);
-      const paired = await get(lan.url, `/pair?key=${lan.token}`, host);
+      assert.equal(await phoneRow(), "");
+
+      const { link } = await post("/pair");
+      assert.match(link, new RegExp(`^http://air\\.test:${port}/pair\\?code=[0-9a-f]{32}$`));
+      assert.match((await phoneRow()) ?? "", /^<svg class="qr" /);
+      assert.equal((await get(lan.url, "/pair?code=0123", host)).status, 401);
+      const paired = await get(lan.url, pathOf(link), host);
       assert.equal(paired.status, 303);
       assert.equal(paired.location, "/");
-      assert.match(paired.cookie ?? "", /^docket_pair=[^;]+; Path=\/; Max-Age=\d+; HttpOnly; SameSite=Lax$/);
+      assert.match(paired.cookie ?? "", /^docket_pair=[0-9a-f]{64}; Path=\/; Max-Age=\d+; HttpOnly; SameSite=Lax$/);
+      assert.ok(!(paired.cookie ?? "").includes(lan.token));
+      assert.equal((await get(lan.url, pathOf(link), host)).status, 401);
+      assert.equal(await phoneRow(), "");
       const cookie = (paired.cookie ?? "").split(";")[0] ?? "";
       const home = await get(lan.url, "/", host, cookie);
       assert.equal(home.status, 200);
       assert.match(home.body, new RegExp(`<meta name="docket-token" content="${lan.token}">`));
       assert.equal((await get(lan.url, "/", host, "docket_pair=wrong")).status, 401);
       assert.equal((await get(lan.url, "/", `127.0.0.1:${port}`)).status, 200);
-      const settings = await get(lan.url, "/settings?part=1", `127.0.0.1:${port}`);
-      assert.match(
-        settings.body,
-        new RegExp(`set-label">Phone</span>[\\s\\S]*?http://air.test:${port}/pair\\?key=${lan.token}`),
-      );
+
+      const late = await post("/pair");
+      clock += 60_000;
+      assert.equal((await get(lan.url, pathOf(late.link), host)).status, 401);
+
+      await post("/pair/reset");
+      assert.equal((await get(lan.url, "/", host, cookie)).status, 401);
+      const again = await get(lan.url, pathOf((await post("/pair")).link), host);
+      const fresh = (again.cookie ?? "").split(";")[0] ?? "";
+      assert.notEqual(fresh, cookie);
+      assert.equal((await get(lan.url, "/", host, fresh)).status, 200);
     } finally {
       await lan.close();
     }

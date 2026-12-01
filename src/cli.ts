@@ -529,7 +529,7 @@ function startServer(values: Values, io: Io): number {
     serve({ dbPath: dbPath(values.db, io.env), port: port(values), lanHost: lan, now: io.now, env: io.env }).then(
       (server) =>
         io.stdout(
-          `docket on ${server.url}${lan === null ? "" : `, and http://${lan}:${new URL(server.url).port} for paired devices`}`,
+          `docket on ${server.url}${lan === null ? "" : `, and http://${lan}:${new URL(server.url).port} for paired phones`}`,
         ),
       fail,
     );

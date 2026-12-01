@@ -45,6 +45,8 @@ export type Hooks = {
   backupBefore: (what: "delete" | "merge") => string;
   backups: () => Result;
   restore: (name: string) => Result;
+  pairLink: () => Result;
+  unpairAll: () => Result;
 };
 
 export type Route = {
@@ -1075,6 +1077,20 @@ export const ROUTES: Route[] = [
     path: "/backups",
     about: "Back up the database now into the backup folder.",
     run: (_ctx, _a, hooks) => hooks.backupNow(),
+  },
+  {
+    name: "pair",
+    method: "POST",
+    path: "/pair",
+    about: "Make a one-time link for a phone to pair on the LAN host name; it expires in 60 s.",
+    run: (_ctx, _a, hooks) => hooks.pairLink(),
+  },
+  {
+    name: "unpair",
+    method: "POST",
+    path: "/pair/reset",
+    about: "Sign out every paired phone.",
+    run: (_ctx, _a, hooks) => hooks.unpairAll(),
   },
   {
     name: "backups",
