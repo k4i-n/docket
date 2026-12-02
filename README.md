@@ -2,7 +2,7 @@
 
 A local work record for one engineer's tickets, kept in one SQLite file and read and written by coding agents through a compact CLI, `docket`.
 
-Agents that keep ticket state in markdown re-read the whole file for every edit, and a cold start costs thousands of tokens per ticket. `docket` keeps each ticket's state, timeline, notes, drafts, day plans and the PRs, threads and alerts around it in one database, caps state fields at one line, and answers "status" and "what is next" in a few short lines.
+Agents that keep ticket state in markdown re-read the whole file for every edit, and a cold start costs thousands of tokens per ticket. `docket` keeps each ticket's state, steps, timeline, notes, drafts and the PRs, threads and alerts around it in one database, caps state fields at one line, and answers "what is on my plate" in one read: `docket plate` lists everything open by group, each row with the id the row actions take.
 
 ![Dashboard](docs/images/dashboard.png)
 
@@ -11,7 +11,7 @@ Agents that keep ticket state in markdown re-read the whole file for every edit,
 ```sh
 brew install k4i-n/tap/docket
 brew services start docket    # runs docket serve at login
-docket board
+docket plate
 ```
 
 From source, with Node.js 24 or newer and no runtime dependencies:
@@ -24,7 +24,7 @@ docket service install        # macOS; elsewhere run docket serve under a superv
 
 `docket serve` is the only process that opens the database (`~/.docket/docket.db`); the CLI, the dashboard on `http://127.0.0.1:7420` and every agent go through it.
 
-For Claude Code, the plugin adds the docket MCP tools and the sync and plan skills:
+For Claude Code, the plugin adds the 25 docket MCP tools, session hooks that show what is new on the plate, and the sync skill:
 
 ```
 /plugin install docket --marketplace k4i-n/docket
@@ -34,15 +34,22 @@ For Claude Code, the plugin adds the docket MCP tools and the sync and plan skil
 
 ```sh
 docket ticket-new ENG-42 "Sync login sessions across devices" --dir inprogress
-docket set ENG-42 next "write the migration for the sessions table"
-docket link ENG-42 https://github.com/acme/web/pull/101
-docket board
+docket set ENG-42 next "write the migration for the sessions table" gate "Merge #101 after the release?"
+docket log ENG-42 "opened the PR" --ref https://github.com/acme/web/pull/101
+docket step add ENG-42 "tell QA" --date tomorrow
+docket plate
 ```
 
 ```
-== inprogress
-  [-] ENG-42 | - | next: write the migration for the sessions table
+plate 09:12 · 1 need you
+Decide 1
+  gate ENG-42  Merge #101 after the release?
+Next 1
+  ENG-42  write the migration for the sessions table
+Also: later: 1 dated step (all: true)
 ```
+
+`docket done ENG-42#1`, `docket later "item 1913" --for 4h` and `docket drop ENG-42/<draft label>` act on a row by its id; `docket reopen` undoes any of them.
 
 Light and dark themes:
 
@@ -50,11 +57,11 @@ Light and dark themes:
 
 ## Sources
 
-GitHub, Linear and Slack are built in; any other tool joins as a script that prints items on a timer, or through an agent's connector. Tickets, steps, drafts, waits and the day plan work the same whatever the tracker. See [Sources](docs/sources.md), including how Jira, GitHub Issues, Notion and monitoring tools fit.
+GitHub, Linear and Slack are built in; any other tool joins as a script that prints items on a timer, or through an agent's connector. Tickets, steps, drafts and waits work the same whatever the tracker. See [Sources](docs/sources.md), including how Jira, GitHub Issues, Notion and monitoring tools fit.
 
 ## Docs
 
-- [CLI](docs/cli.md): every command, field limits, config keys, importing a markdown ticket folder
+- [CLI](docs/cli.md): the plate, row ids and row actions, every command, field limits, config keys, importing a markdown ticket folder
 - [Sources](docs/sources.md): built-in sources, script sources, items from agent connectors, setups
 - [Dashboard](docs/dashboard.md): the page, the macOS service, Sync and auto sync, pings while you are away
 - [Agents](docs/agents.md): the Claude Code plugin and hooks, the MCP server and the JSON API
