@@ -177,6 +177,21 @@ describe("plate", () => {
     );
   });
 
+  test("a review request answered yes is Doing, out of the count, and its draft is a Send row", () => {
+    const pr = "https://github.com/acme/web/pull/7";
+    item({ kind: "review_request", source: "github", url: pr, title: "Fix" });
+    commands.draft(ctx(), pr, "review", "LGTM", null, null);
+    items.ask(ctx(), pr, "Review this?");
+    items.answer(ctx(), pr, "yes");
+    const p = buildPlate(ctx());
+    assert.deepEqual(
+      p.rows.filter((r) => r.kind === "item").map((r) => [r.group, r.text]),
+      [["doing", "acme/web#7 Fix · Review this? yes · queued"]],
+    );
+    assert.deepEqual(ids("due"), [`${pr}/review`]);
+    assert.equal(p.need, 1);
+  });
+
   test("a plate read with no agent neither reads nor saves a look", () => {
     ticket("ENG-1", "inprogress");
     item({ url: "https://acme.slack.com/archives/C1/p1", title: "can you look?" });

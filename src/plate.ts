@@ -14,7 +14,7 @@ import {
   type Ticket,
   type WaitRow,
 } from "./db.ts";
-import { folds, itemLabel } from "./items.ts";
+import { folds, itemLabel, queued } from "./items.ts";
 import { cut, DocketError, nowIso, nowTs, shiftDate, startOfDayIso, today } from "./util.ts";
 
 export type GroupKey =
@@ -226,12 +226,18 @@ export function buildPlate(ctx: Ctx, options: { all?: boolean; agent?: string | 
   const items = openItems(ctx);
   const listedItems = new Set<string>();
   for (const i of items) {
-    const group = itemGroup(i);
-    if (group === null) continue;
+    const base = itemGroup(i);
+    if (base === null) continue;
+    const waiting = queued(i);
+    const group = waiting ? "doing" : base;
     if (i.snoozed_until !== null && i.snoozed_until > now) {
       later.items++;
       if (i.snoozed_until < endOfToday) later.today++;
       if (options.all) rows.push(itemRow(ctx, i, "later", [], `until ${shown(ctx, i.snoozed_until)}`));
+      continue;
+    }
+    if (waiting) {
+      rows.push(itemRow(ctx, i, group, [], "queued"));
       continue;
     }
     const own = drafts.filter((d) => d.match_ref === null && d.item !== null && (d.item === i.ref || d.item === i.url));

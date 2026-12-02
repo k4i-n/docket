@@ -83,6 +83,10 @@ export function itemByGithubRef(db: DatabaseSync, ref: string): ItemRow | undefi
   return itemByRef(db, `${base}/pull/${m[2]}`) ?? itemByRef(db, `${base}/issues/${m[2]}`);
 }
 
+export function queued(i: Pick<ItemRow, "ask_answer" | "ask_at" | "changed_at">): boolean {
+  return i.ask_answer === "yes" && i.ask_at !== null && i.changed_at <= i.ask_at;
+}
+
 export function findItem(db: DatabaseSync, key: string): ItemRow {
   const item = /^\d+$/.test(key)
     ? one<ItemRow>(db, "SELECT * FROM item WHERE id = ?", Number(key))
