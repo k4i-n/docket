@@ -1,4 +1,3 @@
-import type { Day } from "./charts.ts";
 import { shiftDate, startOfDayIso, today } from "./util.ts";
 
 export const HORIZONS = ["7d", "14d", "30d", "week", "month", "all"];
@@ -58,7 +57,7 @@ export function span(horizon: string, now: Date, timezone: string): Span {
   };
 }
 
-function bucketStarts(first: string, last: string): { starts: string[]; label: (d: string) => string } {
+export function bucketStarts(first: string, last: string): { starts: string[]; label: (d: string) => string } {
   const length = daysBetween(first, last);
   if (length <= DAILY_MAX) {
     return { starts: Array.from({ length }, (_, i) => shiftDate(first, i)), label: (d) => d.slice(5) };
@@ -79,14 +78,4 @@ function bucketStarts(first: string, last: string): { starts: string[]; label: (
     d = next.toISOString().slice(0, 10);
   }
   return { starts, label: (d) => d.slice(0, 7) };
-}
-
-export function series(first: string, last: string, days: string[]): Day[] {
-  const { starts, label } = bucketStarts(first, last);
-  const counts = starts.map(() => 0);
-  for (const day of days) {
-    const i = starts.findLastIndex((s) => s <= day);
-    if (i >= 0) counts[i] = (counts[i] ?? 0) + 1;
-  }
-  return starts.map((day, i) => ({ day, n: counts[i] ?? 0, label: label(day) }));
 }

@@ -451,10 +451,8 @@ describe("serve", () => {
     );
     assert.doesNotMatch(panel("todo")[2] ?? "", /data-key="t-ENG-7"/);
     assert.match(html, /data-tab="done" aria-selected="false">Done <b>1<\/b>/);
-    assert.match(html, /title="done in the last 14 days">1 done</);
     assert.equal((await setConfigKey("horizon", '"month"')).status, 200);
     const month = await (await fetch(`${server.url}/?part=1`)).text();
-    assert.match(month, /title="done this month">1 done</);
     assert.match(month, /data-tab="done" aria-selected="false">Done <b>1<\/b>/);
   });
 
@@ -1105,7 +1103,7 @@ describe("serve", () => {
     assert.equal((await setConfigKey("layout", '{"left":["nope"],"right":[]}')).status, 400);
   });
 
-  test("the overview sits in the top row and counts needs, steps, tickets and steps done per day", async () => {
+  test("the overview sits in the top row: needs you with the oldest, in and out, stuck, handled per day", async () => {
     await askGate();
     await docket(["step", "add", "ENG-42", "write the migration"]);
     await docket(["step", "add", "ENG-42", "ship it"]);
@@ -1114,10 +1112,20 @@ describe("serve", () => {
     const top = /data-col="top">([\s\S]*?)<\/div>\s*<div class="col" data-col="left">/.exec(html)?.[1] ?? "";
     assert.match(top, /data-block="overview"/);
     assert.match(top, /<span class="tile-title">Needs you<\/span>[\s\S]*?<div class="hero">2<\/div>/);
-    assert.match(top, /<b>50%<\/b><small>1 of 2 steps<\/small>/);
-    assert.match(top, /<title>In progress 1<\/title>/);
-    assert.match(top, /<span class="tile-title">Steps done<\/span><\/div><div class="hero">1<\/div>/);
-    assert.equal([...top.matchAll(/data-tip="/g)].length, 14);
+    assert.match(top, /<a class="tile-note" href="\/t\/ENG-\d+">oldest /);
+    assert.match(top, /<span class="tile-title">In \/ out<\/span>[\s\S]*?class="line-a"/);
+    assert.match(
+      top,
+      /<span class="tile-title">Stuck<\/span><\/div><div class="hero(?: is-clear)?">\d+<\/div><ul class="stuck-list">/,
+    );
+    assert.match(top, /<span class="tile-title">Handled<\/span><\/div><div class="hero">1<\/div>/);
+    assert.match(top, /data-tip="[^"]*Steps 1"/);
+    assert.equal(
+      [...top.matchAll(/<div class="area bars"><div class="plot">((?:<span[^>]*>.*?<\/span>)*)/g)][0]?.[1]?.match(
+        /<span/g,
+      )?.length,
+      14,
+    );
     assert.match(
       html,
       /data-key="t-ENG-42"[\s\S]*?<span class="t-progress style-ring"><svg class="ring"[\s\S]*?<span class="pct">50%<\/span>/,
@@ -1126,7 +1134,11 @@ describe("serve", () => {
     assert.equal((await setConfigKey("horizon", '"7d"')).status, 200);
     assert.equal((await setConfigKey("progressStyle", '"half"')).status, 200);
     const after = await (await fetch(`${server.url}/?part=1`)).text();
-    assert.equal([...after.matchAll(/data-tip="/g)].length, 7);
+    assert.equal(
+      /<div class="area bars"><div class="plot">((?:<span[^>]*>.*?<\/span>)*)/.exec(after)?.[1]?.match(/<span/g)
+        ?.length,
+      7,
+    );
     assert.match(after, /<span class="t-progress style-half"><svg class="half"/);
     const ticket = await (await fetch(`${server.url}/t/ENG-42?part=1`)).text();
     assert.match(ticket, /<span class="t-progress style-half big">/);

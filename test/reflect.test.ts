@@ -84,7 +84,14 @@ describe("reflect", () => {
 
 describe("day groups", () => {
   test("each kind of line lands in its group, in plate order", () => {
-    const l = (kind: string, text: string) => ({ ticket: null, time: "09:00", kind, text, ref: null });
+    const l = (kind: string, text: string) => ({
+      ticket: null,
+      date: "2026-08-03",
+      time: "09:00",
+      kind,
+      text,
+      ref: null,
+    });
     const groups = dayGroups([
       l("action", "done: alert disk full"),
       l("sync", "Alert disk full: alert → done"),

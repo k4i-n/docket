@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { AwayState } from "./away.ts";
 import type { Backup, BackupState } from "./backup.ts";
-import { area, bar, donut, half, legend, percent, ring, type Slice, stack } from "./charts.ts";
+import { bar, bars, half, legend, lines, percent, ring, type Slice, stack } from "./charts.ts";
 import { asks, byOrder, type Ctx, draftHref, getDraft, letters, openTickets, recentlyDone } from "./commands.ts";
 import {
   BLOCKS,
@@ -35,10 +35,11 @@ import {
 } from "./db.ts";
 import { type FileEntry, fileHref, insideFolder, listFiles, separator, show, sizeText, ticketFolder } from "./files.ts";
 import { groupTickets, isGrouped, type TicketGroup } from "./groups.ts";
-import { series, span } from "./horizon.ts";
+import { span } from "./horizon.ts";
 import { type IntervalKey, intervalText, KEEP_RANGE, ladder, minutes } from "./intervals.ts";
 import { folds, KIND_NAME } from "./items.ts";
 import { esc, renderLine, renderMarkdown } from "./markdown.ts";
+import { firstHandled, flow, HANDLED, handled, handledCount, stuck } from "./overview.ts";
 import type { Phone } from "./phones.ts";
 import { pins } from "./pins.ts";
 import { buildPlate, GROUPS as PLATE_GROUPS, type PlateRow } from "./plate.ts";
@@ -47,7 +48,7 @@ import { sections } from "./scripts.ts";
 import { teamOf, workspaceOf, workspacesByTeam } from "./slackteam.ts";
 import { isDoing, listSteps, progress } from "./steps.ts";
 import { parseTable } from "./table.ts";
-import { cut, githubRef, isDate, nowIso, nowTs, sinceDate, startOfDayIso, today } from "./util.ts";
+import { cut, githubRef, isDate, nowIso, nowTs, shiftDate, sinceDate, startOfDayIso, today } from "./util.ts";
 
 export const BRAND = "Docket";
 
@@ -983,25 +984,6 @@ function progressView(style: string, done: number, total: number, big: boolean):
   return `<span class="t-progress style-${esc(style)}${big ? " big" : ""}${complete ? " complete" : ""}">${graphic}<span class="p-text">${text}</span></span>`;
 }
 
-const DIR_SLICE_TONE: Record<string, string> = {
-  inprogress: "blue",
-  todo: "violet",
-  triage: "amber",
-  backlog: "grey",
-  unfiled: "teal",
-};
-
-function stepsDone(ctx: Ctx, from: string, to: string | null): string[] {
-  const rows = all<{ done_at: string }>(
-    ctx.db,
-    to === null
-      ? "SELECT done_at FROM step WHERE done_at >= ?"
-      : "SELECT done_at FROM step WHERE done_at >= ? AND done_at < ?",
-    ...(to === null ? [from] : [from, to]),
-  );
-  return rows.map((r) => today(new Date(r.done_at), ctx.config.timezone));
-}
-
 function delta(now: number, before: number): string {
   if (before === 0 || now === before) return "";
   const change = Math.round(((now - before) / before) * 100);
@@ -1025,42 +1007,83 @@ function rangeControl(c: Config): string {
   );
 }
 
-function overviewSection(ctx: Ctx, tickets: Ticket[], list: Need[], extra: Group[]): string {
+function titleText(html: string): string {
+  const own = /class="need-title"[^>]*>([\s\S]*?)<\/(?:span|a)>/.exec(html)?.[1] ?? html;
+  return own.replace(/<[^>]+>/g, "");
+}
+
+function periodDays(ctx: Ctx): { first: string; last: string; before: { first: string; last: string } | null } {
   const c = ctx.config;
+  const last = today(ctx.now, c.timezone);
+  const period = span(c.horizon, ctx.now, c.timezone);
+  const first = period.first ?? firstHandled(ctx, last);
+  const local = (iso: string) => today(new Date(iso), c.timezone);
+  const before =
+    period.previous === null
+      ? null
+      : { first: local(period.previous.from), last: shiftDate(local(period.previous.to), -1) };
+  return { first, last, before };
+}
+
+function needsTile(ctx: Ctx, list: Need[], extra: Group[]): string {
   const active = list.filter(needsYou);
-  const dayStart = startOfToday(ctx);
-  const fresh = active.filter((n) => n.since >= dayStart).length;
-  const needSlices: Slice[] = [...GROUPS, ...extra, OTHER_GROUP].map((g) => ({
+  const fresh = active.filter((n) => n.since >= startOfToday(ctx)).length;
+  const slices: Slice[] = [...GROUPS, ...extra, OTHER_GROUP].map((g) => ({
     label: g.label,
     value: active.filter((n) => groupFor(n, extra) === g).length,
     tone: g.tone,
     href: `#b-${g.key}`,
   }));
-  const needsTile = `<div class="tile"><div class="tile-head"><span class="tile-title">Needs you</span>${fresh > 0 ? `<span class="delta new">+${fresh} today</span>` : ""}</div><div class="hero">${active.length}</div>${stack(needSlices)}${legend(needSlices)}</div>`;
+  const oldest = active.toSorted((a, b) => a.since.localeCompare(b.since))[0];
+  const note =
+    oldest === undefined
+      ? ""
+      : `<a class="tile-note" href="${esc(oldest.ticket === null ? "#b-today" : `/t/${encodeURIComponent(oldest.ticket)}`)}">oldest ${esc(ago(ctx, oldest.since))} · ${titleText(oldest.title)}</a>`;
+  return `<div class="tile"><div class="tile-head"><span class="tile-title">Needs you</span>${fresh > 0 ? `<span class="delta new">+${fresh} today</span>` : ""}</div><div class="hero">${active.length}</div>${stack(slices)}${legend(slices)}${note}</div>`;
+}
 
-  const sums = tickets.map((t) => progress(ctx.db, t.id));
-  const done = sums.reduce((n, p) => n + p.done, 0);
-  const total = sums.reduce((n, p) => n + p.total, 0);
-  const pct = percent(done, total);
-  const progressTile = `<div class="tile"><div class="tile-head"><span class="tile-title">Progress</span></div><div class="gauge">${half(pct, 150, 14, total > 0 && done === total)}<span class="gauge-value"><b>${total === 0 ? "–" : `${pct}%`}</b><small>${done} of ${total} steps</small></span></div></div>`;
+function flowTile(ctx: Ctx, first: string, last: string): string {
+  const points = flow(ctx, first, last);
+  const got = points.reduce((n, p) => n + p.in, 0);
+  const gone = points.reduce((n, p) => n + p.out, 0);
+  const pairs = points.map((p) => ({ label: p.label, a: p.in, b: p.out }));
+  const key = `<ul class="legend"><li><i class="tone-orange"></i><span>In</span><b>${got}</b></li><li><i class="tone-green"></i><span>Out</span><b>${gone}</b></li></ul>`;
+  return `<div class="tile"><div class="tile-head"><span class="tile-title">In / out</span></div>${key}${lines(pairs, ["in", "out"])}</div>`;
+}
 
-  const dirSlices: Slice[] = c.openDirs.map((d) => ({
-    label: DIR_LABEL[d] ?? d,
-    value: tickets.filter((t) => t.dir === d).length,
-    tone: DIR_SLICE_TONE[d] ?? "grey",
+function stuckTile(ctx: Ctx): string {
+  const rows = stuck(ctx);
+  const total = rows.reduce((n, r) => n + r.n, 0);
+  const items = rows
+    .map((r) => {
+      const body = `<span class="stuck-label">${esc(r.label)}</span><b>${r.n}</b>`;
+      const tip = r.names.length === 0 ? "" : ` title="${esc(r.names.join("\n"))}"`;
+      return r.n === 0 || r.href === null
+        ? `<li class="${r.n === 0 ? "is-zero" : ""}"${tip}>${body}</li>`
+        : `<li${tip}><a href="${esc(r.href)}">${body}</a></li>`;
+    })
+    .join("");
+  return `<div class="tile"><div class="tile-head"><span class="tile-title">Stuck</span></div><div class="hero${total === 0 ? " is-clear" : ""}">${total}</div><ul class="stuck-list">${items}</ul></div>`;
+}
+
+function handledTile(ctx: Ctx, first: string, last: string, before: { first: string; last: string } | null): string {
+  const buckets = handled(ctx, first, last);
+  const totals = HANDLED.map((k) => ({ ...k, n: buckets.reduce((n, b) => n + (b.counts[k.key] ?? 0), 0) }));
+  const total = totals.reduce((n, k) => n + k.n, 0);
+  const previous = before === null ? 0 : handledCount(ctx, before.first, before.last);
+  const cols = buckets.map((b) => ({
+    label: b.label,
+    parts: HANDLED.map((k) => ({ label: k.label, tone: k.tone, n: b.counts[k.key] ?? 0 })),
   }));
-  const period = span(c.horizon, ctx.now, c.timezone);
-  const finished = recentlyDone(ctx).length;
-  const ticketsTile = `<div class="tile"><div class="tile-head"><span class="tile-title">Tickets</span>${finished > 0 ? `<span class="delta up" title="done ${esc(period.label)}">${finished} done</span>` : ""}</div><div class="donut-row"><span class="donut-wrap">${donut(dirSlices, 92, 12)}<b>${tickets.length}</b></span>${legend(dirSlices)}</div></div>`;
+  const slices: Slice[] = totals.toReversed().map((k) => ({ label: k.label, value: k.n, tone: k.tone }));
+  return `<div class="tile"><div class="tile-head"><span class="tile-title">Handled</span>${delta(total, previous)}</div><div class="hero">${total}</div>${legend(slices)}${bars(cols)}</div>`;
+}
 
-  const todayDate = today(ctx.now, c.timezone);
-  const recent = stepsDone(ctx, period.from, null);
-  const before = period.previous === null ? 0 : stepsDone(ctx, period.previous.from, period.previous.to).length;
-  const first = period.first ?? recent.toSorted()[0] ?? todayDate;
-  const days = series(first, todayDate, recent);
-  const doneTile = `<div class="tile"><div class="tile-head"><span class="tile-title">Steps done</span>${delta(recent.length, before)}</div><div class="hero">${recent.length}</div>${area(days, recent.length === 1 ? "step" : "steps")}</div>`;
-
-  return `<section class="overview"><div class="sec-head">${heading("Overview")}${rangeControl(c)}</div><div class="tiles">${needsTile}${progressTile}${ticketsTile}${doneTile}</div></section>`;
+function overviewSection(ctx: Ctx, list: Need[], extra: Group[]): string {
+  const { first, last, before } = periodDays(ctx);
+  const tiles =
+    needsTile(ctx, list, extra) + flowTile(ctx, first, last) + stuckTile(ctx) + handledTile(ctx, first, last, before);
+  return `<section class="overview"><div class="sec-head">${heading("Overview")}${rangeControl(ctx.config)}</div><div class="tiles">${tiles}</div></section>`;
 }
 
 function prChip(ctx: Ctx, i: ItemRow): string {
@@ -1604,7 +1627,7 @@ export function indexBody(ctx: Ctx, live: Live, day: string | null): string {
   const extra = sectionGroups(ctx);
   const names = blockNames(extra);
   const blocks: Record<string, string> = {
-    overview: overviewSection(ctx, tickets, list, extra),
+    overview: overviewSection(ctx, list, extra),
     ...needsCards(ctx, list, extra),
     tickets: ticketsSection(ctx, tickets, needCounts(list)),
     today: plateSection(ctx, list),

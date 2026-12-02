@@ -1,21 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { arcs, area, half, percent, ring } from "../src/charts.ts";
-
-test("donut arcs start where the previous one ended and leave a gap only between shown slices", () => {
-  const slices = [
-    { label: "a", value: 3, tone: "blue" },
-    { label: "b", value: 0, tone: "grey" },
-    { label: "c", value: 1, tone: "amber" },
-  ];
-  assert.deepEqual(arcs(slices), [
-    { start: 0, length: 73.8 },
-    { start: 75, length: 0 },
-    { start: 75, length: 23.8 },
-  ]);
-  assert.deepEqual(arcs([{ label: "a", value: 2, tone: "blue" }]), [{ start: 0, length: 100 }]);
-  assert.deepEqual(arcs([{ label: "a", value: 0, tone: "blue" }]), [{ start: 0, length: 0 }]);
-});
+import { bars, half, lines, percent, ring } from "../src/charts.ts";
 
 test("progress shapes draw no arc at zero and turn complete at 100", () => {
   assert.equal(percent(0, 0), 0);
@@ -25,23 +10,34 @@ test("progress shapes draw no arc at zero and turn complete at 100", () => {
   assert.match(half(100, 30, 4, true), /class="half complete"/);
 });
 
-test("the area chart has one hover target per day, labelled with the day and count", () => {
-  const html = area(
-    [
-      { day: "2026-08-05", n: 0 },
-      { day: "2026-08-06", n: 4 },
-    ],
-    "steps",
-  );
-  assert.match(html, /points="0,95 100,10"/);
+test("bars stack each kind in a column scaled to the busiest one, with a tip per column", () => {
+  const html = bars([
+    { label: "08-05", parts: [{ label: "Steps", tone: "blue", n: 0 }] },
+    {
+      label: "08-06",
+      parts: [
+        { label: "Steps", tone: "blue", n: 3 },
+        { label: "Replies", tone: "teal", n: 1 },
+      ],
+    },
+  ]);
   assert.deepEqual(
     [...html.matchAll(/data-tip="([^"]+)"/g)].map((m) => m[1]),
-    ["08-05 · 0 steps", "08-06 · 4 steps"],
+    ["08-05 · none", "08-06 · Steps 3 · Replies 1"],
   );
+  assert.match(html, /<i class="tone-blue" style="height:75%"><\/i><i class="tone-teal" style="height:25%"><\/i>/);
 });
 
-test("an area chart with one point draws a flat line across", () => {
-  const html = area([{ day: "2026-08-06", n: 3 }], "steps");
-  assert.match(html, /points="0,10 100,10"/);
-  assert.match(html, /style="left:0%;right:0%"/);
+test("lines draw two series on one scale, a flat line for one point", () => {
+  const html = lines(
+    [
+      { label: "08-05", a: 0, b: 4 },
+      { label: "08-06", a: 2, b: 0 },
+    ],
+    ["in", "out"],
+  );
+  assert.match(html, /class="line-a" points="0,95 100,52.5"/);
+  assert.match(html, /class="line-b" points="0,10 100,95"/);
+  assert.match(html, /data-tip="08-06 · in 2 · out 0"/);
+  assert.match(lines([{ label: "08-06", a: 1, b: 1 }], ["in", "out"]), /points="0,10 100,10"/);
 });

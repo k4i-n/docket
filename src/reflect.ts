@@ -2,7 +2,14 @@ import type { Ctx, Result } from "./commands.ts";
 import { all, type DraftRow, draftOwner, type EventRow, one, type Ticket } from "./db.ts";
 import { cut, DocketError, isDate, shiftDate, today } from "./util.ts";
 
-export type DayLine = { ticket: string | null; time: string; kind: string; text: string; ref: string | null };
+export type DayLine = {
+  ticket: string | null;
+  date: string;
+  time: string;
+  kind: string;
+  text: string;
+  ref: string | null;
+};
 
 const HAPPENED = `(
   (kind = 'step' AND text LIKE 'step % done:%')
@@ -12,28 +19,39 @@ const HAPPENED = `(
   OR (kind = 'log' AND text LIKE 'moved to %'))`;
 const MAX_TEXT = 160;
 
-function sentDrafts(ctx: Ctx, date: string): DraftRow[] {
-  return all<DraftRow>(
-    ctx.db,
-    "SELECT * FROM draft WHERE substr(posted_at, 1, 10) = ? AND internal = 0 ORDER BY posted_at",
-    date,
-  );
-}
-
-export function dayLines(ctx: Ctx, date: string): DayLine[] {
+export function rangeLines(ctx: Ctx, first: string, last: string): DayLine[] {
   const events = all<EventRow>(
     ctx.db,
-    `SELECT * FROM event WHERE substr(ts, 1, 10) = ? AND ${HAPPENED} ORDER BY ts, id`,
-    date,
-  ).map((e) => ({ ticket: e.ticket_id, time: e.ts.slice(11, 16), kind: e.kind, text: e.text, ref: e.ref }));
-  const sent = sentDrafts(ctx, date).map((d) => ({
+    `SELECT * FROM event WHERE substr(ts, 1, 10) BETWEEN ? AND ? AND ${HAPPENED} ORDER BY ts, id`,
+    first,
+    last,
+  ).map((e) => ({
+    ticket: e.ticket_id,
+    date: e.ts.slice(0, 10),
+    time: e.ts.slice(11, 16),
+    kind: e.kind,
+    text: e.text,
+    ref: e.ref,
+  }));
+  const sentDrafts = all<DraftRow>(
+    ctx.db,
+    "SELECT * FROM draft WHERE substr(posted_at, 1, 10) BETWEEN ? AND ? AND internal = 0 ORDER BY posted_at",
+    first,
+    last,
+  );
+  const sent = sentDrafts.map((d) => ({
     ticket: d.ticket_id,
+    date: (d.posted_at ?? "").slice(0, 10),
     time: (d.posted_at ?? "").slice(11, 16),
     kind: "sent",
     text: `sent draft "${d.label}"${d.channel ? ` · ${d.channel}` : ""}${d.ticket_id === null ? ` on ${draftOwner(d)}` : ""}`,
     ref: d.sent_ref,
   }));
-  return [...events, ...sent].sort((a, b) => a.time.localeCompare(b.time));
+  return [...events, ...sent].sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`));
+}
+
+export function dayLines(ctx: Ctx, date: string): DayLine[] {
+  return rangeLines(ctx, date, date);
 }
 
 function eventDates(ctx: Ctx, where: string, date: string, order: "ASC" | "DESC"): string[] {
@@ -73,7 +91,7 @@ const ITEM_GROUP: [RegExp, string][] = [
   [/^(?:done|dropped): review_request |^answered: .*Review this\?|^Review request /, "Review"],
 ];
 
-function groupOf(l: DayLine): string {
+export function groupOf(l: Pick<DayLine, "kind" | "text">): string {
   if (l.kind === "sent" || (l.kind === "action" && /^draft ".*" match: yes$/.test(l.text))) return "Sent";
   if (l.kind === "decision" || l.kind === "answer") return "Decided";
   if (l.kind === "step") return "Steps done";
