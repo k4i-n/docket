@@ -53,7 +53,7 @@ export function asks(value: string | null): value is string {
   return has(value) && /[?？]$/.test(value.trim());
 }
 
-function rank(priority: string | null): number {
+export function priorityRank(priority: string | null): number {
   return PRIORITY_RANK[(priority ?? "").trim().toLowerCase()] ?? 4;
 }
 
@@ -68,7 +68,7 @@ function place(t: Ticket): number {
 export function byOrder(a: Ticket, b: Ticket): number {
   return (
     place(a) - place(b) ||
-    rank(a.tracker_priority) - rank(b.tracker_priority) ||
+    priorityRank(a.tracker_priority) - priorityRank(b.tracker_priority) ||
     (b.updated_at ?? "").localeCompare(a.updated_at ?? "")
   );
 }

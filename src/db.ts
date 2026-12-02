@@ -78,6 +78,7 @@ export type DraftRow = {
   send_at: string | null;
   internal: number;
   created_at: string | null;
+  updated_at: string | null;
   dropped_at: string | null;
 };
 export type CommentRow = { draft_id: number; pos: number; path: string; line: number; body: string };
