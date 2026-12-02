@@ -1431,7 +1431,8 @@ function retitle(ctx: Ctx, t: TrackerFields): boolean {
 
 export function move(ctx: Ctx, id: string, dir: string): Result {
   checkDir(ctx, dir);
-  getTicket(ctx.db, id);
+  const before = getTicket(ctx.db, id).dir;
+  if (before !== dir) event(ctx, id, `moved to ${dir}`);
   ctx.db
     .prepare(
       "UPDATE ticket SET dir = ?1, position = CASE WHEN dir = ?1 THEN position END, updated = ?2, updated_at = ?3 WHERE id = ?4",

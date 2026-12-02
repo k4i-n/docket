@@ -1,0 +1,83 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
+import { afterEach, beforeEach, describe, test } from "node:test";
+import * as commands from "../src/commands.ts";
+import { loadConfig } from "../src/config.ts";
+import { openDb } from "../src/db.ts";
+import { day, dayLines, neighbours } from "../src/reflect.ts";
+import * as steps from "../src/steps.ts";
+
+let dir = "";
+let db: DatabaseSync;
+let now = new Date("2026-12-01T01:00:00Z");
+
+const ctx = (): commands.Ctx => ({ db, config: loadConfig(db), now, files: join(dir, "files") });
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "docket-reflect-"));
+  db = openDb(join(dir, "docket.db"));
+  now = new Date("2026-12-01T01:00:00Z");
+  commands.ticketNew(ctx(), "ENG-1", "Sessions", "inprogress");
+  commands.ticketNew(ctx(), "ENG-2", "Exports", "todo");
+});
+
+afterEach(() => {
+  db.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe("reflect", () => {
+  test("a day lists steps done, decisions, sent drafts and closed tickets by ticket, not plain log lines", () => {
+    steps.add(ctx(), "ENG-1", "write the migration");
+    steps.done(ctx(), "ENG-1", "1", null);
+    commands.log(ctx(), "ENG-1", "read the code", { kind: "log", source: "agent", ref: null, question: null });
+    commands.log(ctx(), "ENG-2", "cap at 10 a minute", {
+      kind: "decision",
+      source: "agent",
+      ref: null,
+      question: null,
+    });
+    commands.draft(ctx(), "ENG-2", "ask", "Can we?", "#product", null);
+    now = new Date("2026-12-01T02:30:00Z");
+    commands.posted(ctx(), "ENG-2", "ask", { at: null, channel: null, answer: null, sentText: null, sentRef: null });
+    commands.move(ctx(), "ENG-1", "done");
+
+    assert.deepEqual(
+      dayLines(ctx(), "2026-12-01").map((l) => `${l.time} ${l.ticket} ${l.text}`),
+      [
+        "10:00 ENG-1 step 1 done: write the migration",
+        "10:00 ENG-2 cap at 10 a minute",
+        "11:30 ENG-1 moved to done",
+        '11:30 ENG-2 sent draft "ask" · #product',
+      ],
+    );
+    assert.equal(
+      day(ctx(), "2026-12-01").text,
+      [
+        "2026-12-01 (Tue) · 4 on 2 tickets",
+        "ENG-1 Sessions",
+        "  10:00 step 1 done: write the migration",
+        "  11:30 moved to done",
+        "ENG-2 Exports",
+        "  10:00 cap at 10 a minute",
+        '  11:30 sent draft "ask" · #product',
+      ].join("\n"),
+    );
+  });
+
+  test("neighbours skip days with nothing and stop at today; a future day is refused", () => {
+    commands.log(ctx(), "ENG-1", "a", { kind: "decision", source: "agent", ref: null, question: null });
+    now = new Date("2026-12-03T01:00:00Z");
+    commands.log(ctx(), "ENG-1", "b", { kind: "decision", source: "agent", ref: null, question: null });
+    assert.deepEqual(neighbours(ctx(), "2026-12-02"), { prev: "2026-12-01", next: "2026-12-03" });
+    assert.deepEqual(neighbours(ctx(), "2026-12-01"), { prev: undefined, next: "2026-12-03" });
+    assert.match(
+      day(ctx(), "2026-12-02").text,
+      /^2026-12-02 \(Wed\) · nothing recorded\nprev 2026-12-01 · next 2026-12-03$/,
+    );
+    assert.throws(() => day(ctx(), "2026-12-04"), /has not happened yet/);
+  });
+});
