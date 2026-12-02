@@ -92,8 +92,20 @@ function tabCounts(html: string, group: string): Record<string, number> {
   );
 }
 
-function withoutToday(html: string): string {
-  return html.replace(/<section class="today">[\s\S]*?<\/section>/, "");
+function plate(html: string): string {
+  return /<section class="today">[\s\S]*?<\/section>/.exec(html)?.[0] ?? "";
+}
+
+function plateGroup(html: string, label: string): string {
+  return (
+    plate(html)
+      .split('data-group="')
+      .find((c) => c.startsWith(`plate:${label}"`)) ?? ""
+  );
+}
+
+function plateCount(html: string, label: string): number {
+  return Number(/<span class="count">(\d+)<\/span>/.exec(plateGroup(html, label))?.[1] ?? 0);
 }
 
 type SyncState = { status: string; at: string | null; detail: string | null };
@@ -126,11 +138,11 @@ describe("serve", () => {
       return { html, needs: Number(/data-needs-count="(\d+)"/.exec(html)?.[1]) };
     };
     const rules = await home();
-    assert.doesNotMatch(rules.html, /data-key="gate-ENG-42"/);
+    assert.doesNotMatch(rules.html, /data-key="today-gate-ENG-42"/);
 
     await docket(["set", "ENG-42", "gate", "Khai go per deploy"]);
     const one = await home();
-    assert.doesNotMatch(one.html, /data-key="gate-ENG-42"/);
+    assert.doesNotMatch(one.html, /data-key="today-gate-ENG-42"/);
     assert.equal(one.needs, rules.needs);
     const page = await (await fetch(`${server.url}/t/ENG-42?part=1`)).text();
     assert.match(page, /<dt>Rule<\/dt><dd class="md"><p>Khai go per deploy<\/p><\/dd>/);
@@ -138,7 +150,10 @@ describe("serve", () => {
 
     await docket(["set", "ENG-42", "gate", "Merge #1648?"]);
     const asked = await home();
-    assert.match(asked.html, /data-key="gate-ENG-42"[\s\S]*?data-act="gate" data-ticket="ENG-42" data-answer="yes"/);
+    assert.match(
+      plateGroup(asked.html, "Decide"),
+      /data-key="today-gate-ENG-42"[\s\S]*?data-act="gate" data-ticket="ENG-42" data-answer="yes"/,
+    );
     assert.equal(asked.needs, rules.needs + 1);
   });
 
@@ -183,7 +198,7 @@ describe("serve", () => {
     assert.match(page, /<span class="e-text">Does the merge redeploy\? → <strong>No<\/strong>, docs only.<\/span>/);
   });
 
-  test("needs you ranks by kind, keeps done rows in place dimmed with undo, and answers gates", async () => {
+  test("needs you ranks by kind, drops done rows from the plate, and answers gates", async () => {
     await askGate();
     const lines = [
       {
@@ -196,23 +211,24 @@ describe("serve", () => {
       { source: "grafana", kind: "alert", ref: "alert-1", title: "API 5xx", needs_me: true },
     ];
     await docket(["item", "put", "--stdin"], lines.map((l) => JSON.stringify(l)).join("\n"));
-    const verbs = (html: string) => [...html.matchAll(/data-key="(item-\d+|wait-\d+|gate-[^"]+)"/g)].map((m) => m[1]);
-    const groups = (html: string) => [...html.matchAll(/data-group="([a-z]+)"/g)].map((m) => m[1]);
+    const verbs = (html: string) =>
+      [...plate(html).matchAll(/data-key="today-(item-\d+|wait-\d+|gate-[^"]+)"/g)].map((m) => m[1]);
+    const groups = (html: string) => [...plate(html).matchAll(/data-group="plate:([^"]+)"/g)].map((m) => m[1]);
     const before = await (await fetch(`${server.url}/?part=1`)).text();
-    assert.deepEqual(groups(before).slice(0, 2), ["fix", "review"]);
+    assert.deepEqual(groups(before).slice(0, 2), ["Fix now", "Review"]);
     assert.doesNotMatch(before, /class="stat /);
     assert.match(before, /data-needs-count="4"/);
-    const id = /data-act="item-done" data-id="(\d+)"/.exec(before)?.[1] ?? "";
+    const id = /data-act="item-done" data-id="(\d+)"/.exec(plate(before))?.[1] ?? "";
     await call("POST", `/items/${id}/close`, {});
     const after = await (await fetch(`${server.url}/?part=1`)).text();
-    assert.deepEqual(verbs(after), verbs(before));
-    assert.match(
-      after,
-      /is-dim[^>]*data-key="item-\d+"[\s\S]*?<span class="dim-label">done<\/span>[\s\S]*?<span class="rail"><button[^>]*data-act="item-reopen"[^>]*data-hotkey="u"/,
+    assert.deepEqual(
+      verbs(after),
+      verbs(before).filter((k) => k !== `item-${id}`),
     );
     assert.match(after, /data-needs-count="3"/);
     assert.equal((await call("POST", "/tickets/ENG-42/gate", { answer: "yes" })).status, 200);
-    assert.match(await (await fetch(`${server.url}/?part=1`)).text(), /<span class="dim-label">yes<\/span>/);
+    const answered = await (await fetch(`${server.url}/?part=1`)).text();
+    assert.doesNotMatch(answered, /data-key="today-gate-ENG-42"/);
   });
 
   test("My PRs lists every open PR with its status; ones waiting on others do not count as needing you", async () => {
@@ -286,7 +302,7 @@ describe("serve", () => {
     );
   });
 
-  test("needs cards and Activity open on what is still to do, with the rest under All", async () => {
+  test("the plate and Activity open on what is still to do, with Activity's rest under All", async () => {
     await docket(
       ["item", "put", "--stdin"],
       JSON.stringify({ source: "grafana", kind: "alert", ref: "alert-1", title: "API 5xx", needs_me: true }),
@@ -295,8 +311,7 @@ describe("serve", () => {
     await docket(["done", "ENG-42#1"]);
     await docket(["log", "ENG-42", "read the export code", "--kind", "reading"]);
     const html = await (await fetch(`${server.url}/?part=1`)).text();
-    const fix = /data-group="fix"[\s\S]*?<\/section>/.exec(html)?.[0] ?? "";
-    assert.deepEqual(tabCounts(fix, "needs-fix"), { open: 1, all: 1 });
+    assert.match(plateGroup(html, "Fix now"), /<span class="count">1<\/span>/);
     const activity = tabCounts(html, "activity");
     assert.equal((activity.all ?? 0) - (activity.work ?? 0) >= 1, true);
     assert.match(
@@ -356,7 +371,9 @@ describe("serve", () => {
       JSON.stringify({ source: "grafana", kind: "alert", ref: "alert-1", needs_me: true }),
     );
     const html = await (await fetch(`${server.url}/?part=1`)).text();
-    const rows = [...html.matchAll(/<li class="need [^"]*" data-key="((?!today-)[^"]+)"[\s\S]*?<\/li>/g)];
+    const rows = [...html.matchAll(/<li class="need [^"]*" data-key="([^"]+)"[\s\S]*?<\/li>/g)].filter(
+      (m) => !/^today-(next|tidy|step)-/.test(m[1] ?? ""),
+    );
     assert.ok(rows.length >= 3);
     for (const [row] of rows) {
       assert.match(
@@ -548,7 +565,7 @@ describe("serve", () => {
     const id = query<{ id: number }>("SELECT id FROM item WHERE author = 'mia'")[0]?.id;
     const wait = query<{ id: number }>("SELECT id FROM wait WHERE who = 'ana'")[0]?.id;
     const home = await (await fetch(`${server.url}/?part=1`)).text();
-    const rowOf = (key: string) => new RegExp(`data-key="${key}"[\\s\\S]*?</li>`).exec(home)?.[0] ?? "";
+    const rowOf = (key: string) => new RegExp(`data-key="today-${key}"[\\s\\S]*?</li>`).exec(home)?.[0] ?? "";
     assert.match(rowOf(`item-${id}`), new RegExp(`<span class="row-id">#${id}</span>`));
     assert.match(rowOf(`item-${id}`), new RegExp(`data-copy="item ${id}" data-hotkey="c"`));
     assert.match(rowOf("gate-ENG-7"), /data-copy="gate ENG-7" data-hotkey="c"/);
@@ -591,7 +608,7 @@ describe("serve", () => {
     await docket(["draft", "ENG-7", "pr-body", "--stdin"], "Title: Export rate limit\n\nAdds a limit.");
     assert.equal((await show("pr-body")).internal, 1);
     const home = await (await fetch(`${server.url}/?part=1`)).text();
-    assert.doesNotMatch(home, /data-key="send-ENG-7-pr-body"/);
+    assert.doesNotMatch(home, /data-key="today-send-ENG-7-pr-body"/);
 
     await docket(["item", "put", "--stdin"], pr(31, "Export rate limit"));
     const sent = await show("pr-body");
@@ -673,10 +690,10 @@ describe("serve", () => {
   test("a folding row has a chevron button and its body after the header cells; a plain row keeps an empty slot", async () => {
     await docket(["draft", "ENG-7", "ask ops", "--stdin"], "a long body");
     const html = await (await fetch(`${server.url}/?part=1`)).text();
-    const row = /<li[^>]*data-key="send-ENG-7-ask ops"[\s\S]*?<\/li>/.exec(html)?.[0] ?? "";
+    const row = /<li[^>]*data-key="today-send-ENG-7-ask ops"[\s\S]*?<\/li>/.exec(html)?.[0] ?? "";
     assert.match(
       row,
-      /data-fold-key="nfold-send-ENG-7-ask ops">\s*<button type="button" class="n-caret" data-fold-toggle aria-expanded="false"[\s\S]*?<span class="need-main">[\s\S]*?<span class="need-ticket">[\s\S]*?<span class="need-age"[^>]*>[\s\S]*?<span class="rail">[\s\S]*?<div class="n-ask">[\s\S]*?<div class="n-more"><div class="n-body md"><p>a long body<\/p><\/div><\/div>\s*<\/li>/,
+      /data-fold-key="nfold-today-send-ENG-7-ask ops">\s*<button type="button" class="n-caret" data-fold-toggle aria-expanded="false"[\s\S]*?<span class="need-main">[\s\S]*?<span class="need-ticket">[\s\S]*?<span class="need-age"[^>]*>[\s\S]*?<span class="rail">[\s\S]*?<div class="n-ask">[\s\S]*?<div class="n-more"><div class="n-body md"><p>a long body<\/p><\/div><\/div>\s*<\/li>/,
     );
     assert.match(row, /class="chip-btn" data-copy="a long body">Copy</);
     assert.match(row, /class="chip-btn primary" data-act="sent" data-ticket="ENG-7" data-label="ask ops">Sent</);
@@ -691,9 +708,10 @@ describe("serve", () => {
       }),
     );
     const after = await (await fetch(`${server.url}/?part=1`)).text();
-    const plain = /<li[^>]*data-key="item-\d+"[^>]*>\s*<span class="n-caret"><\/span>(?:(?!<\/li>)[\s\S])*>Plain</.exec(
-      after,
-    );
+    const plain =
+      /<li[^>]*data-key="today-item-\d+"[^>]*>\s*<span class="n-caret"><\/span>(?:(?!<\/li>)[\s\S])*>Plain</.exec(
+        after,
+      );
     assert.ok(plain);
     assert.doesNotMatch(plain[0], /data-fold-key/);
   });
@@ -727,12 +745,12 @@ describe("serve", () => {
     );
   });
 
-  test("an unsent ticket draft is a Send row under Reply's Open tab; once sent it stays on the ticket page only", async () => {
+  test("an unsent ticket draft is a Send row under Due on the plate; once sent it stays on the ticket page only", async () => {
     const home = async () => {
       const html = await (await fetch(`${server.url}/?part=1`)).text();
       return {
         html,
-        reply: /data-group="reply"[\s\S]*?<\/section>/.exec(html)?.[0] ?? "",
+        reply: plateGroup(html, "Due"),
         needs: Number(/data-needs-count="(\d+)"/.exec(html)?.[1]),
       };
     };
@@ -747,10 +765,10 @@ describe("serve", () => {
     const drafted = await home();
     assert.match(
       drafted.reply,
-      /<li class="need tone-teal one-line" data-key="send-ENG-7-tell qa"[^>]*>[\s\S]*?<span class="need-main" title="#qa"><span class="need-line"><span class="need-title">tell qa<\/span>[\s\S]*?data-copy="fix is on staging"/,
+      /<li class="need tone-teal" data-key="today-send-ENG-7-tell qa"[^>]*>[\s\S]*?<span class="need-main"><span class="need-line"><span class="need-title">tell qa<\/span>[\s\S]*?<span class="need-sub">#qa<\/span>[\s\S]*?data-copy="fix is on staging"/,
     );
     assert.equal(drafted.needs, before.needs + 1);
-    assert.equal(tabCounts(drafted.html, "needs-reply").open, (tabCounts(before.html, "needs-reply").open ?? 0) + 1);
+    assert.equal(plateCount(drafted.html, "Due"), plateCount(before.html, "Due") + 1);
 
     await docket(["done", "ENG-7/tell qa"]);
     const sent = await home();
@@ -762,7 +780,7 @@ describe("serve", () => {
     assert.match(pageAfter, /data-act="draft-unsent" data-ticket="ENG-7" data-label="tell qa">Not sent</);
 
     assert.equal((await call("POST", "/tickets/ENG-7/drafts/tell%20qa/unposted", {})).status, 200);
-    assert.match((await home()).reply, /data-key="send-ENG-7-tell qa"/);
+    assert.match((await home()).reply, /data-key="today-send-ENG-7-tell qa"/);
   });
 
   test("an item row shows its open drafts with Copy and Sent, and the ticket page shows drafts of its items", async () => {
@@ -774,7 +792,7 @@ describe("serve", () => {
     await docket(["draft", pr, "review", "--stdin"], "LGTM");
     const home = await (await fetch(`${server.url}/?part=1`)).text();
     const row =
-      /<li[^>]*data-key="item-\d+"[\s\S]*?<\/li>/.exec(home.slice(home.indexOf("Cap exports") - 2000))?.[0] ?? "";
+      /<li[^>]*data-key="today-item-\d+"[\s\S]*?<\/li>/.exec(home.slice(home.indexOf("Cap exports") - 2000))?.[0] ?? "";
     assert.ok(
       row.includes(`<a class="chip tone-teal" href="/d/${encodeURIComponent(pr)}/review" title="draft">review</a>`),
     );
@@ -784,30 +802,24 @@ describe("serve", () => {
       new RegExp(`class="chip-btn primary" data-act="sent" data-ticket="${pr}" data-label="review">Sent<`),
     );
     assert.match(row, /<div class="n-body n-draft md"><p>LGTM<\/p><\/div>/);
-    assert.doesNotMatch(home, new RegExp(`data-key="send-${pr}`));
-    assert.equal(
-      [...withoutToday(home).matchAll(/class="chip-btn primary" data-act="sent"[^>]*data-label="review"/g)].length,
-      1,
-    );
+    assert.doesNotMatch(home, new RegExp(`data-key="today-send-${pr}`));
+    assert.equal([...home.matchAll(/class="chip-btn primary" data-act="sent"[^>]*data-label="review"/g)].length, 1);
     const needs = (html: string) => Number(/data-needs-count="(\d+)"/.exec(html)?.[1]);
-    const id = /data-key="item-(\d+)"/.exec(row)?.[1] ?? "";
+    const id = /data-key="today-item-(\d+)"/.exec(row)?.[1] ?? "";
 
     assert.equal((await call("POST", `/items/${id}/snooze`, { for: "1h" })).status, 200);
     const snoozed = await (await fetch(`${server.url}/?part=1`)).text();
-    const reply = /data-group="reply"[\s\S]*?<\/section>/.exec(snoozed)?.[0] ?? "";
+    const reply = plateGroup(snoozed, "Due");
     assert.match(
       reply,
-      new RegExp(`data-key="send-${pr}-review"[\\s\\S]*?<span class="need-main" title="acme/web#140">`),
+      new RegExp(`data-key="today-send-${pr}-review"[\\s\\S]*?<span class="need-sub">acme/web#140</span>`),
     );
-    assert.equal(
-      [...withoutToday(snoozed).matchAll(/class="chip-btn primary" data-act="sent"[^>]*data-label="review"/g)].length,
-      1,
-    );
+    assert.equal([...snoozed.matchAll(/class="chip-btn primary" data-act="sent"[^>]*data-label="review"/g)].length, 1);
     assert.equal(needs(snoozed), needs(home));
     assert.equal((await call("POST", `/items/${id}/reopen`, {})).status, 200);
 
     assert.equal((await call("POST", `/items/${id}/close`, {})).status, 200);
-    assert.match(await (await fetch(`${server.url}/?part=1`)).text(), new RegExp(`data-key="send-${pr}-review"`));
+    assert.match(await (await fetch(`${server.url}/?part=1`)).text(), new RegExp(`data-key="today-send-${pr}-review"`));
     assert.equal((await call("POST", `/items/${id}/reopen`, {})).status, 200);
 
     await docket(["attach", pr, "ENG-7"]);
@@ -825,13 +837,13 @@ describe("serve", () => {
     await docket(["ask", pr, "Retry", "first?"]);
     const row = async () => {
       const home = await (await fetch(`${server.url}/?part=1`)).text();
-      return /<li[^>]*data-key="item-\d+"(?:(?!<\/li>)[\s\S])*Retry webhooks[\s\S]*?<\/li>/.exec(home)?.[0] ?? "";
+      return /<li[^>]*data-key="today-item-\d+"(?:(?!<\/li>)[\s\S])*Retry webhooks[\s\S]*?<\/li>/.exec(home)?.[0] ?? "";
     };
     assert.match(
       await row(),
       /<span class="ask"><span>Retry first\?<\/span><button[^>]*data-act="item-answer"[^>]*data-answer="yes"/,
     );
-    const id = /data-key="item-(\d+)"/.exec(await row())?.[1] ?? "";
+    const id = /data-key="today-item-(\d+)"/.exec(await row())?.[1] ?? "";
     const answered = await fetch(`${server.url}/api/v1/items/${id}/answer`, {
       method: "POST",
       headers: { authorization: `Bearer ${server.token}`, "x-docket-actor": "human" },
@@ -862,12 +874,12 @@ describe("serve", () => {
     const home = async () => {
       const html = await (await fetch(`${server.url}/?part=1`)).text();
       return {
-        row: /<li[^>]*data-key="item-\d+"(?:(?!<\/li>)[\s\S])*Queue me[\s\S]*?<\/li>/.exec(html)?.[0] ?? "",
+        row: /<li[^>]*data-key="today-item-\d+"(?:(?!<\/li>)[\s\S])*Queue me[\s\S]*?<\/li>/.exec(html)?.[0] ?? "",
         needs: Number(/data-needs-count="(\d+)"/.exec(html)?.[1]),
       };
     };
     const before = await home();
-    const id = /data-key="item-(\d+)"/.exec(before.row)?.[1] ?? "";
+    const id = /data-key="today-item-(\d+)"/.exec(before.row)?.[1] ?? "";
     const answered = await fetch(`${server.url}/api/v1/items/${id}/answer`, {
       method: "POST",
       headers: { authorization: `Bearer ${server.token}`, "x-docket-actor": "human" },
@@ -875,7 +887,7 @@ describe("serve", () => {
     });
     assert.equal(answered.status, 200);
     const queuedRow = await home();
-    assert.match(queuedRow.row, /class="need tone-[a-z]+ one-line is-dim"/);
+    assert.match(queuedRow.row, /class="need tone-[a-z]+ is-dim"/);
     assert.match(queuedRow.row, /<span class="dim-label">Yes · queued<\/span>/);
     assert.equal(queuedRow.needs, before.needs - 1);
 
@@ -890,7 +902,7 @@ describe("serve", () => {
     assert.equal(back.needs, before.needs);
   });
 
-  test("a human answer to a review request reaches the plate once, and No closes the row until Undo", async () => {
+  test("a human answer to a review request reaches the plate once, and No closes the row until it is unanswered", async () => {
     const pr = "https://github.com/acme/web/pull/150";
     await docket(
       ["item", "put", "--stdin"],
@@ -915,10 +927,7 @@ describe("serve", () => {
     assert.equal((await answer("no")).status, 200);
     assert.doesNotMatch(await itemsOf("--needs-me"), /pull\/150/);
     const home = await (await fetch(`${server.url}/?part=1`)).text();
-    const row = new RegExp(`<li[^>]*data-key="item-${id}"[^>]*>(?:(?!<\\/li>)[\\s\\S])*<\\/li>`).exec(home)?.[0] ?? "";
-    assert.match(row, /<span class="dim-label">done<\/span>/);
-    assert.match(row, new RegExp(`data-act="item-unanswer" data-id="${id}"`));
-    assert.match(row, /Review this\? No/);
+    assert.doesNotMatch(home, new RegExp(`data-key="today-item-${id}"`));
     assert.equal((await call("POST", `/items/${id}/unanswer`, {})).status, 200);
     assert.match(await itemsOf("--needs-me"), /pull\/150 \| ask: Review this\? \(no answer yet\)$/m);
   });
@@ -931,7 +940,7 @@ describe("serve", () => {
     const comment =
       /<li><code class="d-path" title="src\/limit\.ts:12"><bdi dir="ltr">src\/limit\.ts:12<\/bdi><\/code><div class="d-cbody md"><p>Make it configurable\.<\/p><\/div><button type="button" class="chip-btn" data-copy="Make it configurable\.">Copy<\/button><\/li>/;
     const home = await (await fetch(`${server.url}/?part=1`)).text();
-    const send = new RegExp(`data-key="send-${pr}-review"[\\s\\S]*?</li>`).exec(home)?.[0] ?? "";
+    const send = new RegExp(`data-key="today-send-${pr}-review"[\\s\\S]*?</li>`).exec(home)?.[0] ?? "";
     assert.match(send, /<span class="pill tone-orange">request changes<\/span>/);
     assert.match(send, comment);
     assert.doesNotMatch(send, /one-line/);
@@ -942,8 +951,8 @@ describe("serve", () => {
       JSON.stringify({ source: "github", kind: "review_request", url: pr, title: "Cap limits", needs_me: true }),
     );
     const after = await (await fetch(`${server.url}/?part=1`)).text();
-    assert.doesNotMatch(after, new RegExp(`data-key="send-${pr}`));
-    const row = /<li[^>]*data-key="item-\d+"(?:(?!<\/li>)[\s\S])*Cap limits[\s\S]*?<\/li>/.exec(after)?.[0] ?? "";
+    assert.doesNotMatch(after, new RegExp(`data-key="today-send-${pr}`));
+    const row = /<li[^>]*data-key="today-item-\d+"(?:(?!<\/li>)[\s\S])*Cap limits[\s\S]*?<\/li>/.exec(after)?.[0] ?? "";
     assert.match(row, /<div class="n-body n-draft md"><p>Close\.<\/p><\/div>/);
     assert.match(row, /<span class="pill tone-orange">request changes<\/span>/);
     assert.match(row, comment);
@@ -963,7 +972,7 @@ describe("serve", () => {
     await docket(["draft", pr, "web-143", "--stdin", "--verdict", "comment", "--comments", file], "Two notes.");
 
     const home = await (await fetch(`${server.url}/?part=1`)).text();
-    const send = new RegExp(`data-key="send-${pr}-web-143"[\\s\\S]*?</li>`).exec(home)?.[0] ?? "";
+    const send = new RegExp(`data-key="today-send-${pr}-web-143"[\\s\\S]*?</li>`).exec(home)?.[0] ?? "";
     assert.match(send, /<div class="n-body md"><p>Two notes\.<\/p><\/div>/);
     assert.match(send, /src\/limit\.ts:12/);
 
@@ -972,7 +981,7 @@ describe("serve", () => {
       JSON.stringify({ source: "github", kind: "review_request", url: pr, title: "Cap bursts v2", needs_me: true }),
     );
     const after = await (await fetch(`${server.url}/?part=1`)).text();
-    assert.doesNotMatch(after, new RegExp(`data-key="send-${pr}`));
+    assert.doesNotMatch(after, new RegExp(`data-key="today-send-${pr}`));
     assert.match(after, /<div class="n-body n-draft md"><p>Two notes\.<\/p><\/div>/);
   });
 
@@ -1023,7 +1032,7 @@ describe("serve", () => {
     assert.match(html, /<span class="need-title">use <code>retry_after<\/code> or <strong>backoff<\/strong>\?<\/span>/);
     assert.match(
       html,
-      /data-fold-key="nfold-gate-ENG-7">\s*<button type="button" class="n-caret" data-fold-toggle aria-expanded="false"[^>]*><svg[^>]*>[\s\S]*?<\/svg><\/button>\s*<span class="need-main"><span class="need-line"><span class="need-title">use <code>retry_after[\s\S]*?<\/span><\/span><span class="need-sub">[^<]*<\/span><\/span>/,
+      /data-fold-key="nfold-today-gate-ENG-7">\s*<button type="button" class="n-caret" data-fold-toggle aria-expanded="false"[^>]*><svg[^>]*>[\s\S]*?<\/svg><\/button>\s*<span class="need-main"><span class="need-line"><span class="need-title">use <code>retry_after[\s\S]*?<\/span><\/span><span class="need-sub">[^<]*<\/span><\/span>/,
     );
     const page = await (await fetch(`${server.url}/t/ENG-7?part=1`)).text();
     assert.match(
@@ -1064,8 +1073,8 @@ describe("serve", () => {
     );
     const html = await (await fetch(`${server.url}/?part=1`)).text();
     assert.match(html, />banner<\/a>/);
-    assert.match(html, /data-key="match-ENG-7-ask product"/);
-    assert.doesNotMatch(html, /data-key="send-ENG-7-ask product"/);
+    assert.match(html, /data-key="today-match-ENG-7-ask product"/);
+    assert.doesNotMatch(html, /data-key="today-send-ENG-7-ask product"/);
     assert.doesNotMatch(html, /class="live"/);
   });
 
@@ -1080,7 +1089,7 @@ describe("serve", () => {
         needs_me: true,
       }),
     );
-    const layout = { left: ["today", "review"], right: ["tickets"] };
+    const layout = { left: ["today", "activity"], right: ["tickets"] };
     assert.equal((await setConfigKey("layout", JSON.stringify(layout))).status, 200);
     const html = await (await fetch(`${server.url}/?part=1`)).text();
     const order = (col: string) =>
@@ -1089,7 +1098,7 @@ describe("serve", () => {
           new RegExp(`data-col="${col}">([\\s\\S]*?)</div>\\s*(<div class="col"|</main>)`).exec(html)?.[1] ?? ""
         ).matchAll(/<div class="block" data-block="([a-z]+)"(?! hidden)/g),
       ].map((m) => m[1]);
-    assert.deepEqual(order("left").slice(0, 2), ["today", "review"]);
+    assert.deepEqual(order("left").slice(0, 2), ["today", "activity"]);
     assert.equal(order("right")[0], "tickets");
     assert.match(
       html,
@@ -1316,7 +1325,7 @@ describe("serve", () => {
       `<button type="button" class="ws-filter" data-ws-filter="${ws}" title="Show only ${ws} in Slack rows">${ws}</button>`;
     assert.ok(html.includes(`slack · ${filter("acme")} · ana`));
     assert.ok(html.includes(`slack · ${filter("beta")} · yui`));
-    assert.match(html, /<li class="need[^"]*" data-key="item-\d+"[^>]*data-ws="beta">/);
+    assert.match(html, /<li class="need[^"]*" data-key="today-item-\d+"[^>]*data-ws="beta">/);
     assert.match(await ticket(), /data-ws-filter="beta"[^>]*>beta<\/button> · (next|no reply yet)/);
     const page = await settings();
     assert.ok(page.includes('<span class="chip tone-grey">#ops · C70 · beta</span>'));
@@ -1349,7 +1358,8 @@ describe("serve", () => {
       }),
     );
     await docket(["ask", url, "Reply", "today?"]);
-    const html = await (await fetch(`${server.url}/?part=1`)).text();
+    await docket(["attach", url, "ENG-7"]);
+    const html = await (await fetch(`${server.url}/t/ENG-7?part=1`)).text();
     const row = /<li class="need[^"]*one-line[^"]*" data-key="item-\d+"[\s\S]*?<\/li>/.exec(html)?.[0] ?? "";
     assert.match(row, /<span class="need-main" title="slack · beta · yui"><span class="need-line">/);
     assert.doesNotMatch(row, /Slack rows">beta<\/button> · yui">/);
@@ -1545,8 +1555,6 @@ describe("serve", () => {
     const ticket = async (id: string) => (await json(call("GET", `/tickets/${id}`))) as { gate: string | null };
     const gate = (await ticket("ENG-42")).gate;
     await json(call("POST", "/tickets/ENG-42/gate", { answer: "yes" }));
-    const home = await (await fetch(`${server.url}/?part=1`)).text();
-    assert.match(home, /data-act="gate-reopen" data-ticket="ENG-42"/);
     await json(call("POST", "/tickets/ENG-42/gate/reopen", {}));
     assert.equal((await ticket("ENG-42")).gate, gate);
     assert.doesNotMatch(await eventsOf("ENG-42", "--full"), /Yes: /);
@@ -1580,7 +1588,7 @@ describe("serve", () => {
     await json(call("POST", "/tickets/ENG-7/drafts/tell%20qa/match", { answer: "yes" }));
     await json(call("POST", "/tickets/ENG-7/drafts/tell%20qa/unposted", {}));
     await json(call("POST", "/tickets/ENG-7/drafts/tell%20qa/match", sent));
-    assert.match(await (await fetch(`${server.url}/?part=1`)).text(), /data-key="match-ENG-7-tell qa"/);
+    assert.match(await (await fetch(`${server.url}/?part=1`)).text(), /data-key="today-match-ENG-7-tell qa"/);
   });
 
   test("a write from another process reaches open pages as a change event", async () => {
@@ -1915,40 +1923,38 @@ describe("mcp", () => {
 });
 
 describe("send later", () => {
-  test("a draft due to send is a Send row under Reply's Open tab, a later one waits dimmed under All with its time", async () => {
+  test("a draft due to send is a Send row under Due on the plate, a later one is counted on the Also line", async () => {
     await docket(["draft", "ENG-7", "due now", "--stdin", "--send-at", "1m"], "ping product");
     await docket(["draft", "ENG-7", "for later", "--stdin", "--send-at", "2026-12-31 12:00"], "year end");
     const db = new DatabaseSync(dbFile);
     db.prepare("UPDATE draft SET send_at = ? WHERE label = 'due now'").run(new Date(Date.now() - 60_000).toISOString());
     db.close();
     const html = await (await fetch(`${server.url}/?part=1`)).text();
-    const reply = /data-group="reply"[\s\S]*?<\/section>/.exec(html)?.[0] ?? "";
-    assert.match(reply, /data-key="send-ENG-7-due now"[\s\S]*?data-copy="ping product"/);
+    const reply = plateGroup(html, "Due");
+    assert.match(reply, /data-key="today-send-ENG-7-due now"[\s\S]*?data-copy="ping product"/);
     assert.match(
       reply,
-      /data-fold-key="nfold-send-ENG-7-due now">(?:(?!<\/li>)[\s\S])*<div class="n-more"><div class="n-body md"><p>ping product<\/p><\/div><\/div>/,
+      /data-fold-key="nfold-today-send-ENG-7-due now">(?:(?!<\/li>)[\s\S])*<div class="n-more"><div class="n-body md"><p>ping product<\/p><\/div><\/div>/,
     );
     assert.match(reply, /data-act="sent" data-ticket="ENG-7" data-label="due now"/);
     assert.match(reply, /data-act="draft-later" data-ticket="ENG-7" data-label="due now" data-for="tomorrow"/);
-    assert.match(reply, /<li class="need tone-teal one-line" data-key="send-ENG-7-due now"/);
-    assert.match(
-      reply,
-      /<li class="need tone-teal one-line is-dim" data-key="send-ENG-7-for later"[\s\S]*?<span class="dim-label">send 12-31 12:00<\/span>/,
-    );
+    assert.match(reply, /<li class="need tone-teal" data-key="today-send-ENG-7-due now"/);
+    assert.doesNotMatch(html, /data-key="today-send-ENG-7-for later"/);
+    assert.match(plate(html), /<p class="also">[^<]*later: 1 draft\b/);
     const later = await call("POST", `/tickets/ENG-7/drafts/${encodeURIComponent("due now")}/later`, { for: "1h" });
     assert.equal(later.status, 200);
-    const moved = /data-group="reply"[\s\S]*?<\/section>/.exec(await (await fetch(`${server.url}/?part=1`)).text());
-    assert.match(moved?.[0] ?? "", /<li class="need tone-teal one-line is-dim" data-key="send-ENG-7-due now"/);
+    const moved = await (await fetch(`${server.url}/?part=1`)).text();
+    assert.doesNotMatch(moved, /data-key="today-send-ENG-7-due now"/);
+    assert.match(plate(moved), /<p class="also">[^<]*later: 2 drafts\b/);
   });
 
   test("a draft for an item docket has no row is a Send row; an internal draft shows on its ticket page only", async () => {
     await docket(["draft", "https://github.com/acme/web/pull/150", "review", "--stdin"], "Looks good.");
     await docket(["draft", "ENG-7", "PR body", "--stdin", "--internal"], "Adds a cap.");
     const html = await (await fetch(`${server.url}/?part=1`)).text();
-    const reply = /data-group="reply"[\s\S]*?<\/section>/.exec(html)?.[0] ?? "";
     assert.match(
-      reply,
-      /<li class="need tone-teal one-line" data-key="send-https:\/\/github.com\/acme\/web\/pull\/150-review"/,
+      plateGroup(html, "Due"),
+      /<li class="need tone-teal" data-key="today-send-https:\/\/github.com\/acme\/web\/pull\/150-review"/,
     );
     assert.doesNotMatch(html, /PR body/);
     const page = await (await fetch(`${server.url}/t/ENG-7?part=1`)).text();
@@ -1956,7 +1962,7 @@ describe("send later", () => {
     await docket(["draft", "ENG-7", "PR body", "--stdin"], "Adds a cap, configurable.");
     assert.doesNotMatch(await (await fetch(`${server.url}/?part=1`)).text(), /PR body/);
     assert.equal((await call("PUT", "/tickets/ENG-7/drafts/PR%20body", { body: "x", internal: false })).status, 200);
-    assert.match(await (await fetch(`${server.url}/?part=1`)).text(), /data-key="send-ENG-7-PR body"/);
+    assert.match(await (await fetch(`${server.url}/?part=1`)).text(), /data-key="today-send-ENG-7-PR body"/);
   });
 
   test("a ticket page hides empty parts: no tracker link, no dash rows, one line for empty sections, its only note open", async () => {
@@ -2009,19 +2015,18 @@ describe("send later", () => {
       "Done, see #12.",
     );
     await docket(["draft", "ENG-7", "post in ops", "--stdin", "--channel", "#ops"], "Deploying now.");
-    const reply =
-      /data-group="reply"[\s\S]*?<\/section>/.exec(await (await fetch(`${server.url}/?part=1`)).text())?.[0] ?? "";
-    const linked = /<li [^>]*data-key="send-ENG-7-reply owners"[\s\S]*?<\/li>/.exec(reply)?.[0] ?? "";
+    const reply = plateGroup(await (await fetch(`${server.url}/?part=1`)).text(), "Due");
+    const linked = /<li [^>]*data-key="today-send-ENG-7-reply owners"[\s\S]*?<\/li>/.exec(reply)?.[0] ?? "";
     assert.match(linked, /<a class="need-title" href="https:\/\/acme.slack.com\/archives\/C1\/p1700000000000100"/);
     assert.match(
       linked,
       /<button type="button" class="chip-btn" data-copy="Done, see #12." data-open="https:\/\/acme.slack.com\/archives\/C1\/p1700000000000100">Copy &amp; open<\/button>/,
     );
     assert.doesNotMatch(linked, /no link/);
-    const bare = /<li [^>]*data-key="send-ENG-7-post in ops"[\s\S]*?<\/li>/.exec(reply)?.[0] ?? "";
+    const bare = /<li [^>]*data-key="today-send-ENG-7-post in ops"[\s\S]*?<\/li>/.exec(reply)?.[0] ?? "";
     assert.match(
       bare,
-      /<span class="need-title">post in ops<\/span><span class="chip tone-grey"[^>]*>no link<\/span><\/span><\/span>/,
+      /<span class="need-title">post in ops<\/span><span class="chip tone-grey"[^>]*>no link<\/span><\/span><span class="need-sub">#ops<\/span><\/span>/,
     );
     assert.doesNotMatch(bare, /Copy &amp; open/);
   });
@@ -2093,7 +2098,7 @@ describe("send later", () => {
     assert.doesNotMatch(again, /From you:/);
   });
 
-  test("ack all closes every open item of its card in one call, and only items", async () => {
+  test("closing an item with more closes every listed item in one call", async () => {
     await docket(
       ["item", "put", "--stdin"],
       [
@@ -2110,14 +2115,6 @@ describe("send later", () => {
         .map((i) => String(i.id))
         .sort();
     const [first, second] = await ids();
-    const html = await (await fetch(`${server.url}/?part=1`)).text();
-    const review = /data-group="review"[\s\S]*?<\/summary>/.exec(html)?.[0] ?? "";
-    assert.match(
-      review,
-      new RegExp(`class="ic ic-ok ack-all"[^>]*data-act="item-done" data-id="${first}" data-more="${second}"`),
-    );
-    const reply = /data-group="reply"[\s\S]*?<\/summary>/.exec(html)?.[0] ?? "";
-    assert.match(reply, /class="ic ic-ok ack-all"[^>]* disabled>/);
     const look = () =>
       fetch(`${server.url}/api/v1/plate`, {
         headers: { authorization: `Bearer ${server.token}`, accept: "text/plain" },
@@ -2309,7 +2306,7 @@ describe("today", () => {
     assert.doesNotMatch(doing, /data-act="pin"/);
     const id = /data-key="today-item-(\d+)"/.exec(alert)?.[1];
     const page = await (await fetch(`${server.url}/?part=1`)).text();
-    assert.equal([...page.matchAll(new RegExp(`data-key="item-${id}"`, "g"))].length, 1);
+    assert.equal([...page.matchAll(new RegExp(`data-key="(today-)?item-${id}"`, "g"))].length, 1);
   });
 
   test("Activity shows a day: Done groups what happened like the plate, All the whole log; arrows step over empty days", async () => {
@@ -2571,7 +2568,7 @@ describe("drop and times", () => {
       assert.match(
         home,
         new RegExp(
-          `data-key="menu-${key}"[\\s\\S]*?data-act="(item-ignore|draft-drop)"[^>]*>[\\s\\S]*?<span>Drop</span>`,
+          `data-key="menu-today-${key}"[\\s\\S]*?data-act="(item-ignore|draft-drop)"[^>]*>[\\s\\S]*?<span>Drop</span>`,
         ),
         key,
       );
@@ -2583,15 +2580,8 @@ describe("drop and times", () => {
     assert.equal((await call("POST", "/tickets/ENG-7/drafts/tell%20qa/drop", {})).status, 200);
     assert.equal((await call("POST", "/waits/1/drop", {})).status, 200);
     const after = await (await fetch(`${server.url}/?part=1`)).text();
-    assert.doesNotMatch(after, /data-key="send-ENG-7-tell qa"/);
-    for (const key of [`item-${reply}`, "wait-1"])
-      assert.match(
-        after,
-        new RegExp(
-          `<li class="need tone-\\w+ is-dim is-done" data-key="${key}"[\\s\\S]*?<span class="dim-label">dropped</span>`,
-        ),
-        key,
-      );
+    assert.doesNotMatch(after, /data-key="today-send-ENG-7-tell qa"/);
+    assert.doesNotMatch(after, new RegExp(`data-key="today-item-${reply}"`));
 
     await docket(["step", "add", "ENG-7", "read the handler"]);
     await docket(["done", "ENG-7#1"]);

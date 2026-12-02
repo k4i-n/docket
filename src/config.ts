@@ -165,26 +165,12 @@ function knownBlock(id: string): boolean {
   return BLOCKS.includes(id) || SECTION_ID.test(id);
 }
 
-export const BLOCKS = [
-  "overview",
-  "pinned",
-  "fix",
-  "review",
-  "reply",
-  "prs",
-  "triage",
-  "waiting",
-  "decide",
-  "other",
-  "tickets",
-  "today",
-  "activity",
-];
+export const BLOCKS = ["overview", "pinned", "prs", "triage", "waiting", "other", "tickets", "today", "activity"];
 
 export const DEFAULT_LAYOUT: Layout = {
   top: ["overview"],
   left: ["today", "tickets", "activity"],
-  right: ["pinned", "fix", "review", "reply", "prs", "triage", "waiting", "decide", "other"],
+  right: ["pinned", "prs", "triage", "waiting", "other"],
 };
 
 export const MAX_ASK = 200;

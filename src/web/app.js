@@ -44,8 +44,33 @@ const unflashed = new Set();
 let selected = null;
 let lastUndo = null;
 
+const NEED_GROUPS = ["Fix now", "Review", "Reply", "Due", "Decide"];
+const NEED_ROWS = [
+  ".needs-list > li[data-key]:not(.is-dim)",
+  ...NEED_GROUPS.map((g) => `details[data-group="plate:${g}"] .plate-list > li[data-key]:not(.leaving)`),
+].join(", ");
+
+function rowKey(li) {
+  return li.dataset.key.replace(/^today-/, "");
+}
+
+function needRows() {
+  const seenKeys = new Set();
+  return [...app.querySelectorAll(NEED_ROWS)].filter((li) => {
+    const key = rowKey(li);
+    if (seenKeys.has(key)) return false;
+    seenKeys.add(key);
+    return true;
+  });
+}
+
 function needKeys() {
-  return new Set([...app.querySelectorAll(".needs-list > li[data-key]:not(.is-dim)")].map((li) => li.dataset.key));
+  return new Set(needRows().map(rowKey));
+}
+
+function rowFor(key) {
+  const k = CSS.escape(key);
+  return app.querySelector(`.plate-list > li[data-key="today-${k}"], .needs-list > li[data-key="${k}"]`);
 }
 
 const MARK =
@@ -87,9 +112,12 @@ function beep() {
 
 function describe(li) {
   return {
-    key: li.dataset.key,
+    key: rowKey(li),
     tone: li.className.match(/tone-\w+/)?.[0] ?? "tone-grey",
-    what: li.querySelector(".verb")?.textContent || li.closest(".ngroup")?.querySelector(".g-label")?.textContent || "",
+    what:
+      li.querySelector(".verb")?.textContent ||
+      li.closest(".ngroup, .tgroup")?.querySelector(".g-label")?.textContent ||
+      "",
     title: li.querySelector(".need-title")?.textContent ?? "",
   };
 }
@@ -172,13 +200,13 @@ function clearNews() {
 
 function openNews(key) {
   clearNews();
-  const li = app.querySelector(`.needs-list > li[data-key="${CSS.escape(key)}"]`);
+  const li = rowFor(key);
   if (li) reveal(li);
 }
 
 function flash() {
   if (document.hidden || !document.hasFocus()) return;
-  for (const key of unflashed) app.querySelector(`[data-key="${CSS.escape(key)}"]`)?.classList.add("fresh");
+  for (const key of unflashed) rowFor(key)?.classList.add("fresh");
   unflashed.clear();
 }
 
@@ -335,10 +363,8 @@ function afterRender(first, shown) {
   const section = app.querySelector("[data-needs-count]");
   badge(section ? Number(section.dataset.needsCount) : 0);
   if (seen !== null && !first) {
-    const fresh = [...app.querySelectorAll(".needs-list > li[data-key]:not(.is-dim)")].filter(
-      (li) => !li.hidden && !seen.has(li.dataset.key),
-    );
-    for (const li of fresh) unflashed.add(li.dataset.key);
+    const fresh = needRows().filter((li) => (!li.hidden || li.closest(".plate-list")) && !seen.has(rowKey(li)));
+    for (const li of fresh) unflashed.add(rowKey(li));
     announce(fresh);
   }
   flash();
@@ -822,6 +848,7 @@ function toggleFolded(li) {
 
 function reveal(li) {
   for (let d = li.closest("details"); d; d = d.parentElement?.closest("details")) d.open = true;
+  li.hidden = false;
   hideResults();
   select(li);
 }
@@ -829,7 +856,7 @@ function reveal(li) {
 function selectFromHash() {
   const key = decodeURIComponent(location.hash.slice(1));
   if (!key.startsWith("item-")) return;
-  const li = app.querySelector(`.needs-list > li[data-key="${CSS.escape(key)}"]`);
+  const li = rowFor(key);
   if (li) reveal(li);
 }
 

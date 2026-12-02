@@ -184,7 +184,7 @@ describe("github", () => {
     const page = await (await fetch(`${server.url}/?part=1`)).text();
     assert.match(
       page,
-      /data-fold-key="nfold-item-\d+">\s*<button type="button" class="n-caret" data-fold-toggle aria-expanded="false"(?:(?!<\/li>)[\s\S])*<div class="n-more"><div class="n-body md"><p>Adds the <strong>cookie<\/strong> path\.<\/p><ul><li>one<\/li><li>two<\/li><\/ul><p>Notes<br>keeps Map&lt;string, number&gt;<\/p><\/div>/,
+      /data-fold-key="nfold-today-item-\d+">\s*<button type="button" class="n-caret" data-fold-toggle aria-expanded="false"(?:(?!<\/li>)[\s\S])*<div class="n-more"><div class="n-body md"><p>Adds the <strong>cookie<\/strong> path\.<\/p><ul><li>one<\/li><li>two<\/li><\/ul><p>Notes<br>keeps Map&lt;string, number&gt;<\/p><\/div>/,
     );
     assert.doesNotMatch(page, /describe the change/);
   });
@@ -212,7 +212,7 @@ describe("github", () => {
     const page = await (await fetch(`${server.url}/?part=1`)).text();
     assert.match(
       page,
-      /title="acme\/web#7 · ana · open · \+120 −30 · 1 file · into release\/1\.2 · 3 comments · bo approved · waiting on cy, web-team"/,
+      /acme\/web#7 · ana · open · \+120 −30 · 1 file · into release\/1\.2 · 3 comments · bo approved · waiting on cy, web-team<\/span><span class="row-id">#\d+<\/span></,
     );
     assert.match(
       page,
@@ -326,7 +326,7 @@ describe("github", () => {
     answers.gh = graphql([], [], { [url]: review(4, 2, { body: "" }) });
     assert.match(await docket("fetch", "github"), /drafts: 2 sent\?/);
     const home = await (await fetch(`${server.url}/?part=1`)).text();
-    assert.match(group(home, "review"), /class="need-title"[^>]*>acme\/web#650<\/a>/);
+    assert.match(group(home, "plate:Decide"), /class="need-title"[^>]*>acme\/web#650<\/a>/);
     assert.match(home, /“approved”/);
     assert.match(home, /Your draft nit\? Draft says request changes, GitHub says approve/);
   });
@@ -371,7 +371,7 @@ describe("github", () => {
     assert.match(await draftsOf(inline), /match proposed/);
     const home = await (await fetch(`${server.url}/?part=1`)).text();
     assert.doesNotMatch(home, /acme\/web#660<\/a>/);
-    assert.match(group(home, "review"), /acme\/web#661<\/a>[\s\S]*acme\/web#662<\/a>/);
+    assert.match(group(home, "plate:Decide"), /acme\/web#661<\/a>[\s\S]*acme\/web#662<\/a>/);
     assert.doesNotMatch(await itemsOf("--needs-me"), /pull\/660/);
   });
 
@@ -1675,7 +1675,7 @@ describe("slack", () => {
     );
     assert.doesNotMatch(await itemsOf("--source", "slack"), /slack\/alert[^\n]*looking/);
     const page = await (await fetch(server.url)).text();
-    assert.match(page, /data-group="fix"(?:(?!<\/section>)[\s\S])*API 5xx above 2%/);
+    assert.match(group(page, "plate:Fix now"), /API 5xx above 2%/);
     assert.match(page, /<div class="n-body md"><p>API 5xx above 2%<\/p><p>rate 2\.4%<br>service api<\/p><\/div>/);
     const settings = await (await fetch(`${server.url}/settings`)).text();
     assert.ok(settings.includes('data-config-input="slackAlertChannels" data-list value="#alerts-prod, #oncall"'));
@@ -2309,7 +2309,7 @@ describe("script sources", () => {
     const page = async () => (await fetch(`${server.url}/?part=1`)).text();
     const card = (html: string, id: string) =>
       html.match(new RegExp(`data-block="${id}" id="b-${id}">([\\s\\S]*?)</section></div>`))?.[1] ?? "";
-    assert.match(card(await page(), "fix"), /pager fired/);
+    assert.match(card(await page(), "today"), /pager fired/);
 
     assert.match(
       await docket("source", "set", "oncall", "--section", "On call"),
@@ -2317,7 +2317,6 @@ describe("script sources", () => {
     );
     const html = await page();
     assert.match(card(html, "section-on-call"), /g-label">On call<[\s\S]*pager fired/);
-    assert.doesNotMatch(card(html, "fix"), /pager fired/);
     assert.match(html, /href="#b-section-on-call"/);
     assert.match(await docket("sources"), /script oncall: oncall-items \| every 5m \| section On call/);
     const settings = await (await fetch(`${server.url}/settings?part=1`)).text();
@@ -2340,7 +2339,7 @@ describe("script sources", () => {
     assert.equal(r.status, 200);
     assert.match(card(await page(), "section-当番"), /pager fired/);
     await docket("source", "set", "oncall", "--section", "");
-    assert.match(card(await page(), "fix"), /pager fired/);
+    assert.match(card(await page(), "today"), /pager fired/);
     await docket("source", "remove", "oncall");
   });
 

@@ -37,7 +37,7 @@ import { type FileEntry, fileHref, insideFolder, listFiles, separator, show, siz
 import { groupTickets, isGrouped, type TicketGroup } from "./groups.ts";
 import { span } from "./horizon.ts";
 import { type IntervalKey, intervalText, KEEP_RANGE, ladder, minutes } from "./intervals.ts";
-import { folds, KIND_NAME } from "./items.ts";
+import { folds, KIND_NAME, queued } from "./items.ts";
 import { esc, renderLine, renderMarkdown } from "./markdown.ts";
 import { firstHandled, flow, HANDLED, handled, handledCount, stuck } from "./overview.ts";
 import type { Phone } from "./phones.ts";
@@ -657,10 +657,6 @@ function itemUndo(i: ItemRow): string {
   return i.closed_at !== null && i.closed_at === i.ask_at ? "item-unanswer" : "item-reopen";
 }
 
-function queued(i: ItemRow): boolean {
-  return i.ask_answer === "yes" && i.ask_at !== null && i.changed_at <= i.ask_at;
-}
-
 function itemNeed(ctx: Ctx, i: ItemRow): Need {
   const now = nowIso(ctx.now);
   const v = itemVerb(i);
@@ -804,6 +800,7 @@ const GROUPS: Group[] = [
   { key: "waiting", label: "Waiting on", tone: "orange", verbs: ["Ping"] },
   { key: "decide", label: "Decide", tone: "amber", verbs: ["Approve?"] },
 ];
+const ON_PLATE = new Set(["fix", "review", "reply", "decide"]);
 const PINNED_GROUP: Group = { key: "pinned", label: "Pinned", tone: "violet", verbs: [] };
 const OTHER_GROUP: Group = { key: "other", label: "Other", tone: "grey", verbs: [] };
 
@@ -896,6 +893,7 @@ function needsCards(ctx: Ctx, list: Need[], extra: Group[]): Record<string, stri
   const groupOf = (n: Need) => (pinned.has(n.key) ? PINNED_GROUP : groupFor(n, extra));
   const cards: Record<string, string> = {};
   for (const g of [PINNED_GROUP, ...GROUPS, ...extra, OTHER_GROUP]) {
+    if (ON_PLATE.has(g.key)) continue;
     const rows = list.filter((n) => groupOf(n) === g);
     cards[g.key] = rows.length === 0 ? "" : needsCard(ctx, g, rows, pinned);
   }
@@ -914,13 +912,9 @@ function needCounts(list: Need[]): Map<string, Need[]> {
 const BLOCK_NAME: Record<string, string> = {
   overview: "Overview",
   pinned: "Pinned",
-  fix: "Fix now",
-  review: "Review",
-  reply: "Reply",
   prs: "My PRs",
   triage: "Triage",
   waiting: "Waiting on",
-  decide: "Decide",
   other: "Other",
   tickets: "Tickets",
   today: "Plate",
@@ -1032,7 +1026,7 @@ function needsTile(ctx: Ctx, list: Need[], extra: Group[]): string {
     label: g.label,
     value: active.filter((n) => groupFor(n, extra) === g).length,
     tone: g.tone,
-    href: `#b-${g.key}`,
+    href: ON_PLATE.has(g.key) ? "#b-today" : `#b-${g.key}`,
   }));
   const oldest = active.toSorted((a, b) => a.since.localeCompare(b.since))[0];
   const note =
