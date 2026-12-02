@@ -1444,11 +1444,13 @@ function plateSection(ctx: Ctx, list: Need[]): string {
   return section("Plate", null, `<div data-keep-scroll data-key="today">${plateCard(ctx, list)}</div>`, "today");
 }
 
-function eventRow(ctx: Ctx, e: EventRow, showTicket: boolean): string {
+function eventRow(ctx: Ctx, e: EventRow, showTicket: boolean, max: number | null = null): string {
   const link = linker(ctx);
   const tone = EVENT_TONE[e.kind] ?? "grey";
-  const text = e.kind === "answer" ? e.text.replace("\n", " → ") : e.text;
-  return `<li class="event"><span class="dot tone-${tone}"></span><span class="ts">${esc(e.ts.length > 10 && e.ts.startsWith(today(ctx.now, ctx.config.timezone)) ? e.ts.slice(11) : e.ts.slice(5))}</span>${showTicket ? ticketLink(e.ticket_id) : ""}<span class="e-text">${line(ctx, text)}</span>${e.ref ? link(e.ref, "↗", "e-ref") : ""}</li>`;
+  const whole = e.kind === "answer" ? e.text.replace("\n", " → ") : e.text;
+  const text = max === null ? whole : cut(whole, max);
+  const hover = text === whole ? "" : ` title="${esc(whole)}"`;
+  return `<li class="event"${hover}><span class="dot tone-${tone}"></span><span class="ts">${esc(e.ts.length > 10 && e.ts.startsWith(today(ctx.now, ctx.config.timezone)) ? e.ts.slice(11) : e.ts.slice(5))}</span>${showTicket ? ticketLink(e.ticket_id) : ""}<span class="e-text">${line(ctx, text)}</span>${e.ref ? link(e.ref, "↗", "e-ref") : ""}</li>`;
 }
 
 const WORK_EVENTS = new Set(["step", "decision", "answer", "pr", "tracker", "slack", "action"]);
@@ -1463,7 +1465,7 @@ function eventTabs(group: string, events: EventRow[]): { tabs: string; work: Eve
 }
 
 function activityPanel(ctx: Ctx, events: EventRow[], name: string, on: boolean): string {
-  const rows = events.map((e) => eventRow(ctx, e, true));
+  const rows = events.map((e) => eventRow(ctx, e, true, DAY_TEXT));
   const first = `<ul class="rows events">${rows.slice(0, ACTIVITY_SHOWN).join("")}</ul>`;
   const rest =
     rows.length <= ACTIVITY_SHOWN
