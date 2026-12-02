@@ -30,7 +30,8 @@ export type Io = {
 };
 
 const USAGE = `usage: docket <command> [args] [--json] [--db <path>]
-read:   ticket <id> | board [regex] | next | gates | changed --since <YYYY-MM-DD|yesterday|today>
+read:   plate [--all] [--as <session id>] | plate --hook (reads a Claude Code hook's JSON on stdin)
+        ticket <id> | board [regex] | next | gates | changed --since <YYYY-MM-DD|yesterday|today>
         search <query> [-n 10] | events <id> [-n 20] [--full] | notes <id> | note-show <id> <title>
         drafts [id] | draft-show <id> <label> | day [date] [--full] | lint | config [key]
         items [--needs-me] [--source <s>] [--ticket <id>] [--all] | waits [--due] | sources | brief
@@ -234,6 +235,7 @@ function configValue(raw: string): unknown {
 }
 
 const COMMANDS: Record<string, Handler> = {
+  plate: (_a, v) => c("plate", { all: v.all === true, ...(v.as === undefined ? {} : { agent: v.as }) }),
   ticket: (a) => c("ticket", { id: arg(a, 0, "ticket <id>") }),
   board: (a) => c("board", a[0] === undefined ? {} : { q: a[0] }),
   next: () => c("next"),
@@ -678,7 +680,10 @@ async function hook(values: Values, io: Io): Promise<number> {
   try {
     const input = JSON.parse(io.readStdin()) as { session_id?: unknown; hook_event_name?: unknown };
     if (typeof input.session_id !== "string") return 0;
-    const call = c("moved", { agent: input.session_id, start: input.hook_event_name === "SessionStart" });
+    const call = c("plate", {
+      agent: input.session_id,
+      hook: input.hook_event_name === "SessionStart" ? "start" : "prompt",
+    });
     const quiet: Io = {
       ...io,
       stdout: (text) => {
@@ -745,7 +750,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
   if (command === "serve") return startServer(parsed.values, io);
   if (command === "service") return runService(args, parsed.values, io);
   if (command === "mcp-headers") return mcpHeaders(parsed.values, io);
-  if (command === "moved" && parsed.values.hook) return hook(parsed.values, io);
+  if ((command === "plate" || command === "moved") && parsed.values.hook) return hook(parsed.values, io);
   if (command === "record-gate" && parsed.values.hook) return recordGate(parsed.values, io);
   if (command === "record" && parsed.values.hook) return recordHook(parsed.values, io);
   const handler = command === undefined ? undefined : COMMANDS[command];

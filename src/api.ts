@@ -20,6 +20,7 @@ import * as items from "./items.ts";
 import { moved } from "./moved.ts";
 import * as pins from "./pins.ts";
 import * as plan from "./plan.ts";
+import { freshText, plate } from "./plate.ts";
 import * as scripts from "./scripts.ts";
 import { workspacesByTeam } from "./slackteam.ts";
 import * as sources from "./sources.ts";
@@ -948,6 +949,26 @@ export const ROUTES: Route[] = [
     about: "Add a Slack workspace: source slack-<name>, on, reading the key slack-<name> (docket slack add).",
     body: { name: { type: "string", required: true, about: "workspace name, lowercase letters, digits and -" } },
     run: (ctx, a) => addWorkspace(ctx, str(a, "name")),
+  },
+  {
+    name: "plate",
+    method: "GET",
+    path: "/plate",
+    about:
+      "Everything on the plate now, in one read: Fix now, Review, Reply, Due (drafts to send, pings), Decide (gates), Doing (started steps), Next (In progress, and To do marked Urgent or High), Fix ticket; an Also line counts the rest. Each row starts with the id that done, later, drop and reopen take. Rows new since the last look say new.",
+    query: {
+      all: { type: "boolean", about: "also every To do ticket and what waits for later" },
+      agent: { type: "string", about: "session id whose last look marks rows new" },
+      hook: { type: "string", about: "start or prompt: the short text a session hook prints" },
+    },
+    run: (ctx, a) => {
+      const agent = opt(a, "agent") ?? undefined;
+      const hook = opt(a, "hook");
+      if (hook === null) return plate(ctx, { all: a.all === true, ...(agent === undefined ? {} : { agent }) });
+      if (hook !== "start" && hook !== "prompt") throw new DocketError("hook is start or prompt");
+      if (agent === undefined) throw new DocketError("a hook names its agent");
+      return { text: freshText(ctx, agent, hook === "start"), json: null };
+    },
   },
   {
     name: "brief",

@@ -2094,22 +2094,22 @@ describe("moved", () => {
     assert.match((await docket("moved", "--as", "bad id!")).err, /agent must be a session id/);
   });
 
-  test("the hook reads the session from stdin, and stays silent on bad input or with docket down", async () => {
+  test("the plate hook reads the session from stdin, and stays silent on bad input or with docket down", async () => {
     await imported();
     stdin = '{"source":"grafana","kind":"alert","ref":"a-1","title":"5xx","needs_me":true}';
     await ok("item", "put", "--stdin");
     later(1);
     stdin = JSON.stringify({ session_id: "abc-1", hook_event_name: "SessionStart" });
-    assert.equal(await ok("moved", "--hook"), "docket: 1 need you: 1 alert. The docket brief tool has the details.");
+    assert.equal(await ok("plate", "--hook"), "docket plate: 2 need you. The docket plate tool has the rest.");
     later(1);
     stdin = JSON.stringify({ session_id: "abc-1", hook_event_name: "UserPromptSubmit", prompt: "go" });
-    const quiet = await docket("moved", "--hook");
+    const quiet = await docket("plate", "--hook");
     assert.deepEqual([quiet.code, quiet.out, quiet.err], [0, "", ""]);
     stdin = "not json";
-    assert.deepEqual(await docket("moved", "--hook"), { code: 0, out: "", err: "" });
+    assert.deepEqual(await docket("plate", "--hook"), { code: 0, out: "", err: "" });
     await server.close();
     stdin = JSON.stringify({ session_id: "abc-1", hook_event_name: "UserPromptSubmit" });
-    assert.deepEqual(await docket("moved", "--hook"), { code: 0, out: "", err: "" });
+    assert.deepEqual(await docket("plate", "--hook"), { code: 0, out: "", err: "" });
     server = await serve({ dbPath: dbFile, port: 0, now: () => now, env: {}, fetchers: [] });
   });
 });

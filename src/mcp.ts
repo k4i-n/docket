@@ -46,10 +46,10 @@ const NOT_TOOLS = [
   "ticket_delete",
   "ticket_merge",
 ];
-const HUMAN_FIELDS: Record<string, string[]> = { match: ["answer"] };
+const HIDDEN_FIELDS: Record<string, string[]> = { match: ["answer"], plate: ["agent", "hook"] };
 
 const INSTRUCTIONS =
-  "docket keeps the engineer's tickets, steps, drafts, waits and items from sources. Cold start: brief, then board or ticket. Write as you work: log what changed, ticket_set next (and gate, a yes/no question ending in ?, when a human must decide; options go in the ticket, not the gate; a standing rule is not a gate), link every PR, thread or doc; step_start when work on a step begins (a step waiting on review or merge is still doing), step_done when it is done. State fields are one line each. A ticket's documents (plans, reports, data) are files: files gives the folder; read and edit them there with your own file tools, never through docket. Never answer a gate, a draft match or an item question for the human.";
+  "docket keeps the engineer's tickets, steps, drafts, waits and items from sources. Cold start: plate, then ticket. Write as you work: log what changed, ticket_set next (and gate, a yes/no question ending in ?, when a human must decide; options go in the ticket, not the gate; a standing rule is not a gate), link every PR, thread or doc; step_start when work on a step begins (a step waiting on review or merge is still doing), step_done when it is done. State fields are one line each. A ticket's documents (plans, reports, data) are files: files gives the folder; read and edit them there with your own file tools, never through docket. Never answer a gate, a draft match or an item question for the human.";
 
 class RpcError extends Error {
   code: number;
@@ -67,7 +67,7 @@ function fieldsOf(route: Route): Fields {
     params(route.path).map((name) => [name, { type: "string", required: true, about: PATH_ABOUT[name] ?? name }]),
   );
   const own = { ...(route.query ?? {}), ...(route.body ?? {}) };
-  for (const name of HUMAN_FIELDS[route.name] ?? []) delete own[name];
+  for (const name of HIDDEN_FIELDS[route.name] ?? []) delete own[name];
   return { ...path, ...own };
 }
 
