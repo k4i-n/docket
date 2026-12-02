@@ -32,14 +32,14 @@ const TEXT_MAX = 1500;
 const EARLIER = 3;
 const EARLIER_MAX = 300;
 const SAID_MAX = 300;
-const NOW_MAX = 120;
+const NOW_MAX = 60;
 const ASKS = /[?？]|\b(?:please|can you|could you|would you|need you)\b|お願い|ください|確認/i;
 const BOT = /\bbot\b|bot$/i;
 const LABEL: Record<Reason, string> = { blocked: "Blocked on you", incident: "Incident" };
 const AGAIN: Record<Reason, string> = { blocked: "Still waiting", incident: "Still firing" };
 const NO: Verdict = { page: false, reason: "blocked", ask: "", now: "", link: null };
 const ANSWER =
-  'Answer with JSON only, one entry per candidate id: {"<id>": {"page": true or false, "reason": "blocked" or "incident", "ask": "<one sentence: what they ask of me, or what is broken>", "now": "<why now, a few words>", "link": "<the one url above to open first>"}}';
+  'Answer with JSON only, one entry per candidate id: {"<id>": {"page": true or false, "reason": "blocked" or "incident", "ask": "<one sentence: what they ask of me, or what is broken>", "now": "<why now in at most 6 words, such as deadline 13:00 or firing for 20 min; not the draft or ticket, docket shows those>", "link": "<the one url above to open first>"}}';
 const EMPTY: AwayState = { lastPing: null, lastText: null, error: null, lastJudge: null, judgeError: null };
 
 function durationMs(value: string, flag: string): number {
