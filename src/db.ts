@@ -4,7 +4,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { DEFAULTS, REVIEW_ASK, WORKSPACE } from "./config.ts";
 import { DocketError, nowIso, nowTs } from "./util.ts";
 
-export const SCHEMA_VERSION = "33";
+export const SCHEMA_VERSION = "34";
 
 export type Ticket = {
   id: string;
@@ -153,6 +153,7 @@ export type StepRow = {
   started_at: string | null;
   pos: number;
   dropped_at: string | null;
+  on_date: string | null;
 };
 export type DayRow = { date: string; resume: string | null; body: string; updated_at: string | null };
 export type PlanLineRow = {
@@ -215,7 +216,7 @@ CREATE INDEX plan_line_date ON plan_line(date, pos);`;
 
 const STEP = `CREATE TABLE IF NOT EXISTS step(id INTEGER PRIMARY KEY, ticket_id TEXT NOT NULL, n INTEGER NOT NULL,
   title TEXT NOT NULL, done_at TEXT, evidence TEXT, created_at TEXT NOT NULL, started_at TEXT, pos INTEGER,
-  dropped_at TEXT, UNIQUE(ticket_id, n));`;
+  dropped_at TEXT, on_date TEXT, UNIQUE(ticket_id, n));`;
 
 const PIN = "CREATE TABLE IF NOT EXISTS pin(key TEXT PRIMARY KEY, pinned_at TEXT NOT NULL);";
 const ITEM_FOLD = `CREATE TABLE IF NOT EXISTS item_fold(ref TEXT PRIMARY KEY,
@@ -363,6 +364,10 @@ DELETE FROM config WHERE key = 'reviewAsk';`,
         hasColumn(db, "step", "dropped_at") ? "" : "ALTER TABLE step ADD COLUMN dropped_at TEXT;",
         "UPDATE step SET pos = n WHERE pos IS NULL;",
       ].join("\n"),
+  },
+  "33": {
+    to: "34",
+    sql: (db) => (hasColumn(db, "step", "on_date") ? "" : "ALTER TABLE step ADD COLUMN on_date TEXT;"),
   },
 };
 

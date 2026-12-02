@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { Ctx, Result } from "./commands.ts";
 import { all, getTicket, one, type StepRow, transaction } from "./db.ts";
-import { DocketError, nowIso, nowTs } from "./util.ts";
+import { DocketError, isDate, nowIso, nowTs, shiftDate, today } from "./util.ts";
 
 const MAX_TITLE = 240;
 const MAX_EVIDENCE = 2048;
@@ -30,7 +30,19 @@ export function stepState(s: StepRow): string {
 
 export function stepLine(s: StepRow): string {
   const box = s.dropped_at !== null ? "-" : s.done_at !== null ? "x" : isDoing(s) ? ">" : " ";
-  return `${s.n} [${box}] ${s.title}${s.evidence ? ` | ${s.evidence}` : ""}`;
+  return `${s.n} [${box}] ${s.title}${s.on_date ? ` · on ${s.on_date}` : ""}${s.evidence ? ` | ${s.evidence}` : ""}`;
+}
+
+export function onDate(ctx: Ctx, value: string): string | null {
+  const v = value.trim();
+  if (v === "" || v === "-") return null;
+  const now = today(ctx.now, ctx.config.timezone);
+  if (v === "today") return now;
+  if (v === "tomorrow") return shiftDate(now, 1);
+  const days = /^(\d+)d$/.exec(v);
+  if (days) return shiftDate(now, Number(days[1]));
+  if (isDate(v)) return v;
+  throw new DocketError(`on takes YYYY-MM-DD, today, tomorrow or 2d (empty clears it), not ${value}`);
 }
 
 function stepEvent(ctx: Ctx, id: string, text: string): void {
@@ -77,35 +89,69 @@ function checkAfter(after: number | null): void {
     throw new DocketError("after takes a step number, or 0 for the top");
 }
 
-export function add(ctx: Ctx, id: string, title: string, after: number | null = null): Result {
+export function add(
+  ctx: Ctx,
+  id: string,
+  title: string,
+  after: number | null = null,
+  on: string | null = null,
+): Result {
   checkTitle(title);
   checkAfter(after);
   getTicket(ctx.db, id);
+  const date = on === null ? null : onDate(ctx, on);
   const n = (one<{ n: number | null }>(ctx.db, "SELECT max(n) AS n FROM step WHERE ticket_id = ?", id)?.n ?? 0) + 1;
   transaction(ctx.db, () => {
     const pos = placeAfter(ctx, id, after, null);
     ctx.db
-      .prepare("INSERT INTO step(ticket_id, n, title, created_at, pos) VALUES (?, ?, ?, ?, ?)")
-      .run(id, n, title, nowIso(ctx.now), pos);
+      .prepare("INSERT INTO step(ticket_id, n, title, created_at, pos, on_date) VALUES (?, ?, ?, ?, ?, ?)")
+      .run(id, n, title, nowIso(ctx.now), pos, date);
     touch(ctx, id);
   });
-  return { text: `${id} step ${n} added`, json: { ticket_id: id, n, title } };
+  return {
+    text: `${id} step ${n} added${date === null ? "" : ` on ${date}`}`,
+    json: { ticket_id: id, n, title, on: date },
+  };
 }
 
-export function edit(ctx: Ctx, id: string, n: string, title: string | null, after: number | null = null): Result {
+export function edit(
+  ctx: Ctx,
+  id: string,
+  n: string,
+  title: string | null,
+  after: number | null = null,
+  on: string | null = null,
+): Result {
   if (title !== null) checkTitle(title);
   checkAfter(after);
-  if (title === null && after === null) throw new DocketError("give title or after");
+  if (title === null && after === null && on === null) throw new DocketError("give title, after or on");
   const step = getStep(ctx, id, n);
+  const date = on === null ? step.on_date : onDate(ctx, on);
   transaction(ctx.db, () => {
     if (title !== null) ctx.db.prepare("UPDATE step SET title = ? WHERE id = ?").run(title, step.id);
     if (after !== null) {
       const pos = placeAfter(ctx, id, after, step.id);
       ctx.db.prepare("UPDATE step SET pos = ? WHERE id = ?").run(pos, step.id);
     }
+    if (on !== null) ctx.db.prepare("UPDATE step SET on_date = ? WHERE id = ?").run(date, step.id);
     touch(ctx, id);
   });
-  return { text: `${id} step ${step.n} changed`, json: { ticket_id: id, n: step.n, title: title ?? step.title } };
+  return {
+    text: `${id} step ${step.n} changed${on === null ? "" : date === null ? ", no date" : ` to ${date}`}`,
+    json: { ticket_id: id, n: step.n, title: title ?? step.title, on: date },
+  };
+}
+
+export function later(ctx: Ctx, id: string, n: string, when: string): Result {
+  const step = getStep(ctx, id, n);
+  if (step.on_date === null) throw new DocketError(`step ${n} on ${id} has no date; step it with on to date it`);
+  const date = onDate(ctx, when);
+  if (date === null) throw new DocketError("later takes a date: tomorrow, 2d or YYYY-MM-DD");
+  transaction(ctx.db, () => {
+    ctx.db.prepare("UPDATE step SET on_date = ? WHERE id = ?").run(date, step.id);
+    touch(ctx, id);
+  });
+  return { text: `${id} step ${step.n} on ${date}`, json: { ticket_id: id, n: step.n, on: date } };
 }
 
 export function start(ctx: Ctx, id: string, n: string): Result {

@@ -1047,7 +1047,8 @@ export const ROUTES: Route[] = [
     name: "later",
     method: "POST",
     path: "/rows/later",
-    about: "Put a row off: an item snoozed, a wait pinged again, a draft sent later.",
+    about:
+      "Put a row off: an item snoozed, a wait pinged again, a draft sent later, a dated step moved to a later day.",
     body: {
       row: ROW,
       for: { type: "string", about: "30m, 4h, 2d, tomorrow or 12:00 (default 1d; a draft: tomorrow)" },
@@ -1083,18 +1084,20 @@ export const ROUTES: Route[] = [
     method: "POST",
     path: "/tickets/{id}/step",
     about:
-      "Add a step (title), or change step n (title, after). A step keeps its number for life; after only changes the order.",
+      "Add a step (title), or change step n (title, after, on). A step keeps its number for life; after only changes the order. A step with on shows on the plate from that day: a meeting, a reminder, anything with no other row.",
     body: {
       n: { type: "integer", about: "the step to change; absent adds one" },
       title: { type: "string", about: "the step" },
       after: { type: "integer", about: "the step it comes after (0: first)" },
+      on: { type: "string", about: "the day it is for: YYYY-MM-DD, today, tomorrow or 2d; empty clears it" },
     },
     run: (ctx, a) => {
       const n = int(a, "n");
-      if (n !== null) return steps.edit(ctx, str(a, "id"), String(n), opt(a, "title"), int(a, "after"));
+      const on = opt(a, "on");
+      if (n !== null) return steps.edit(ctx, str(a, "id"), String(n), opt(a, "title"), int(a, "after"), on);
       const title = opt(a, "title");
       if (title === null) throw new DocketError("give title to add a step, or n to change one");
-      return steps.add(ctx, str(a, "id"), title, int(a, "after"));
+      return steps.add(ctx, str(a, "id"), title, int(a, "after"), on);
     },
   },
   {

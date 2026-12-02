@@ -104,7 +104,7 @@ export function describeRow(ctx: Ctx, raw: string): string {
       id: `${s.ticket_id}#${s.n}`,
       kind: "step",
       ticket: s.ticket_id,
-      text: `${s.title} · ${steps.stepState(s)}`,
+      text: `${s.title}${s.on_date === null ? "" : ` · on ${s.on_date}`} · ${steps.stepState(s)}`,
     });
   }
   const t = getTicket(ctx.db, row.ticket);
@@ -179,7 +179,8 @@ export function later(ctx: Ctx, raw: string, duration: string | null): Result {
   }
   if (row.kind === "gate") throw new DocketError(GATE_FIX);
   if (row.kind === "ticket") throw new DocketError(TICKET_FIX);
-  throw new DocketError(`a step has no later; step ${raw} with a new title or after, or drop it`);
+  steps.later(ctx, row.ticket, String(row.n), duration ?? "1d");
+  return answer(ctx, raw, "");
 }
 
 function logWhy(ctx: Ctx, ticket: string | null, raw: string, why: string | null): void {

@@ -84,11 +84,15 @@ describe("row actions", () => {
     assert.equal(d?.sent_text, "Can we?");
   });
 
-  test("later puts an item, a wait and a draft off; a step has no later", () => {
+  test("later puts an item, a wait, a draft and a dated step off", () => {
     assert.match(later(ctx(), "item 1", "2h").text, /^item 1 {2}Fix · until 11:00$/);
     assert.match(later(ctx(), "wait 1", "1d").text, /Mai · ping 12\/3 09:00$/);
     assert.match(later(ctx(), `${PR}/review`, null).text, /"review" · send 12\/3 09:00$/);
-    assert.throws(() => later(ctx(), "ENG-1#1", null), /a step has no later/);
+    assert.throws(() => later(ctx(), "ENG-1#1", null), /step 1 on ENG-1 has no date; step it with on to date it/);
+    route("step", { id: "ENG-1", n: 1, on: "today" });
+    assert.equal(later(ctx(), "ENG-1#1", null).text, "ENG-1#1  write the migration · on 2026-12-03 · open");
+    assert.equal(later(ctx(), "ENG-1#1", "2026-12-18").text, "ENG-1#1  write the migration · on 2026-12-18 · open");
+    assert.throws(() => later(ctx(), "ENG-1#1", "4h"), /on takes YYYY-MM-DD, today, tomorrow or 2d/);
   });
 
   test("drop and reopen undo each other on every kind; why is logged on the ticket", () => {
