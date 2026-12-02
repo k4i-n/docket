@@ -254,6 +254,37 @@ function leave(key) {
   );
 }
 
+const plateGone = new Map();
+
+function plateRows() {
+  return [...app.querySelectorAll('[data-key="today"] li.need[data-key]')].filter((li) => !li.hidden);
+}
+
+function groupLabel(ul) {
+  return ul.previousElementSibling?.firstChild?.textContent ?? "";
+}
+
+function keepLeftPlateRows(before) {
+  const now = new Set(plateRows().map((li) => li.dataset.key));
+  for (const key of plateGone.keys()) if (now.has(key)) plateGone.delete(key);
+  for (const { li, after, group } of before) {
+    const key = li.dataset.key;
+    if (now.has(key)) continue;
+    if (!plateGone.has(key)) {
+      plateGone.set(key, Date.now());
+      setTimeout(refresh, LEAVE_MS + 50);
+    }
+    if (Date.now() - plateGone.get(key) >= LEAVE_MS) continue;
+    const anchor = after === null ? null : app.querySelector(`[data-key="today"] li[data-key="${CSS.escape(after)}"]`);
+    const ul = [...app.querySelectorAll('[data-key="today"] ul')].find((u) => groupLabel(u) === group);
+    if (anchor === null && ul === undefined) continue;
+    li.classList.add("leaving");
+    for (const b of li.querySelectorAll("button, summary")) b.setAttribute("disabled", "");
+    if (anchor !== null) anchor.after(li);
+    else ul.prepend(li);
+  }
+}
+
 function stay(key) {
   clearTimeout(leaving.get(key));
   leaving.delete(key);
@@ -264,8 +295,8 @@ function foldToday() {
   for (const b of app.querySelectorAll('[data-key="today"] .more-btn')) b.remove();
   for (const ul of app.querySelectorAll('[data-key="today"] > ul')) {
     const items = [...ul.children];
-    const shown = items.filter((li) => !li.classList.contains("done"));
-    for (const li of items) li.hidden = !shown.includes(li);
+    const shown = items.filter((li) => !li.classList.contains("done") && !li.classList.contains("leaving"));
+    for (const li of items) li.hidden = !shown.includes(li) && !li.classList.contains("leaving");
     if (shown.length <= TODAY_SHOWN) continue;
     for (const li of shown.slice(TODAY_SHOWN)) li.hidden = !expanded;
     const b = document.createElement("button");
@@ -349,7 +380,13 @@ async function refresh() {
     const caret = box?.selectionStart ?? null;
     const focusKey = document.activeElement?.closest?.("[data-key]")?.dataset.key;
     const shown = shownKeys();
+    const plateBefore = plateRows().map((li) => ({
+      li,
+      after: li.previousElementSibling?.dataset.key ?? null,
+      group: groupLabel(li.parentElement),
+    }));
     app.innerHTML = html;
+    keepLeftPlateRows(plateBefore);
     for (const d of app.querySelectorAll("details[data-key]"))
       if (open.has(d.dataset.key)) d.open = open.get(d.dataset.key);
     for (const li of app.querySelectorAll("li[data-fold-key]")) if (folds.has(li.dataset.foldKey)) setFolded(li, true);
