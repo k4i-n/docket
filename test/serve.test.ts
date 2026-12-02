@@ -229,6 +229,14 @@ describe("serve", () => {
     assert.equal((await call("POST", "/tickets/ENG-42/gate", { answer: "yes" })).status, 200);
     const answered = await (await fetch(`${server.url}/?part=1`)).text();
     assert.doesNotMatch(answered, /data-key="today-gate-ENG-42"/);
+    const decide = /data-group="plate:Decide"[\s\S]*?<\/details>/.exec(answered)?.[0] ?? "";
+    assert.match(decide, /<span class="count">0<\/span>/);
+    assert.match(
+      decide,
+      /<li class="need[^"]* is-dim[^"]*"[^>]*data-key="today-answered-\d+"[\s\S]*?data-act="gate-reopen" data-ticket="ENG-42"/,
+    );
+    assert.equal((await call("POST", "/tickets/ENG-42/gate/reopen", {})).status, 200);
+    assert.match(await (await fetch(`${server.url}/?part=1`)).text(), /data-key="today-gate-ENG-42"/);
   });
 
   test("My PRs lists every open PR with its status; ones waiting on others do not count as needing you", async () => {

@@ -47,7 +47,7 @@ let lastUndo = null;
 const NEED_GROUPS = ["Fix now", "Review", "Reply", "Due", "Decide"];
 const NEED_ROWS = [
   ".needs-list > li[data-key]:not(.is-dim)",
-  ...NEED_GROUPS.map((g) => `details[data-group="plate:${g}"] .plate-list > li[data-key]:not(.leaving)`),
+  ...NEED_GROUPS.map((g) => `details[data-group="plate:${g}"] .plate-list > li[data-key]:not(.leaving):not(.is-dim)`),
 ].join(", ");
 
 function rowKey(li) {

@@ -1446,12 +1446,17 @@ function plateCard(ctx: Ctx, list: Need[]): string {
     const { oneLine: _, ...twoLines } = listed;
     return needRow(ctx, twoLines, pinned.has(listed.key), false, "today-");
   };
+  const answered = list.filter((n) => n.key.startsWith("answered-"));
+  const kept = (n: Need) => {
+    const { oneLine: _, ...twoLines } = n;
+    return needRow(ctx, twoLines, false, false, "today-");
+  };
   const groups = PLATE_GROUPS.flatMap((g) => {
     const rows = p.rows.filter((r) => r.group === g.key && byKey.get(r.key)?.section === undefined);
-    if (rows.length === 0) return [];
-    return [
-      foldGroup(`plate:${g.label}`, g.label, rows.length, `<ul class="rows plate-list">${rows.map(row).join("")}</ul>`),
-    ];
+    const done = g.key === "decide" ? answered : [];
+    if (rows.length === 0 && done.length === 0) return [];
+    const body = rows.map(row).join("") + done.map(kept).join("");
+    return [foldGroup(`plate:${g.label}`, g.label, rows.length, `<ul class="rows plate-list">${body}</ul>`)];
   });
   const also = p.also.length === 0 ? "" : `<p class="also">${p.also.map((a) => esc(a)).join(" · ")}</p>`;
   return groups.length === 0 && also === "" ? empty() : groups.join("") + also;
