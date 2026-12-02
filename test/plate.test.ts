@@ -6,7 +6,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import * as commands from "../src/commands.ts";
 import { loadConfig } from "../src/config.ts";
-import { openDb } from "../src/db.ts";
+import { all, openDb } from "../src/db.ts";
 import * as items from "../src/items.ts";
 import { buildPlate, freshText, plate } from "../src/plate.ts";
 import * as steps from "../src/steps.ts";
@@ -175,6 +175,13 @@ describe("plate", () => {
         .map((r) => r.id),
       ["ENG-1"],
     );
+  });
+
+  test("a plate read with no agent neither reads nor saves a look", () => {
+    ticket("ENG-1", "inprogress");
+    item({ url: "https://acme.slack.com/archives/C1/p1", title: "can you look?" });
+    assert.ok(buildPlate(ctx(), { agent: null }).rows.every((r) => !r.fresh));
+    assert.equal(all(db, "SELECT * FROM meta WHERE key LIKE 'plate:%'").length, 0);
   });
 
   test("each hook session keeps its own look; the first falls back to the latest look", () => {

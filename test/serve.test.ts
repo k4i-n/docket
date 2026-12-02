@@ -2106,6 +2106,11 @@ describe("send later", () => {
     );
     const reply = /data-group="reply"[\s\S]*?<\/summary>/.exec(html)?.[0] ?? "";
     assert.match(reply, /class="ic ic-ok ack-all"[^>]* disabled>/);
+    const look = () =>
+      fetch(`${server.url}/api/v1/plate`, {
+        headers: { authorization: `Bearer ${server.token}`, accept: "text/plain" },
+      }).then((r) => r.text());
+    await look();
 
     const res = await fetch(`${server.url}/api/v1/items/${first}/close`, {
       method: "POST",
@@ -2118,11 +2123,7 @@ describe("send later", () => {
     });
     assert.equal(res.status, 200);
     assert.deepEqual(await ids(), []);
-    const plate = await (
-      await fetch(`${server.url}/api/v1/plate`, {
-        headers: { authorization: `Bearer ${server.token}`, accept: "text/plain" },
-      })
-    ).text();
+    const plate = await look();
     assert.match(plate, /done: review_request Fix login/);
     assert.match(plate, /done: review_request Fix logout/);
   });
@@ -2249,6 +2250,21 @@ describe("today", () => {
     );
     db.close();
   }
+
+  test("rendering Today writes nothing, so the page does not refresh itself in a loop", async () => {
+    await docket(
+      ["item", "put", "--stdin"],
+      JSON.stringify({ source: "grafana", kind: "alert", ref: "a", title: "x" }),
+    );
+    const db = new DatabaseSync(dbFile);
+    const version = () => (db.prepare("PRAGMA data_version").get() as { data_version: number }).data_version;
+    await card();
+    const before = version();
+    await card();
+    await card();
+    assert.equal(version(), before);
+    db.close();
+  });
 
   test("Today lists the plate by group, and each row keeps its own controls", async () => {
     await docket(

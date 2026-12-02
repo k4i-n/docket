@@ -212,7 +212,7 @@ function firstOpenStep(ctx: Ctx, id: string): StepRow | undefined {
   );
 }
 
-export function buildPlate(ctx: Ctx, options: { all?: boolean; agent?: string } = {}): Plate {
+export function buildPlate(ctx: Ctx, options: { all?: boolean; agent?: string | null } = {}): Plate {
   const now = nowIso(ctx.now);
   const endOfToday = startOfDayIso(shiftDate(today(ctx.now, ctx.config.timezone), 1), ctx.config.timezone);
   const tickets = openTickets(ctx);
@@ -383,15 +383,16 @@ export function buildPlate(ctx: Ctx, options: { all?: boolean; agent?: string } 
       a.key.localeCompare(b.key),
   );
 
-  const agent = options.agent ?? ANY_AGENT;
-  if (!AGENT.test(agent)) throw new DocketError("agent must be a session id: letters, digits, . _ : -");
-  const mark = readMark(ctx, agent);
+  const agent = options.agent === undefined ? ANY_AGENT : options.agent;
+  if (agent !== null && !AGENT.test(agent))
+    throw new DocketError("agent must be a session id: letters, digits, . _ : -");
+  const mark = agent === null ? null : readMark(ctx, agent);
   const marked = rows.map((r) => ({ ...r, fresh: fresh(mark, r) }));
   const fromYou =
     mark === null
       ? []
       : all<EventRow>(ctx.db, "SELECT * FROM event WHERE source = 'human' AND id > ? ORDER BY id", mark.event);
-  saveMark(ctx, agent, marked);
+  if (agent !== null) saveMark(ctx, agent, marked);
 
   const toMatch =
     one<{ n: number }>(ctx.db, "SELECT count(*) AS n FROM item WHERE state = 'sent' AND closed_at IS NULL")?.n ?? 0;

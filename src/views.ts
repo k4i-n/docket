@@ -1403,7 +1403,7 @@ function plateNeed(ctx: Ctx, r: PlateRow): Need {
 }
 
 function plateCard(ctx: Ctx, list: Need[]): string {
-  const p = buildPlate(ctx, { agent: "dashboard" });
+  const p = buildPlate(ctx, { agent: null });
   const byKey = new Map(list.map((n) => [n.key, n]));
   const pinned = pins(ctx.db);
   const row = (r: PlateRow) => {
