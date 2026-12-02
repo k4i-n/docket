@@ -145,6 +145,14 @@ describe("plate", () => {
     assert.equal(buildPlate(ctx()).rows.find((r) => r.id === "item 1")?.text, 'can you look? · draft "reply"');
   });
 
+  test("a draft that answers no item stays a Due row, even beside an item with no url", () => {
+    ticket("ENG-1", "inprogress");
+    item({ kind: "alert", ref: "grafana:1", title: "disk full" });
+    commands.draft(ctx(), "ENG-1", "ask", "Can we?", null, null);
+    assert.deepEqual(ids("due"), ["ENG-1/ask"]);
+    assert.equal(buildPlate(ctx()).rows.find((r) => r.id === "item 1")?.text, "disk full");
+  });
+
   test("rows new or changed since the caller's last look say new; a ticket touch alone does not", () => {
     ticket("ENG-1", "inprogress");
     assert.ok(buildPlate(ctx()).rows.every((r) => !r.fresh));

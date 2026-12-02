@@ -232,7 +232,7 @@ export function buildPlate(ctx: Ctx, options: { all?: boolean; agent?: string } 
       if (options.all) rows.push(itemRow(ctx, i, "later", [], `until ${shown(ctx, i.snoozed_until)}`));
       continue;
     }
-    const own = drafts.filter((d) => d.match_ref === null && (d.item === i.ref || d.item === i.url));
+    const own = drafts.filter((d) => d.match_ref === null && d.item !== null && (d.item === i.ref || d.item === i.url));
     for (const key of [i.ref, i.url]) if (key !== null) listedItems.add(key);
     rows.push(itemRow(ctx, i, group, own, null));
   }
