@@ -2696,6 +2696,15 @@ kbd {
   .need-sub {
     white-space: normal;
   }
+  .need:not(.open) :is(.need-title, .need-sub) {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+  .need:not(.open) .need-sub {
+    -webkit-line-clamp: 1;
+  }
   .t-meta {
     flex-wrap: wrap;
     row-gap: 4px;
