@@ -1009,16 +1009,25 @@ const NEED_TONE: Record<string, string> = {
   decide: "amber",
 };
 
-function needsTile(ctx: Ctx): string {
+function needsTile(ctx: Ctx, list: Need[], extra: Group[]): string {
   const p = buildPlate(ctx, { agent: null });
   const rows = p.rows.filter((r) => NEED_GROUPS.includes(r.group));
+  const sectionOf = new Map(list.flatMap((n) => (n.section === undefined ? [] : [[n.key, n.section] as const])));
   const fresh = rows.filter((r) => r.since >= startOfToday(ctx)).length;
-  const slices: Slice[] = PLATE_GROUPS.filter((g) => NEED_GROUPS.includes(g.key)).map((g) => ({
-    label: g.label,
-    value: rows.filter((r) => r.group === g.key).length,
-    tone: NEED_TONE[g.key] ?? "grey",
-    href: "#b-today",
-  }));
+  const slices: Slice[] = [
+    ...PLATE_GROUPS.filter((g) => NEED_GROUPS.includes(g.key)).map((g) => ({
+      label: g.label,
+      value: rows.filter((r) => r.group === g.key && !sectionOf.has(r.key)).length,
+      tone: NEED_TONE[g.key] ?? "grey",
+      href: "#b-today",
+    })),
+    ...extra.map((g) => ({
+      label: g.label,
+      value: rows.filter((r) => sectionOf.get(r.key) === g.key).length,
+      tone: g.tone,
+      href: `#b-${g.key}`,
+    })),
+  ];
   const oldest = rows.toSorted((a, b) => a.since.localeCompare(b.since))[0];
   const note =
     oldest === undefined
@@ -1077,9 +1086,10 @@ function handledTile(ctx: Ctx, first: string, last: string, before: { first: str
   return `<div class="tile"><div class="tile-head"><span class="tile-title">Handled</span>${delta(total, previous)}</div><div class="hero">${total}</div>${legend(slices)}${bars(cols)}</div>`;
 }
 
-function overviewSection(ctx: Ctx): string {
+function overviewSection(ctx: Ctx, list: Need[], extra: Group[]): string {
   const { first, last, before } = periodDays(ctx);
-  const tiles = needsTile(ctx) + flowTile(ctx, first, last) + stuckTile(ctx) + handledTile(ctx, first, last, before);
+  const tiles =
+    needsTile(ctx, list, extra) + flowTile(ctx, first, last) + stuckTile(ctx) + handledTile(ctx, first, last, before);
   return `<section class="overview"><div class="sec-head">${heading("Overview")}${rangeControl(ctx.config)}</div><div class="tiles">${tiles}</div></section>`;
 }
 
@@ -1437,7 +1447,7 @@ function plateCard(ctx: Ctx, list: Need[]): string {
     return needRow(ctx, twoLines, pinned.has(listed.key), false, "today-");
   };
   const groups = PLATE_GROUPS.flatMap((g) => {
-    const rows = p.rows.filter((r) => r.group === g.key);
+    const rows = p.rows.filter((r) => r.group === g.key && byKey.get(r.key)?.section === undefined);
     if (rows.length === 0) return [];
     return [
       foldGroup(`plate:${g.label}`, g.label, rows.length, `<ul class="rows plate-list">${rows.map(row).join("")}</ul>`),
@@ -1624,7 +1634,7 @@ export function indexBody(ctx: Ctx, live: Live, day: string | null): string {
   const extra = sectionGroups(ctx);
   const names = blockNames(extra);
   const blocks: Record<string, string> = {
-    overview: overviewSection(ctx),
+    overview: overviewSection(ctx, list, extra),
     ...needsCards(ctx, list, extra),
     tickets: ticketsSection(ctx, tickets, needCounts(list)),
     today: plateSection(ctx, list),
