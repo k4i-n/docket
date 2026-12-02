@@ -2317,7 +2317,6 @@ describe("script sources", () => {
     );
     const html = await page();
     assert.match(card(html, "section-on-call"), /g-label">On call<[\s\S]*pager fired/);
-    assert.match(html, /href="#b-section-on-call"/);
     assert.match(await docket("sources"), /script oncall: oncall-items \| every 5m \| section On call/);
     const settings = await (await fetch(`${server.url}/settings?part=1`)).text();
     assert.match(settings, /data-source="oncall" data-field="section" value="On call"/);

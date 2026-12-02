@@ -44,7 +44,7 @@ export const GROUPS: { key: GroupKey; label: string }[] = [
   { key: "later", label: "Later" },
   { key: "todo", label: "To do" },
 ];
-const NEED_GROUPS: GroupKey[] = ["fix", "review", "reply", "due", "decide"];
+export const NEED_GROUPS: GroupKey[] = ["fix", "review", "reply", "due", "decide"];
 const NEXT_PRIORITIES = ["urgent", "high"];
 const TIDY_FIELDS = ["status", "next", "owner"] as const;
 const FINISHED_PR = ["merged", "closed"];
