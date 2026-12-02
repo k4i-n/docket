@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { awayTrouble } from "./away.ts";
 import type { Ctx, Result } from "./commands.ts";
 import { asks, has, openTickets, priorityRank } from "./commands.ts";
 import {
@@ -93,6 +94,7 @@ function itemText(ctx: Ctx, i: ItemRow, drafts: DraftRow[]): string {
   const folded = i.kind === "alert" ? folds(ctx.db, i) : null;
   return [
     itemLabel(i, MAX_TITLE),
+    i.paged_at === null ? null : `paged ${shown(ctx, i.paged_at)}`,
     folded === null ? null : `×${folded.count}, last ${shown(ctx, folded.last)}`,
     plain ? null : i.state,
     i.ask === null ? null : `${i.ask} ${i.ask_answer ?? "(no answer yet)"}`,
@@ -404,6 +406,7 @@ export function buildPlate(ctx: Ctx, options: { all?: boolean; agent?: string } 
     ...(options.all || laterParts.length === 0 ? [] : [`later: ${laterParts.join(", ")} (all: true)`]),
     ...(later.today > 0 ? [`${later.today} snoozed back today`] : []),
     ...sourceTrouble(ctx),
+    ...awayTrouble(ctx),
     ...(toMatch > 0 ? [`${plural(toMatch, "sent message")} to match (sources)`] : []),
   ];
   return {
