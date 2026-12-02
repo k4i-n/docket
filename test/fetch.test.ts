@@ -776,7 +776,8 @@ describe("linear", () => {
       page,
       /<div class="n-body md"><p>CSV export of <strong>50k rows<\/strong> hits the 30s limit\.<\/p><\/div>/,
     );
-    assert.equal([...page.matchAll(/<div class="n-body md">/g)].length, 1);
+    const cards = page.replace(/<section class="today">[\s\S]*?<\/section>/, "");
+    assert.equal([...cards.matchAll(/<div class="n-body md">/g)].length, 1);
   });
 
   test("a reply on a waited comment thread is one row: the thread item answers the wait, no message item", async () => {

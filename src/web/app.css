@@ -594,7 +594,7 @@ a.need-title:hover {
       "caret verb main ask ticket age rail"
       ". . more more more more more";
   }
-  .ngroup .need.one-line:not(.open) {
+  :is(.ngroup, .plate-list) .need.one-line:not(.open) {
     grid-template-columns: 24px minmax(0, 1fr) auto 76px 30px 100px;
     grid-template-areas:
       "caret main ask ticket age rail"
@@ -1117,88 +1117,34 @@ button.busy::after {
   font-weight: 520;
 }
 
-.plines > li {
-  display: grid;
-  grid-template-columns: 18px minmax(0, 1fr) fit-content(40%);
+.pgroup {
+  display: flex;
   align-items: baseline;
-  column-gap: 8px;
-  padding: 6px 0;
+  gap: 6px;
+  margin: 12px 0 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
 }
-.plines .pbox {
-  width: 14px;
+.pgroup:first-child {
+  margin-top: 0;
+}
+.pgroup .count {
+  font-weight: 500;
+}
+.today .also {
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.plines > li {
+  padding: 5px 0;
   min-width: 0;
-  height: 14px;
-  padding: 0;
-  border-radius: 4px;
-  border: 1.5px solid var(--muted);
-  background: none;
-  color: #fff;
-  display: inline-grid;
-  place-items: center;
-  font-size: 10px;
-  transform: translateY(2px);
-}
-.plines button.pbox {
-  cursor: pointer;
-}
-.plines button.pbox:hover {
-  border-color: var(--green);
-}
-.plines .is-done .pbox {
-  background: var(--green);
-  border-color: var(--green);
-}
-.plines .is-done .pl-text,
-.plines .dropped .pl-text {
-  color: var(--muted);
-  text-decoration: line-through;
-}
-.plines .dropped .pbox {
-  color: var(--muted);
 }
 .pl-time {
   margin-right: 6px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
-}
-.pl-why {
-  margin-left: 6px;
-  color: var(--muted);
-  font-size: 12px;
-  text-decoration: none;
-  display: inline-block;
-}
-.pl-refs {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 4px;
-}
-.plan-mark {
-  margin-left: 6px;
-  vertical-align: 1px;
-}
-.plines + :is(.md, .from-docket),
-.from-docket + .md {
-  margin-top: 8px;
-}
-.from-docket h4 {
-  margin: 0 0 4px;
-  font-size: 12px;
-  color: var(--muted);
-  font-weight: 600;
-}
-.from-docket ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.from-docket li {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  padding: 2px 0;
-  min-width: 0;
 }
 
 /* drafts */
@@ -1684,7 +1630,7 @@ a.chip-btn:hover {
   opacity: 0.35;
   cursor: default;
 }
-.ngroup .need {
+:is(.ngroup, .plate-list) .need {
   grid-template-columns: 24px minmax(0, 1fr) 76px 30px 100px;
   grid-template-areas:
     "caret main ticket age rail"
@@ -2723,7 +2669,7 @@ kbd {
   .need > .rail {
     margin: -8px 0;
   }
-  .ngroup .need {
+  :is(.ngroup, .plate-list) .need {
     grid-template-columns: 24px minmax(0, 1fr) auto auto;
     grid-template-areas:
       "caret main age rail"
@@ -2731,13 +2677,8 @@ kbd {
       ". ask ask ask"
       ". more more more";
   }
-  .ngroup .need > .need-main {
+  :is(.ngroup, .plate-list) .need > .need-main {
     margin-top: 0;
-  }
-  .pl-refs {
-    grid-column: 2 / -1;
-    justify-content: flex-start;
-    margin-top: 4px;
   }
   .tabs {
     max-width: 100%;

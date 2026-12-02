@@ -75,8 +75,8 @@ function tabCounts(html: string, group: string): Record<string, number> {
   );
 }
 
-function today(): string {
-  return new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
+function withoutToday(html: string): string {
+  return html.replace(/<section class="today">[\s\S]*?<\/section>/, "");
 }
 
 type SyncState = { status: string; at: string | null; detail: string | null };
@@ -274,22 +274,17 @@ describe("serve", () => {
     );
   });
 
-  test("needs cards, Today and Activity open on what is still to do, with the rest under All", async () => {
+  test("needs cards and Activity open on what is still to do, with the rest under All", async () => {
     await docket(
       ["item", "put", "--stdin"],
       JSON.stringify({ source: "grafana", kind: "alert", ref: "alert-1", title: "API 5xx", needs_me: true }),
     );
-    await docket(["day", "set", today(), "--stdin"], "## Notes\n\n- read the handler\n");
-    await docket(["plan", "add", "write the migration"]);
-    await docket(["plan", "done", "1"]);
-    await docket(["plan", "add", "ship it"]);
     await docket(["step", "add", "ENG-42", "write the migration"]);
     await docket(["step", "done", "ENG-42", "1"]);
     await docket(["log", "ENG-42", "read the export code", "--kind", "reading"]);
     const html = await (await fetch(`${server.url}/?part=1`)).text();
     const fix = /data-group="fix"[\s\S]*?<\/section>/.exec(html)?.[0] ?? "";
     assert.deepEqual(tabCounts(fix, "needs-fix"), { open: 1, all: 1 });
-    assert.deepEqual(tabCounts(html, "today"), { open: 1, all: 2 });
     const activity = tabCounts(html, "activity");
     assert.equal((activity.all ?? 0) - (activity.work ?? 0) >= 1, true);
     assert.match(
@@ -349,7 +344,7 @@ describe("serve", () => {
       JSON.stringify({ source: "grafana", kind: "alert", ref: "alert-1", needs_me: true }),
     );
     const html = await (await fetch(`${server.url}/?part=1`)).text();
-    const rows = [...html.matchAll(/<li class="need [^"]*" data-key="([^"]+)"[\s\S]*?<\/li>/g)];
+    const rows = [...html.matchAll(/<li class="need [^"]*" data-key="((?!today-)[^"]+)"[\s\S]*?<\/li>/g)];
     assert.ok(rows.length >= 3);
     for (const [row] of rows) {
       assert.match(
@@ -362,7 +357,7 @@ describe("serve", () => {
     assert.notEqual(rows[0]?.[1], last);
     assert.equal((await call("PUT", `/pins/${encodeURIComponent(last ?? "")}`, { on: true })).status, 200);
     const pinned = await (await fetch(`${server.url}/?part=1`)).text();
-    const first = /<li class="(need [^"]*)" data-key="([^"]+)"/.exec(pinned);
+    const first = /<li class="(need [^"]*)" data-key="((?!today-)[^"]+)"/.exec(pinned);
     assert.equal(first?.[2], last);
     assert.match(first?.[1] ?? "", /\bpinned\b/);
     assert.match(pinned, new RegExp(`data-act="pin" data-row="${last}" data-on="0"`));
@@ -781,7 +776,10 @@ describe("serve", () => {
     );
     assert.match(row, /<div class="n-body n-draft md"><p>LGTM<\/p><\/div>/);
     assert.doesNotMatch(home, new RegExp(`data-key="send-${pr}`));
-    assert.equal([...home.matchAll(/class="chip-btn primary" data-act="sent"[^>]*data-label="review"/g)].length, 1);
+    assert.equal(
+      [...withoutToday(home).matchAll(/class="chip-btn primary" data-act="sent"[^>]*data-label="review"/g)].length,
+      1,
+    );
     const needs = (html: string) => Number(/data-needs-count="(\d+)"/.exec(html)?.[1]);
     const id = /data-key="item-(\d+)"/.exec(row)?.[1] ?? "";
 
@@ -792,7 +790,10 @@ describe("serve", () => {
       reply,
       new RegExp(`data-key="send-${pr}-review"[\\s\\S]*?<span class="need-main" title="acme/web#140">`),
     );
-    assert.equal([...snoozed.matchAll(/class="chip-btn primary" data-act="sent"[^>]*data-label="review"/g)].length, 1);
+    assert.equal(
+      [...withoutToday(snoozed).matchAll(/class="chip-btn primary" data-act="sent"[^>]*data-label="review"/g)].length,
+      1,
+    );
     assert.equal(needs(snoozed), needs(home));
     assert.equal((await call("POST", `/items/${id}/reopen`, {})).status, 200);
 
@@ -2214,7 +2215,7 @@ describe("backups", () => {
   });
 });
 
-describe("today day switcher", () => {
+describe("today", () => {
   async function card(query = ""): Promise<string> {
     const html = await (await fetch(`${server.url}/?part=1${query}`)).text();
     return /<section class="today">[\s\S]*?<\/section>/.exec(html)?.[0] ?? "";
@@ -2230,83 +2231,83 @@ describe("today day switcher", () => {
     return / disabled>$/.test(b) ? null : (/data-day="([^"]*)"/.exec(b)?.[1] ?? "");
   }
 
-  async function plan(date: string, ...lines: string[]): Promise<void> {
-    await docket(["day", "set", date, "--stdin"], "## Notes\n\n- read the handler\n");
-    for (const text of lines) await docket(["plan", "add", text, "--date", date]);
+  function row(html: string, key: string): string {
+    return new RegExp(`<li[^>]*data-key="${key}"[\\s\\S]*?</li>`).exec(html)?.[0] ?? "";
   }
 
-  test("no day opens today's plan as Today, else the latest plan under its date", async () => {
-    const latest = await card();
-    assert.equal(title(latest), "Fri 2026-07-31");
-    assert.match(latest, /class="pill tone-grey">read only</);
-    assert.doesNotMatch(latest, /Back to today/);
+  function event(ts: string, ticket: string, kind: string, text: string): void {
+    const db = new DatabaseSync(dbFile);
+    db.prepare("INSERT INTO event(ticket_id, ts, kind, text, source, created_at) VALUES (?, ?, ?, ?, 'agent', ?)").run(
+      ticket,
+      ts,
+      kind,
+      text,
+      new Date().toISOString(),
+    );
+    db.close();
+  }
 
-    await plan(today(), "ship it");
-    const now = await card();
-    assert.equal(title(now), "Today");
-    assert.doesNotMatch(now, /read only|Back to today/);
-    assert.match(now, new RegExp(`data-day-pick value="${today()}" max="${today()}"`));
+  test("Today lists the plate by group, and each row keeps its own controls", async () => {
+    await docket(
+      ["item", "put", "--stdin"],
+      JSON.stringify({ source: "grafana", kind: "alert", ref: "alert-1", title: "API 5xx", needs_me: true }),
+    );
+    await askGate();
+    await docket(["step", "add", "ENG-42", "write the migration"]);
+    await docket(["step", "start", "ENG-42", "1"]);
+    const html = await card();
+    assert.equal(title(html), "Today");
+    assert.match(html, /<h4 class="pgroup">Fix now<span class="count">1<\/span><\/h4>/);
+    const alert = row(html, "today-item-\\d+");
+    assert.match(alert, /API 5xx/);
+    assert.match(alert, /data-act="item-done"/);
+    assert.match(alert, /data-act="pin" data-row="item-\d+"/);
+    const gate = row(html, "today-gate-ENG-42");
+    assert.match(gate, /data-act="gate" data-ticket="ENG-42" data-answer="yes"/);
+    const doing = row(html, "today-step-ENG-42-1");
+    assert.match(doing, /write the migration/);
+    assert.match(doing, /data-act="step-done" data-ticket="ENG-42" data-n="1"/);
+    assert.match(doing, /data-copy="ENG-42#1"/);
+    assert.doesNotMatch(doing, /data-act="pin"/);
+    const id = /data-key="today-item-(\d+)"/.exec(alert)?.[1];
+    const page = await (await fetch(`${server.url}/?part=1`)).text();
+    assert.equal([...page.matchAll(new RegExp(`data-key="item-${id}"`, "g"))].length, 1);
   });
 
-  test("arrows step over days with no plan; forward stops at today, back at the first plan", async () => {
-    await plan("2026-08-03", "port Friday");
-    await plan(today(), "ship it");
-
+  test("a past day reflects what happened by ticket, read only; the arrows step over days with nothing", async () => {
+    event("2026-08-03 10:00", "ENG-42", "step", "step 1 done: write the migration");
+    event("2026-08-03 11:00", "ENG-42", "log", "read the code");
+    event("2026-08-05 09:00", "ENG-7", "decision", "cap exports at 10 a minute");
     const monday = await card("&day=2026-08-03");
     assert.equal(title(monday), "Mon 2026-08-03");
-    assert.match(monday, /port Friday/);
-    assert.equal(step(monday, "Previous plan"), "2026-07-31");
-    assert.equal(step(monday, "Next plan"), "");
+    assert.match(monday, /<a class="day-back" href="\/" data-day="">Back to today<\/a>/);
+    assert.match(monday, /ENG-42<\/a>[\s\S]*?<span class="pl-time">10:00<\/span>step 1 done: write the migration/);
+    assert.doesNotMatch(monday, /read the code/);
+    assert.doesNotMatch(monday, /data-act=/);
+    assert.equal(step(monday, "Next day"), "2026-08-05");
 
-    const friday = await card("&day=2026-07-31");
-    assert.equal(step(friday, "Next plan"), "2026-08-03");
-    assert.equal(step(friday, "Previous plan"), null);
+    const tuesday = await card("&day=2026-08-04");
+    assert.match(tuesday, /Nothing recorded on 2026-08-04/);
+    assert.equal(step(tuesday, "Previous day"), "2026-08-03");
+    assert.equal(step(tuesday, "Next day"), "2026-08-05");
 
     const now = await card();
-    assert.equal(step(now, "Next plan"), null);
-    assert.equal(step(now, "Previous plan"), "2026-08-03");
-  });
-
-  test("a picked day with no plan says so and the arrows still step from it", async () => {
-    const empty = await card("&day=2026-08-01");
-    assert.equal(title(empty), "Sat 2026-08-01");
-    assert.match(empty, /No plan for 2026-08-01/);
-    assert.equal(step(empty, "Previous plan"), "2026-07-31");
-    assert.equal(step(empty, "Next plan"), null);
-    assert.deepEqual(tabCounts(empty, "today"), { open: 0, all: 0 });
+    assert.equal(step(now, "Next day"), null);
+    assert.equal(step(now, "Previous day"), "2026-08-05");
+    assert.equal(step(await card("&day=2026-08-05"), "Next day"), "");
   });
 
   test("the picked day survives a write and live refresh", async () => {
-    await plan(today(), "ship it");
+    event("2026-07-31 09:00", "ENG-42", "decision", "cookie, not header");
     await docket(["log", "ENG-42", "started the migration"]);
     const after = await card("&day=2026-07-31");
     assert.equal(title(after), "Fri 2026-07-31");
-    assert.match(after, /ENG-7 read the export handler/);
+    assert.match(after, /cookie, not header/);
     const script = await (await fetch(`${server.url}/app.js`)).text();
     assert.match(script, /new URLSearchParams\(location\.search\);\s*params\.set\("part", "1"\)/);
   });
 
-  test("a past day is read only: dated title, chip, Back to today, no controls on its tasks", async () => {
-    await plan("2026-08-03", "write the migration", "ship it", "tell QA");
-    const db = new DatabaseSync(dbFile);
-    db.exec("UPDATE plan_line SET done_at = '2026-08-03T03:00:00.000Z' WHERE text = 'write the migration'");
-    db.close();
-    await plan(today(), "ship it");
-    const past = await card("&day=2026-08-03");
-    assert.equal(title(past), "Mon 2026-08-03");
-    assert.match(
-      past,
-      /class="pill tone-grey">read only<\/span><a class="day-back" href="\/" data-day="">Back to today<\/a>/,
-    );
-    const lines = /<ul class="rows plines">[\s\S]*?<\/ul>/.exec(past)?.[0] ?? "";
-    assert.match(lines, /<span class="pbox">✓<\/span><span class="pl-text">write the migration/);
-    assert.match(lines, /<span class="pbox"><\/span><span class="pl-text">ship it/);
-    assert.doesNotMatch(lines, /<button|<input|data-act|contenteditable/);
-    assert.deepEqual(tabCounts(past, "today"), { open: 2, all: 3 });
-  });
-
   test("a bad or future day falls back to today's card", async () => {
-    await plan(today(), "ship it");
     for (const day of ["foo", "2026-13-40", "2026-02-30", "2999-01-01"]) {
       const res = await fetch(`${server.url}/?day=${day}`);
       assert.equal(res.status, 200, day);
@@ -2314,73 +2315,8 @@ describe("today day switcher", () => {
       assert.equal(title(html), "Today", day);
     }
   });
-});
 
-describe("today plan lines", () => {
-  async function card(): Promise<string> {
-    const html = await (await fetch(`${server.url}/?part=1`)).text();
-    return /<section class="today">[\s\S]*?<\/section>/.exec(html)?.[0] ?? "";
-  }
-
-  function row(html: string, text: string): string {
-    return new RegExp(`<li class="pline[^"]*"[^>]*>(?:(?!</li>)[\\s\\S])*${text}[\\s\\S]*?</li>`).exec(html)?.[0] ?? "";
-  }
-
-  test("a click on a step line marks the step done, ticks the line and shows on the ticket page", async () => {
-    await docket(["step", "add", "ENG-42", "write the migration"]);
-    await docket(["plan", "add", "migration", "--ref", "step:ENG-42#1", "--time", "16:00"]);
-    const before = row(await card(), "migration");
-    assert.match(before, /data-act="step-done" data-ticket="ENG-42" data-n="1"/);
-    assert.match(before, /<span class="pl-time">16:00<\/span>migration/);
-    assert.match(
-      before,
-      /<a class="chip tone-amber" href="\/t\/ENG-42" title="ENG-42 step 1 · open" aria-label="ENG-42 step 1 · open">ENG-42 step 1<\/a>/,
-    );
-    const route = ROUTES.find((r) => r.name === "step_done");
-    assert.equal(route?.path, "/tickets/{id}/steps/{n}/done");
-    assert.equal((await call("POST", "/tickets/ENG-42/steps/1/done", {})).status, 200);
-    const after = await card();
-    assert.match(row(after, "migration"), /class="pline is-done" data-key="pl-\d+" data-tab-panel="all" hidden/);
-    assert.deepEqual(tabCounts(after, "today"), { open: 0, all: 1 });
-    const page = await (await fetch(`${server.url}/t/ENG-42?part=1`)).text();
-    assert.match(page, /class="done" data-key="s-1"/);
-  });
-
-  test("lines without refs tick through plan done; gate and multi-ref lines have no box button", async () => {
-    await docket(["set", "ENG-42", "gate", "merge the migration?"]);
-    await docket(["step", "add", "ENG-7", "fix"]);
-    await docket(["plan", "add", "lunch"]);
-    await docket(["plan", "add", "migration go", "--ref", "gate:ENG-42"]);
-    await docket(["plan", "add", "fix and close", "--ref", "step:ENG-7#1 ticket:ENG-7"]);
-    const html = await card();
-    assert.match(row(html, "lunch"), /data-act="plan-done" data-line="1" data-date="\d{4}-\d{2}-\d{2}"/);
-    assert.match(
-      row(html, "migration go"),
-      /<span class="pbox"><\/span>[\s\S]*href="\/t\/ENG-42" title="gate ENG-42 · open"[^>]*>gate ENG-42</,
-    );
-    assert.doesNotMatch(row(html, "fix and close"), /<button/);
-    assert.equal((row(html, "fix and close").match(/class="chip /g) ?? []).length, 2);
-    assert.equal((await call("POST", "/plan/1/done", { date: today() })).status, 200);
-    assert.match(row(await card(), "lunch"), /data-act="plan-undo"/);
-  });
-
-  test("needs rows that today's plan points at carry a today mark", async () => {
-    await docket(
-      ["item", "put", "--stdin"],
-      JSON.stringify({ source: "grafana", kind: "alert", ref: "alert-1", title: "API 5xx", needs_me: true }),
-    );
-    await docket(
-      ["item", "put", "--stdin"],
-      JSON.stringify({ source: "grafana", kind: "alert", ref: "alert-2", title: "DB slow", needs_me: true }),
-    );
-    await docket(["plan", "add", "look at the 5xx", "--ref", "item:alert-1"]);
-    const html = await (await fetch(`${server.url}/?part=1`)).text();
-    const need = (title: string) => html.split('<li class="need').find((li) => li.includes(`>${title}<`)) ?? "";
-    assert.match(need("API 5xx"), /class="pill tone-blue plan-mark"/);
-    assert.doesNotMatch(need("DB slow"), /plan-mark/);
-  });
-
-  test("an item line's chip names the sender, opens the item's row in docket and finds it by id", async () => {
+  test("find takes an item's id in every form", async () => {
     await docket(
       ["item", "put", "--stdin"],
       JSON.stringify({
@@ -2394,13 +2330,6 @@ describe("today plan lines", () => {
     );
     const items = (await (await call("GET", "/items?needs_me=true")).json()) as { id: number; author: string }[];
     const id = items.find((i) => i.author === "mia")?.id;
-    await docket(["plan", "add", "answer mia", "--ref", `item:${id}`]);
-    assert.match(
-      row(await card(), "answer mia"),
-      new RegExp(
-        `<a class="chip tone-amber" href="/#item-${id}" title="mia · reply: can you check the deploy \\(item ${id}\\)"[^>]*>mia · reply</a>`,
-      ),
-    );
     for (const q of [`${id}`, `#${id}`, `item ${id}`, `item:${id}`, `item #${id}`]) {
       const found = (await (await call("GET", `/find?q=${encodeURIComponent(q)}`)).json()) as {
         title: string;
@@ -2409,17 +2338,6 @@ describe("today plan lines", () => {
       assert.equal(found[0]?.title, "can you check the deploy", q);
       assert.match(found[0]?.sub ?? "", new RegExp(`^item ${id} · slack · mia`), q);
     }
-  });
-
-  test("the card shows From docket on today's plan only", async () => {
-    await docket(["set", "ENG-42", "gate", "merge the migration?"]);
-    await docket(["plan", "add", "lunch"]);
-    assert.match(
-      await card(),
-      /<div class="from-docket"><h4>From docket<\/h4><ul><li><span class="pill tone-amber">gate<\/span><a href="\/t\/ENG-42">ENG-42<\/a><span class="pl-why">merge the migration\?<\/span><\/li><\/ul><\/div>/,
-    );
-    const past = await (await fetch(`${server.url}/?part=1&day=2026-07-31`)).text();
-    assert.doesNotMatch(/<section class="today">[\s\S]*?<\/section>/.exec(past)?.[0] ?? "", /from-docket/);
   });
 });
 
