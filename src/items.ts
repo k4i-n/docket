@@ -68,6 +68,19 @@ export function itemByRef(db: DatabaseSync, ref: string): ItemRow | undefined {
   return one<ItemRow>(db, "SELECT * FROM item WHERE ref = ?", ref);
 }
 
+const GITHUB_URL = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/(?:pull|issues)\/(\d+)(?:[/?#]|$)/;
+
+export function githubRef(url: string | null): string | null {
+  const m = GITHUB_URL.exec(url ?? "");
+  return m === null ? null : `${m[1]}#${m[2]}`;
+}
+
+export function itemLabel(i: Pick<ItemRow, "title" | "url" | "ref">, max: number): string {
+  const title = cut(i.title ?? i.url ?? i.ref, max);
+  const ref = githubRef(i.url);
+  return ref === null ? title : `${ref} ${title}`;
+}
+
 export function findItem(db: DatabaseSync, key: string): ItemRow {
   const item = /^\d+$/.test(key)
     ? one<ItemRow>(db, "SELECT * FROM item WHERE id = ?", Number(key))

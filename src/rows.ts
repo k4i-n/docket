@@ -6,7 +6,7 @@ import * as items from "./items.ts";
 import { findItem } from "./items.ts";
 import { draftId, rowLine, shown } from "./plate.ts";
 import * as steps from "./steps.ts";
-import { cut, DocketError, nowIso } from "./util.ts";
+import { DocketError, nowIso } from "./util.ts";
 import * as waits from "./waits.ts";
 
 export type Row =
@@ -82,7 +82,7 @@ export function describeRow(ctx: Ctx, raw: string): string {
   const row = parseRow(ctx, raw);
   if (row.kind === "item") {
     const i = row.item;
-    const text = `${cut(i.title ?? i.url ?? i.ref, MAX_TEXT)} · ${itemState(ctx, i)}`;
+    const text = `${items.itemLabel(i, MAX_TEXT)} · ${itemState(ctx, i)}`;
     return rowLine({ id: `item ${i.id}`, kind: "item", ticket: i.ticket_id, text });
   }
   if (row.kind === "wait") {
