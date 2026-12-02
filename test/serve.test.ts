@@ -1740,7 +1740,7 @@ describe("api v1", () => {
   test("bodies are checked against the route's fields", async () => {
     const error = async (r: Response) => ((await r.json()) as { error: string }).error;
     assert.match(await error(await call("POST", "/tickets/ENG-42/events", { txt: "x" })), /unknown body field txt/);
-    assert.match(await error(await call("POST", "/tickets/ENG-42/events", {})), /missing text/);
+    assert.match(await error(await call("POST", "/tickets/ENG-42/events", {})), /give text, url or both/);
     assert.match(await error(await call("POST", "/tickets/ENG-42/events", { text: 3 })), /text must be a string/);
     assert.match(await error(await call("POST", "/tickets/ENG-42/events?text=x", {})), /JSON body, not the query/);
     assert.match(await error(await call("GET", "/items?needs=1")), /unknown query field needs/);

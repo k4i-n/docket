@@ -301,15 +301,17 @@ const COMMANDS: Record<string, Handler> = {
     const usage = "set <id> <field> <value>";
     return c("ticket_set", { id: arg(a, 0, usage), [arg(a, 1, usage)]: arg(a, 2, usage) });
   },
-  log: (a, v) =>
-    c("log", {
+  log: (a, v) => {
+    const text = a.slice(1).join(" ");
+    return c("log", {
       id: arg(a, 0, "log <id> <text>"),
-      text: a.slice(1).join(" "),
-      kind: v.kind ?? "log",
+      ...(text === "" && v.ref !== undefined ? {} : { text }),
+      ...(v.kind === undefined ? {} : { kind: v.kind }),
       source: v.source ?? "agent",
-      ...(v.ref === undefined ? {} : { ref: v.ref }),
+      ...(v.ref === undefined ? {} : { url: v.ref }),
       ...(v.question === undefined ? {} : { question: v.question }),
-    }),
+    });
+  },
   note: (a, v, io) => {
     const usage = "note <id> <title> (--file <path> | --stdin)";
     return c("note_save", {

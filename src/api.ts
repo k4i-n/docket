@@ -119,6 +119,28 @@ const ROW: Field = {
   about: "the row id plate shows: item 1913, wait 13, ENG-42#3 (step), ENG-42/<label> (draft)",
 };
 
+const LINK_KINDS = ["pr", "issue", "thread", "doc", "run", "other"];
+
+function logLine(ctx: Ctx, id: string, a: Args): Result {
+  const url = opt(a, "url");
+  const text = opt(a, "text");
+  const kind = opt(a, "kind");
+  if (url === null && text === null) throw new DocketError("give text, url or both");
+  const linkKind = kind !== null && LINK_KINDS.includes(kind) ? kind : null;
+  const lineKind = kind !== null && linkKind === null ? kind : kind === "pr" ? "pr" : "log";
+  return transaction(ctx.db, () => {
+    const linked = url === null ? null : items.link(ctx, id, url, { kind: linkKind, title: null });
+    if (text === null) return linked as Result;
+    const line = commands.log(ctx, id, text, {
+      kind: lineKind,
+      source: opt(a, "source") ?? "agent",
+      ref: url,
+      question: opt(a, "question"),
+    });
+    return linked === null ? line : { text: `${line.text}\n${linked.text}`, json: line.json };
+  });
+}
+
 function itemKeyOf(raw: string): string {
   return raw.trim().replace(/^(?:item\s+#?|#)/i, "");
 }
@@ -145,6 +167,14 @@ const FIELD_ABOUT: Partial<Record<(typeof SETTABLE_FIELDS)[number], string>> = {
 const TICKET_FIELDS: Fields = Object.fromEntries([
   ...SETTABLE_FIELDS.map((f) => [f, { type: "string", about: FIELD_ABOUT[f] ?? `${f}, one line` } satisfies Field]),
   ["dir", { type: "string", about: "move to this folder (taskDirs or unfiled)" } satisfies Field],
+  [
+    "order",
+    { type: "integer", about: "place in its folder: 1 is the top, 0 takes it out of the order" } satisfies Field,
+  ],
+  [
+    "rename",
+    { type: "string", about: "the new id, e.g. a NEW- ticket's tracker id; everything follows" } satisfies Field,
+  ],
 ]);
 
 export const ROUTES: Route[] = [
@@ -179,18 +209,23 @@ export const ROUTES: Route[] = [
     name: "ticket_set",
     method: "PATCH",
     path: "/tickets/{id}",
-    about: "Set state fields (one line each) and move the ticket, all or nothing.",
+    about:
+      'Set state fields (one line each), move, order or rename the ticket, all or nothing. gate "" clears the gate; a gate is a yes/no question ending in ?.',
     body: TICKET_FIELDS,
     run: (ctx, a) => {
       const id = str(a, "id");
       const fields = SETTABLE_FIELDS.filter((f) => a[f] !== undefined);
-      if (fields.length === 0 && a.dir === undefined)
+      const rest = ["dir", "order", "rename"].filter((f) => a[f] !== undefined);
+      if (fields.length === 0 && rest.length === 0)
         throw new DocketError(`give at least one of ${Object.keys(TICKET_FIELDS).join(", ")}`);
+      const to = opt(a, "rename") ?? id;
       const done = transaction(ctx.db, () => [
         ...fields.map((f) => commands.set(ctx, id, f, str(a, f))),
         ...(a.dir === undefined ? [] : [commands.move(ctx, id, str(a, "dir"))]),
+        ...(a.order === undefined ? [] : [commands.order(ctx, id, a.order as number)]),
+        ...(a.rename === undefined ? [] : [commands.rename(ctx, id, to)]),
       ]);
-      return { text: done.map((r) => r.text).join("\n"), json: commands.ticket(ctx, id).json };
+      return { text: done.map((r) => r.text).join("\n"), json: commands.ticket(ctx, to).json };
     },
   },
   {
@@ -271,21 +306,19 @@ export const ROUTES: Route[] = [
     method: "POST",
     path: "/tickets/{id}/events",
     about:
-      "Add a log line: what changed, readings, decisions. An answer to the human's question about the ticket that they will want again later: kind answer with the question.",
+      "Add a log line: what changed, readings, decisions; with url, the PR, issue, thread or doc is linked to the ticket too (url alone only links it). An answer to the human's question that they will want again: kind answer with the question.",
     body: {
-      text: { type: "string", required: true, about: "the line, or the answer" },
-      kind: { type: "string", about: "log, reading, decision, answer, tracker, pr, slack, sync (default log)" },
+      text: { type: "string", about: "the line, or the answer" },
+      kind: {
+        type: "string",
+        about:
+          "log, reading, decision, answer, pr, slack, sync (default log); for the link: pr, issue, thread, doc, run",
+      },
       question: { type: "string", about: "with kind answer: the question, one line" },
       source: { type: "string", about: "agent, human, sync (default agent)" },
-      ref: { type: "string", about: "url this line is about" },
+      url: { type: "string", about: "the PR, issue, thread or doc this line is about" },
     },
-    run: (ctx, a) =>
-      commands.log(ctx, str(a, "id"), str(a, "text"), {
-        kind: opt(a, "kind") ?? "log",
-        source: opt(a, "source") ?? "agent",
-        ref: opt(a, "ref"),
-        question: opt(a, "question"),
-      }),
+    run: (ctx, a) => logLine(ctx, str(a, "id"), a),
   },
   {
     name: "notes",

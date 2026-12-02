@@ -128,6 +128,32 @@ describe("writes", () => {
     assert.throws(() => route("step", { id: "ENG-1" }), /give title to add a step, or n to change one/);
   });
 
+  test("ticket_set clears a gate, orders and renames in one call", () => {
+    commands.ticketNew(ctx(), "NEW-1", "Exports", "todo");
+    route("ticket_set", { id: "NEW-1", gate: "Ship it?" });
+    const r = route("ticket_set", { id: "NEW-1", gate: "", order: 1, rename: "ENG-9" }) as { text: string };
+    assert.equal(r.text, "NEW-1 gate cleared\nNEW-1 is #1 in todo\nNEW-1 is now ENG-9");
+    assert.deepEqual(plain("SELECT id, gate, position FROM ticket WHERE id = 'ENG-9'"), [
+      { id: "ENG-9", gate: null, position: 1 },
+    ]);
+  });
+
+  test("log with a url links it to the ticket; a url alone only links", () => {
+    route("log", { id: "ENG-1", text: "opened the PR", url: "https://github.com/acme/web/pull/8", kind: "pr" });
+    route("log", { id: "ENG-1", url: "https://docs.example.com/plan" });
+    const linked = all<{ url: string; kind: string; ticket_id: string }>(
+      db,
+      "SELECT url, kind, ticket_id FROM item WHERE ticket_id = 'ENG-1' ORDER BY id",
+    );
+    assert.deepEqual(
+      linked.map((i) => `${i.kind} ${i.url}`),
+      ["pr https://github.com/acme/web/pull/8", "other https://docs.example.com/plan"],
+    );
+    assert.deepEqual(plain("SELECT kind, ref FROM event WHERE text = 'opened the PR'"), [
+      { kind: "pr", ref: "https://github.com/acme/web/pull/8" },
+    ]);
+  });
+
   test("ask and attach take an item by its plate id", () => {
     route("ask", { item: "item 1", question: "Merge after the release?" });
     route("attach", { item: "item 1", ticket: "ENG-1" });

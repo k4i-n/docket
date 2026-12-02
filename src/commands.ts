@@ -742,11 +742,12 @@ export function set(ctx: Ctx, id: string, field: string, value: string): Result 
   getTicket(ctx.db, id);
   const updated = today(ctx.now, ctx.config.timezone);
   const column = field === "priority" ? "tracker_priority" : field;
-  const stored = field === "priority" ? priorityLabel(value) : value;
+  const cleared = field === "gate" && !has(value);
+  const stored = field === "priority" ? priorityLabel(value) : cleared ? null : value;
   ctx.db
     .prepare(`UPDATE ticket SET ${column} = ?, updated = ?, updated_at = ? WHERE id = ?`)
     .run(stored, updated, nowIso(ctx.now), id);
-  return { text: `${id} ${field} set`, json: { id, field, value: stored, updated } };
+  return { text: `${id} ${field} ${cleared ? "cleared" : "set"}`, json: { id, field, value: stored, updated } };
 }
 
 function judged(ctx: Ctx, ref: string): void {
