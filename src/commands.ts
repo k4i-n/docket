@@ -303,9 +303,10 @@ function itemHits(ctx: Ctx, query: string, limit: number): ItemRow[] {
   const rows = all<ItemRow>(
     ctx.db,
     `SELECT * FROM item WHERE title LIKE ?1 ESCAPE '\\' OR ref LIKE ?1 ESCAPE '\\' OR url LIKE ?1 ESCAPE '\\' OR body LIKE ?1 ESCAPE '\\'
-      ORDER BY closed_at IS NOT NULL, changed_at DESC LIMIT ?2`,
+      ORDER BY url LIKE ?3 ESCAPE '\\' DESC, closed_at IS NOT NULL, changed_at DESC LIMIT ?2`,
     like,
     limit,
+    `%/${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}`,
   );
   return exact === undefined ? rows : [exact, ...rows.filter((i) => i.id !== exact.id)].slice(0, limit);
 }

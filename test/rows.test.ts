@@ -67,7 +67,16 @@ describe("row ids", () => {
 
 describe("search", () => {
   test("finds an item by its number in the url, by owner/repo#N and by its text, with the id the row actions take", () => {
-    assert.match(commands.search(ctx(), "7", 10).text, /^item 1 - acme\/web#7 Fix$/m);
+    items.put(
+      ctx(),
+      JSON.stringify({
+        source: "slack",
+        kind: "message",
+        url: "https://a.slack.com/archives/C1/p9",
+        body: "see 7 more",
+      }),
+    );
+    assert.match(commands.search(ctx(), "7", 10).text.split("\n")[0] ?? "", /^item 1 - acme\/web#7 Fix$/);
     assert.match(commands.search(ctx(), "acme/web#7", 10).text.split("\n")[0] ?? "", /^item 1 /);
     assert.match(commands.search(ctx(), "Fix", 10).text, /^item 1 /m);
     assert.equal(commands.search(ctx(), "nothing-like-this", 10).text, "no matches");
