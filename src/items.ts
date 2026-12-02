@@ -3,7 +3,7 @@ import type { Ctx, Result } from "./commands.ts";
 import { type Config, type GithubQueryKey, githubQuery, MAX_ASK, REVIEW_ASK, repoTerms } from "./config.ts";
 import { all, type DraftRow, getTicket, type ItemRow, one, transaction } from "./db.ts";
 import { SOURCE_NAME } from "./sources.ts";
-import { cut, DocketError, laterTime, linkKind, linkSource, nowIso, nowTs } from "./util.ts";
+import { cut, DocketError, githubRef, laterTime, linkKind, linkSource, nowIso, nowTs } from "./util.ts";
 
 export const ITEM_KINDS = [
   "pr",
@@ -68,13 +68,7 @@ export function itemByRef(db: DatabaseSync, ref: string): ItemRow | undefined {
   return one<ItemRow>(db, "SELECT * FROM item WHERE ref = ?", ref);
 }
 
-const GITHUB_URL = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/(?:pull|issues)\/(\d+)(?:[/?#]|$)/;
 const GITHUB_REF = /^([\w.-]+\/[\w.-]+)#(\d+)$/;
-
-export function githubRef(url: string | null): string | null {
-  const m = GITHUB_URL.exec(url ?? "");
-  return m === null ? null : `${m[1]}#${m[2]}`;
-}
 
 export function itemLabel(i: Pick<ItemRow, "title" | "url" | "ref">, max: number): string {
   const title = cut(i.title ?? i.url ?? i.ref, max);

@@ -1,9 +1,9 @@
 import { mkdirSync } from "node:fs";
 import { type Ctx, openTickets } from "./commands.ts";
 import { all, type DraftRow, type ItemRow, one, transaction, type WaitRow } from "./db.ts";
-import { folds, githubRef } from "./items.ts";
+import { folds } from "./items.ts";
 import { KEYCHAIN_SERVICE, lastLine, type System } from "./keys.ts";
-import { afterDuration, cut, DocketError, nowIso, nowTs, today } from "./util.ts";
+import { afterDuration, cut, DocketError, githubRef, nowIso, nowTs, today } from "./util.ts";
 
 export type AwayState = {
   lastPing: string | null;
