@@ -66,6 +66,43 @@ export function neighbours(ctx: Ctx, date: string): { prev: string | undefined; 
   return { prev: prevs.sort().at(-1), next: nexts.sort()[0] };
 }
 
+export type DayGroup = { label: string; lines: DayLine[] };
+
+const ITEM_GROUP: [RegExp, string][] = [
+  [/^(?:done|dropped): alert |^Alert /, "Fix now"],
+  [/^(?:done|dropped): review_request |^answered: .*Review this\?|^Review request /, "Review"],
+];
+
+function groupOf(l: DayLine): string {
+  if (l.kind === "sent" || (l.kind === "action" && /^draft ".*" match: yes$/.test(l.text))) return "Sent";
+  if (l.kind === "decision" || l.kind === "answer") return "Decided";
+  if (l.kind === "step") return "Steps done";
+  if (l.kind === "pr" || (l.kind === "sync" && l.text.startsWith("PR "))) return "PRs";
+  if (l.kind === "log") return "Tickets moved";
+  if (l.kind !== "action" && l.kind !== "sync") return "Other";
+  const item = ITEM_GROUP.find(([re]) => re.test(l.text));
+  if (item !== undefined) return item[1];
+  return /^(?:done|dropped): /.test(l.text) || l.kind === "sync" ? "Reply" : "Other";
+}
+
+const DAY_GROUPS = [
+  "Fix now",
+  "Review",
+  "Reply",
+  "Sent",
+  "Decided",
+  "Steps done",
+  "PRs",
+  "Tickets moved",
+  "Other",
+];
+
+export function dayGroups(lines: DayLine[]): DayGroup[] {
+  return DAY_GROUPS.map((label) => ({ label, lines: lines.filter((l) => groupOf(l) === label) })).filter(
+    (g) => g.lines.length > 0,
+  );
+}
+
 export type TicketDay = { ticket: string | null; title: string | null; lines: DayLine[] };
 
 export function byTicket(ctx: Ctx, lines: DayLine[]): TicketDay[] {

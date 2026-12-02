@@ -742,7 +742,7 @@ describe("serve", () => {
     const before = await home();
     const page = await counts("/t/ENG-7?part=1");
     assert.doesNotMatch(before.html, /data-block="drafts"|data-fold="Drafts"/);
-    for (const key of ["Overview", "Tickets", "Today", "Activity"])
+    for (const key of ["Overview", "Tickets", "Plate", "Activity"])
       assert.match(before.html, new RegExp(`<h2><button type="button" class="fold" data-fold="${key}"`));
 
     await docket(["draft", "ENG-7", "tell qa", "--stdin", "--channel", "#qa"], "fix is on staging");
@@ -756,7 +756,7 @@ describe("serve", () => {
 
     await docket(["done", "ENG-7/tell qa"]);
     const sent = await home();
-    assert.doesNotMatch(sent.html, /tell qa/);
+    assert.doesNotMatch(sent.reply, /tell qa/);
     assert.equal(sent.needs, before.needs);
     const pageAfter = await (await fetch(`${server.url}/t/ENG-7?part=1`)).text();
     assert.deepEqual(tabCounts(pageAfter, "drafts"), { open: page.open ?? 0, all: (page.all ?? 0) + 1 });
@@ -2220,13 +2220,15 @@ describe("backups", () => {
 });
 
 describe("today", () => {
-  async function card(query = ""): Promise<string> {
+  async function card(query = "", cls = "today"): Promise<string> {
     const html = await (await fetch(`${server.url}/?part=1${query}`)).text();
-    return /<section class="today">[\s\S]*?<\/section>/.exec(html)?.[0] ?? "";
+    return new RegExp(`<section class="${cls}">[\\s\\S]*?<\\/section>`).exec(html)?.[0] ?? "";
   }
 
-  function title(html: string): string {
-    return /data-fold="Today" aria-expanded="true">([^<]+)</.exec(html)?.[1] ?? "";
+  const activity = (query = "") => card(query, "activity");
+
+  function title(html: string, key = "Plate"): string {
+    return new RegExp(`data-fold="${key}" aria-expanded="true">([^<]+)<`).exec(html)?.[1] ?? "";
   }
 
   function step(html: string, label: string): string | null {
@@ -2239,13 +2241,14 @@ describe("today", () => {
     return new RegExp(`<li[^>]*data-key="${key}"[\\s\\S]*?</li>`).exec(html)?.[0] ?? "";
   }
 
-  function event(ts: string, ticket: string, kind: string, text: string): void {
+  function event(ts: string, ticket: string, kind: string, text: string, source = "agent"): void {
     const db = new DatabaseSync(dbFile);
-    db.prepare("INSERT INTO event(ticket_id, ts, kind, text, source, created_at) VALUES (?, ?, ?, ?, 'agent', ?)").run(
+    db.prepare("INSERT INTO event(ticket_id, ts, kind, text, source, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(
       ticket,
       ts,
       kind,
       text,
+      source,
       new Date().toISOString(),
     );
     db.close();
@@ -2275,7 +2278,8 @@ describe("today", () => {
     await docket(["step", "add", "ENG-42", "write the migration"]);
     await docket(["start", "ENG-42#1"]);
     const html = await card();
-    assert.equal(title(html), "Today");
+    assert.equal(title(html), "Plate");
+    assert.doesNotMatch(html, /day-nav/);
     assert.match(html, /<h4 class="pgroup">Fix now<span class="count">1<\/span><\/h4>/);
     const alert = row(html, "today-item-\\d+");
     assert.match(alert, /API 5xx/);
@@ -2293,45 +2297,58 @@ describe("today", () => {
     assert.equal([...page.matchAll(new RegExp(`data-key="item-${id}"`, "g"))].length, 1);
   });
 
-  test("a past day reflects what happened by ticket, read only; the arrows step over days with nothing", async () => {
+  test("Activity shows a day: Done groups what happened like the plate, All the whole log; arrows step over empty days", async () => {
     event("2026-08-03 10:00", "ENG-42", "step", "step 1 done: write the migration");
     event("2026-08-03 11:00", "ENG-42", "log", "read the code");
+    event("2026-08-03 12:00", "ENG-42", "action", "done: review_request Fix login", "human");
     event("2026-08-05 09:00", "ENG-7", "decision", "cap exports at 10 a minute");
-    const monday = await card("&day=2026-08-03");
-    assert.equal(title(monday), "Mon 2026-08-03");
+    const monday = await activity("&day=2026-08-03");
+    assert.equal(title(monday, "Activity"), "Mon 2026-08-03");
     assert.match(monday, /<a class="day-back" href="\/" data-day="">Back to today<\/a>/);
-    assert.match(monday, /ENG-42<\/a>[\s\S]*?<span class="pl-time">10:00<\/span>step 1 done: write the migration/);
-    assert.doesNotMatch(monday, /read the code/);
+    const done = /data-tab-panel="work">[\s\S]*?<\/div>/.exec(monday)?.[0] ?? "";
+    assert.match(
+      done,
+      /<h4 class="pgroup">Review<span class="count">1<\/span><\/h4>[\s\S]*?done: review_request Fix login/,
+    );
+    assert.match(
+      done,
+      /<h4 class="pgroup">Steps done<span class="count">1<\/span><\/h4>[\s\S]*?<span class="pl-time">10:00<\/span>[\s\S]*?ENG-42<\/a>step 1 done: write the migration/,
+    );
+    assert.ok(done.indexOf(">Review<") < done.indexOf(">Steps done<"));
+    assert.doesNotMatch(done, /read the code/);
+    assert.match(monday, /data-tab-panel="all"[\s\S]*read the code/);
     assert.doesNotMatch(monday, /data-act=/);
     assert.equal(step(monday, "Next day"), "2026-08-05");
 
-    const tuesday = await card("&day=2026-08-04");
-    assert.match(tuesday, /Nothing recorded on 2026-08-04/);
+    const tuesday = await activity("&day=2026-08-04");
+    assert.match(tuesday, /Nothing done on 2026-08-04/);
     assert.equal(step(tuesday, "Previous day"), "2026-08-03");
     assert.equal(step(tuesday, "Next day"), "2026-08-05");
 
-    const now = await card();
+    const now = await activity();
+    assert.equal(title(now, "Activity"), "Activity");
     assert.equal(step(now, "Next day"), null);
     assert.equal(step(now, "Previous day"), "2026-08-05");
-    assert.equal(step(await card("&day=2026-08-05"), "Next day"), "");
+    assert.equal(step(await activity("&day=2026-08-05"), "Next day"), "");
+    assert.equal(title(await card("&day=2026-08-03")), "Plate");
   });
 
   test("the picked day survives a write and live refresh", async () => {
     event("2026-07-31 09:00", "ENG-42", "decision", "cookie, not header");
     await docket(["log", "ENG-42", "started the migration"]);
-    const after = await card("&day=2026-07-31");
-    assert.equal(title(after), "Fri 2026-07-31");
+    const after = await activity("&day=2026-07-31");
+    assert.equal(title(after, "Activity"), "Fri 2026-07-31");
     assert.match(after, /cookie, not header/);
     const script = await (await fetch(`${server.url}/app.js`)).text();
     assert.match(script, /new URLSearchParams\(location\.search\);\s*params\.set\("part", "1"\)/);
   });
 
-  test("a bad or future day falls back to today's card", async () => {
+  test("a bad or future day falls back to today", async () => {
     for (const day of ["foo", "2026-13-40", "2026-02-30", "2999-01-01"]) {
       const res = await fetch(`${server.url}/?day=${day}`);
       assert.equal(res.status, 200, day);
-      const html = /<section class="today">[\s\S]*?<\/section>/.exec(await res.text())?.[0] ?? "";
-      assert.equal(title(html), "Today", day);
+      const html = /<section class="activity">[\s\S]*?<\/section>/.exec(await res.text())?.[0] ?? "";
+      assert.equal(title(html, "Activity"), "Activity", day);
     }
   });
 

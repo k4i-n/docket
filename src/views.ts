@@ -42,7 +42,7 @@ import { esc, renderLine, renderMarkdown } from "./markdown.ts";
 import type { Phone } from "./phones.ts";
 import { pins } from "./pins.ts";
 import { buildPlate, GROUPS as PLATE_GROUPS, type PlateRow } from "./plate.ts";
-import { byTicket, dayLines, neighbours } from "./reflect.ts";
+import { dayGroups, dayLines, neighbours } from "./reflect.ts";
 import { sections } from "./scripts.ts";
 import { teamOf, workspaceOf, workspacesByTeam } from "./slackteam.ts";
 import { isDoing, listSteps, progress } from "./steps.ts";
@@ -922,7 +922,7 @@ const BLOCK_NAME: Record<string, string> = {
   decide: "Decide",
   other: "Other",
   tickets: "Tickets",
-  today: "Today",
+  today: "Plate",
   activity: "Activity",
 };
 
@@ -1423,28 +1423,23 @@ function plateCard(ctx: Ctx, list: Need[]): string {
   return groups.length === 0 && also === "" ? empty() : groups.join("") + also;
 }
 
-function pastDay(ctx: Ctx, date: string): string {
-  const groups = byTicket(ctx, dayLines(ctx, date));
-  if (groups.length === 0) return `<p class="empty">Nothing recorded on ${esc(date)}</p>`;
-  return groups
+function dayDone(ctx: Ctx, date: string): { html: string; count: number } {
+  const lines = dayLines(ctx, date);
+  if (lines.length === 0) return { html: `<p class="empty">Nothing done on ${esc(date)}</p>`, count: 0 };
+  const html = dayGroups(lines)
     .map((g) => {
-      const head = g.ticket === null ? "No ticket" : `${ticketLink(g.ticket)} ${line(ctx, g.title ?? "")}`;
       const rows = g.lines.map(
         (l) =>
-          `<li class="pline"><span class="pl-text"><span class="pl-time">${esc(l.time)}</span>${line(ctx, l.text)}</span></li>`,
+          `<li class="pline"><span class="pl-text"><span class="pl-time">${esc(l.time)}</span>${ticketLink(l.ticket)}${line(ctx, l.text)}</span></li>`,
       );
-      return `<h4 class="pgroup">${head}</h4><ul class="rows plines">${rows.join("")}</ul>`;
+      return `<h4 class="pgroup">${esc(g.label)}<span class="count">${g.lines.length}</span></h4><ul class="rows plines">${rows.join("")}</ul>`;
     })
     .join("");
+  return { html, count: lines.length };
 }
 
-function todaySection(ctx: Ctx, asked: string | null, list: Need[]): string {
-  const now = today(ctx.now, ctx.config.timezone);
-  const shown = asked !== null && isDate(asked) && asked < now ? asked : now;
-  const past = shown !== now;
-  const content = `<div data-keep-scroll data-key="today">${past ? pastDay(ctx, shown) : plateCard(ctx, list)}</div>`;
-  const back = past ? `<a class="day-back" href="/" data-day="">Back to today</a>` : "";
-  return section("Today", null, content, "today", back + dayNav(ctx, shown, now), past ? dayLabel(shown) : "Today");
+function plateSection(ctx: Ctx, list: Need[]): string {
+  return section("Plate", null, `<div data-keep-scroll data-key="today">${plateCard(ctx, list)}</div>`, "today");
 }
 
 function eventRow(ctx: Ctx, e: EventRow, showTicket: boolean): string {
@@ -1475,17 +1470,31 @@ function activityPanel(ctx: Ctx, events: EventRow[], name: string, on: boolean):
   return `<div data-tab-panel="${name}"${on ? "" : " hidden"}>${rows.length === 0 ? empty() : first + rest}</div>`;
 }
 
-function activitySection(ctx: Ctx): string {
-  const { from } = span(ctx.config.horizon, ctx.now, ctx.config.timezone);
+function activitySection(ctx: Ctx, asked: string | null): string {
+  const now = today(ctx.now, ctx.config.timezone);
+  const shown = asked !== null && isDate(asked) && asked < now ? asked : now;
+  const past = shown !== now;
   const events = all<EventRow>(
     ctx.db,
-    "SELECT * FROM event WHERE created_at >= ? AND source != 'import' ORDER BY created_at DESC, id DESC LIMIT ?",
-    from,
+    "SELECT * FROM event WHERE substr(ts, 1, 10) = ? AND source != 'import' ORDER BY ts DESC, id DESC LIMIT ?",
+    shown,
     MAX_ACTIVITY,
   );
-  const { tabs, work } = eventTabs("activity", events);
-  const body = activityPanel(ctx, work, "work", true) + activityPanel(ctx, events, "all", false);
-  return section("Activity", null, body, "activity", tabs);
+  const done = dayDone(ctx, shown);
+  const tabs = tabBar("activity", [
+    { name: "work", label: "Done", count: done.count },
+    { name: "all", label: "All", count: events.length },
+  ]);
+  const body = `<div data-tab-panel="work">${done.html}</div>${activityPanel(ctx, events, "all", false)}`;
+  const back = past ? `<a class="day-back" href="/" data-day="">Back to today</a>` : "";
+  return section(
+    "Activity",
+    null,
+    body,
+    "activity",
+    tabs + back + dayNav(ctx, shown, now),
+    past ? dayLabel(shown) : "Activity",
+  );
 }
 
 type ChipState = "ok" | "warn" | "bad" | "busy" | "idle";
@@ -1590,8 +1599,8 @@ export function indexBody(ctx: Ctx, live: Live, day: string | null): string {
     overview: overviewSection(ctx, tickets, list, extra),
     ...needsCards(ctx, list, extra),
     tickets: ticketsSection(ctx, tickets, needCounts(list)),
-    today: todaySection(ctx, day, list),
-    activity: activitySection(ctx),
+    today: plateSection(ctx, list),
+    activity: activitySection(ctx, day),
   };
   const cols = columns(
     ctx.config.layout,

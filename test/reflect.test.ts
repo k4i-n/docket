@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 import * as commands from "../src/commands.ts";
 import { loadConfig } from "../src/config.ts";
 import { openDb } from "../src/db.ts";
-import { day, dayLines, neighbours } from "../src/reflect.ts";
+import { day, dayGroups, dayLines, neighbours } from "../src/reflect.ts";
 import * as steps from "../src/steps.ts";
 
 let dir = "";
@@ -79,5 +79,43 @@ describe("reflect", () => {
       /^2026-12-02 \(Wed\) · nothing recorded\nprev 2026-12-01 · next 2026-12-03$/,
     );
     assert.throws(() => day(ctx(), "2026-12-04"), /has not happened yet/);
+  });
+});
+
+describe("day groups", () => {
+  test("each kind of line lands in its group, in plate order", () => {
+    const l = (kind: string, text: string) => ({ ticket: null, time: "09:00", kind, text, ref: null });
+    const groups = dayGroups([
+      l("action", "done: alert disk full"),
+      l("sync", "Alert disk full: alert → done"),
+      l("action", "done: review_request Fix login"),
+      l("action", "answered: #12 Review this? no (acme)"),
+      l("sync", "Review request bump x: open → done"),
+      l("action", "done: message DM · ana: ok"),
+      l("sync", "Message DM · ana: ok: open → done"),
+      l("sent", 'sent draft "ask"'),
+      l("action", 'draft "ask" match: yes'),
+      l("decision", "no paid ads"),
+      l("answer", "Q\nA"),
+      l("step", "step 1 done: build"),
+      l("pr", "acme/web#3 opened"),
+      l("sync", "PR fix: in review → merged"),
+      l("log", "moved to done"),
+      l("action", "back in the list: doc x"),
+    ]);
+    assert.deepEqual(
+      groups.map((g) => [g.label, g.lines.length]),
+      [
+        ["Fix now", 2],
+        ["Review", 3],
+        ["Reply", 2],
+        ["Sent", 2],
+        ["Decided", 2],
+        ["Steps done", 1],
+        ["PRs", 2],
+        ["Tickets moved", 1],
+        ["Other", 1],
+      ],
+    );
   });
 });
