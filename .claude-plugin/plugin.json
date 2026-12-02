@@ -1,7 +1,7 @@
 {
   "name": "docket",
   "version": "0.1.0",
-  "description": "Skills that sync an engineer's GitHub, Slack, tracker and mail into the local docket record through the agent's own connectors, and plan the day from it",
+  "description": "The docket MCP server, session hooks that show what is new on the plate, and skills that sync an engineer's GitHub, Slack, tracker and mail into the local docket record through the agent's own connectors",
   "author": {
     "name": "k4i-n"
   },

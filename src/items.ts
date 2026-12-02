@@ -3,7 +3,7 @@ import type { Ctx, Result } from "./commands.ts";
 import { type Config, type GithubQueryKey, githubQuery, MAX_ASK, REVIEW_ASK, repoTerms } from "./config.ts";
 import { all, type DraftRow, getTicket, type ItemRow, one, transaction } from "./db.ts";
 import { SOURCE_NAME } from "./sources.ts";
-import { cut, DocketError, laterTime, linkKind, linkSource, nowIso, nowTs } from "./util.ts";
+import { cut, DocketError, githubRef, laterTime, linkKind, linkSource, nowIso, nowTs } from "./util.ts";
 
 export const ITEM_KINDS = [
   "pr",
@@ -68,11 +68,30 @@ export function itemByRef(db: DatabaseSync, ref: string): ItemRow | undefined {
   return one<ItemRow>(db, "SELECT * FROM item WHERE ref = ?", ref);
 }
 
+const GITHUB_REF = /^([\w.-]+\/[\w.-]+)#(\d+)$/;
+
+export function itemLabel(i: Pick<ItemRow, "title" | "url" | "ref">, max: number): string {
+  const title = cut(i.title ?? i.url ?? i.ref, max);
+  const ref = githubRef(i.url);
+  return ref === null ? title : `${ref} ${title}`;
+}
+
+export function itemByGithubRef(db: DatabaseSync, ref: string): ItemRow | undefined {
+  const m = GITHUB_REF.exec(ref);
+  if (m === null) return undefined;
+  const base = `https://github.com/${m[1]}`;
+  return itemByRef(db, `${base}/pull/${m[2]}`) ?? itemByRef(db, `${base}/issues/${m[2]}`);
+}
+
+export function queued(i: Pick<ItemRow, "ask_answer" | "ask_at" | "changed_at">): boolean {
+  return i.ask_answer === "yes" && i.ask_at !== null && i.changed_at <= i.ask_at;
+}
+
 export function findItem(db: DatabaseSync, key: string): ItemRow {
   const item = /^\d+$/.test(key)
     ? one<ItemRow>(db, "SELECT * FROM item WHERE id = ?", Number(key))
-    : itemByRef(db, key);
-  if (!item) throw new DocketError(`no item ${key} (docket items --all lists them)`);
+    : (itemByRef(db, key) ?? itemByGithubRef(db, key));
+  if (!item) throw new DocketError(`no item ${key} (plate lists open items by id)`);
   return item;
 }
 
@@ -563,29 +582,3 @@ export function link(ctx: Ctx, id: string, url: string, options: LinkOptions): R
 }
 
 export type ItemsFilter = { needsMe: boolean; source: string | null; ticket: string | null; all: boolean };
-
-export function items(ctx: Ctx, filter: ItemsFilter): Result {
-  if (filter.ticket !== null) getTicket(ctx.db, filter.ticket);
-  const where: string[] = [];
-  const params: SQLInputValue[] = [];
-  if (!filter.all) {
-    where.push("closed_at IS NULL", "(snoozed_until IS NULL OR snoozed_until <= ?)");
-    params.push(nowIso(ctx.now));
-  }
-  if (filter.needsMe) where.push("needs_me = 1");
-  if (filter.source !== null) {
-    where.push("source = ?");
-    params.push(filter.source);
-  }
-  if (filter.ticket !== null) {
-    where.push("ticket_id = ?");
-    params.push(filter.ticket);
-  }
-  const rows = all<ItemRow>(
-    ctx.db,
-    `SELECT * FROM item ${where.length > 0 ? `WHERE ${where.join(" AND ")}` : ""}
-     ORDER BY needs_me DESC, changed_at DESC, id DESC`,
-    ...params,
-  );
-  return { text: rows.map(itemLine).join("\n") || "no items", json: rows };
-}

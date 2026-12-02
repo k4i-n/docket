@@ -9,19 +9,6 @@ function shown(ctx: Ctx, iso: string): string {
   return nowTs(new Date(iso), ctx.config.timezone);
 }
 
-function waitLine(ctx: Ctx, w: WaitRow): string {
-  const due = w.ping_after !== null && w.ping_after <= nowIso(ctx.now);
-  return [
-    `#${w.id} ${w.ticket_id}`,
-    w.who,
-    `asked ${shown(ctx, w.asked_at)}`,
-    w.ping_after === null ? null : due ? "ping now" : `ping after ${shown(ctx, w.ping_after)}`,
-    w.url,
-  ]
-    .filter((part) => part !== null)
-    .join(" | ");
-}
-
 export function wait(ctx: Ctx, id: string, who: string, url: string, ping: string | null): Result {
   if (!who.trim() || who.length > MAX_WHO) throw new DocketError(`who must be 1 to ${MAX_WHO} chars`);
   if (url.length > MAX_URL) throw new DocketError(`url is ${url.length} chars (max ${MAX_URL})`);
@@ -53,22 +40,11 @@ export function wait(ctx: Ctx, id: string, who: string, url: string, ping: strin
   };
 }
 
-export function edit(ctx: Ctx, key: string, who: string | null, ping: string | null): Result {
-  if (who === null && ping === null) throw new DocketError("give who or ping_after (--who, --ping-after)");
-  if (who !== null && (!who.trim() || who.length > MAX_WHO)) throw new DocketError(`who must be 1 to ${MAX_WHO} chars`);
-  const w = openWait(ctx, key);
-  if (w.closed_at !== null) throw new DocketError(`wait #${w.id} is closed`);
-  const after = ping === null ? w.ping_after : afterDuration(ctx.now, ping, "--ping-after");
-  ctx.db.prepare("UPDATE wait SET who = ?, ping_after = ? WHERE id = ?").run(who ?? w.who, after, w.id);
-  const changed = { ...w, who: who ?? w.who, ping_after: after };
-  return { text: `wait ${waitLine(ctx, changed)}`, json: changed };
-}
-
 function openWait(ctx: Ctx, key: string): WaitRow {
   const row = /^\d+$/.test(key)
     ? one<WaitRow>(ctx.db, "SELECT * FROM wait WHERE id = ?", Number(key))
     : one<WaitRow>(ctx.db, "SELECT * FROM wait WHERE url = ? ORDER BY closed_at IS NOT NULL, id DESC", key);
-  if (!row) throw new DocketError(`no wait ${key} (docket waits lists them)`);
+  if (!row) throw new DocketError(`no wait ${key} (plate and ticket list open waits)`);
   return row;
 }
 
@@ -124,7 +100,7 @@ export function closeWait(ctx: Ctx, key: string): Result {
   const rows = /^\d+$/.test(key)
     ? all<WaitRow>(ctx.db, "SELECT * FROM wait WHERE id = ? AND closed_at IS NULL", Number(key))
     : all<WaitRow>(ctx.db, "SELECT * FROM wait WHERE url = ? AND closed_at IS NULL", key);
-  if (rows.length === 0) throw new DocketError(`no open wait ${key} (docket waits lists them)`);
+  if (rows.length === 0) throw new DocketError(`no open wait ${key} (plate and ticket list open waits)`);
   const at = nowIso(ctx.now);
   transaction(ctx.db, () => {
     for (const w of rows) ctx.db.prepare("UPDATE wait SET closed_at = ? WHERE id = ?").run(at, w.id);
@@ -138,15 +114,4 @@ export function dropWait(ctx: Ctx, key: string): Result {
   const at = nowIso(ctx.now);
   ctx.db.prepare("UPDATE wait SET closed_at = ?, dropped_at = ? WHERE id = ?").run(at, at, w.id);
   return { text: `wait #${w.id} dropped`, json: { id: w.id } };
-}
-
-export function waits(ctx: Ctx, due: boolean): Result {
-  const rows = due
-    ? all<WaitRow>(
-        ctx.db,
-        "SELECT * FROM wait WHERE closed_at IS NULL AND ping_after <= ? ORDER BY ping_after, id",
-        nowIso(ctx.now),
-      )
-    : all<WaitRow>(ctx.db, "SELECT * FROM wait WHERE closed_at IS NULL ORDER BY asked_at, id");
-  return { text: rows.map((w) => waitLine(ctx, w)).join("\n") || (due ? "no waits due" : "no open waits"), json: rows };
 }

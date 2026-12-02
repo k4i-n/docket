@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { series, span } from "../src/horizon.ts";
+import { bucketStarts, span } from "../src/horizon.ts";
 
 const TZ = "Asia/Tokyo";
 const now = new Date("2026-08-06T03:00:00Z");
@@ -38,19 +38,15 @@ test("all time covers everything and has nothing to compare with", () => {
   assert.deepEqual(span("all", now, TZ), { from: "", first: null, previous: null, label: "all time" });
 });
 
-test("the series counts per day up to a month, then per week, then per month", () => {
-  assert.deepEqual(series("2026-08-04", "2026-08-06", ["2026-08-04", "2026-08-06", "2026-08-06"]), [
-    { day: "2026-08-04", n: 1, label: "08-04" },
-    { day: "2026-08-05", n: 0, label: "08-05" },
-    { day: "2026-08-06", n: 2, label: "08-06" },
-  ]);
-  const weeks = series("2026-05-20", "2026-08-06", ["2026-05-20", "2026-05-24", "2026-08-06"]);
-  assert.equal(weeks.length, 12);
-  assert.deepEqual(weeks[0], { day: "2026-05-18", n: 2, label: "week of 05-18" });
-  assert.deepEqual(weeks.at(-1), { day: "2026-08-03", n: 1, label: "week of 08-03" });
-  assert.deepEqual(series("2025-01-15", "2026-08-06", ["2025-01-20", "2026-08-01"]).at(-1), {
-    day: "2026-08-01",
-    n: 1,
-    label: "2026-08",
-  });
+test("buckets are days up to a month, then weeks from Monday, then months", () => {
+  const days = bucketStarts("2026-08-04", "2026-08-06");
+  assert.deepEqual(days.starts, ["2026-08-04", "2026-08-05", "2026-08-06"]);
+  assert.equal(days.label("2026-08-05"), "08-05");
+  const weeks = bucketStarts("2026-05-20", "2026-08-06");
+  assert.equal(weeks.starts.length, 12);
+  assert.equal(weeks.starts[0], "2026-05-18");
+  assert.equal(weeks.label("2026-05-18"), "week of 05-18");
+  const months = bucketStarts("2025-01-15", "2026-08-06");
+  assert.equal(months.starts.at(-1), "2026-08-01");
+  assert.equal(months.label("2026-08-01"), "2026-08");
 });

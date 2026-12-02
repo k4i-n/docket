@@ -1,0 +1,234 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
+import { afterEach, beforeEach, describe, test } from "node:test";
+import * as commands from "../src/commands.ts";
+import { loadConfig } from "../src/config.ts";
+import { all, openDb } from "../src/db.ts";
+import * as items from "../src/items.ts";
+import { buildPlate, freshText, plate } from "../src/plate.ts";
+import * as steps from "../src/steps.ts";
+import * as waits from "../src/waits.ts";
+
+const NOW = new Date("2026-12-02T00:00:00Z");
+
+let dir = "";
+let db: DatabaseSync;
+let now = NOW;
+
+const ctx = (): commands.Ctx => ({ db, config: loadConfig(db), now, files: join(dir, "files") });
+const later = (minutes: number) => {
+  now = new Date(now.getTime() + minutes * 60_000);
+};
+const ids = (group: string, options: { all?: boolean } = {}) =>
+  buildPlate(ctx(), options)
+    .rows.filter((r) => r.group === group)
+    .map((r) => r.id);
+
+function ticket(id: string, dir: string, fields: Record<string, string> = {}): void {
+  commands.ticketNew(ctx(), id, `${id} title`, dir);
+  for (const [field, value] of Object.entries({ status: "s", next: `next of ${id}`, owner: "me", ...fields })) {
+    commands.set(ctx(), id, field, value);
+  }
+}
+
+function item(fields: Record<string, unknown>): void {
+  items.put(ctx(), JSON.stringify({ source: "slack", kind: "message", needs_me: true, ...fields }));
+}
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "docket-plate-"));
+  db = openDb(join(dir, "docket.db"));
+  now = NOW;
+});
+
+afterEach(() => {
+  db.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe("plate", () => {
+  test("puts each open row in its group, with the id the row actions take", () => {
+    ticket("ENG-1", "inprogress", { gate: "Ship it?" });
+    ticket("ENG-2", "todo", { priority: "High" });
+    ticket("ENG-3", "todo");
+    item({ kind: "alert", url: "https://acme.slack.com/archives/C1/p1", title: "disk full", ticket: "ENG-1" });
+    item({ kind: "review_request", source: "github", url: "https://github.com/acme/web/pull/7", title: "Fix" });
+    item({ url: "https://acme.slack.com/archives/C1/p2", title: "can you look?" });
+    item({
+      kind: "pr",
+      source: "github",
+      url: "https://github.com/acme/web/pull/8",
+      state: "in review",
+      needs_me: false,
+    });
+    item({ kind: "pr", source: "github", url: "https://github.com/acme/web/pull/9", state: "changes requested" });
+    commands.draft(ctx(), "ENG-1", "ask", "Can we?", "#product", null);
+    commands.draft(ctx(), "ENG-1", "pr body", "Title: x\n\nbody", null, null, { internal: true });
+    waits.wait(ctx(), "ENG-1", "Mai", "https://acme.slack.com/archives/C1/p3", "1h");
+    steps.add(ctx(), "ENG-1", "build");
+    steps.start(ctx(), "ENG-1", "1");
+    later(61);
+
+    assert.deepEqual(ids("fix"), ["item 1", "item 5"]);
+    assert.deepEqual(ids("review"), ["item 2"]);
+    assert.deepEqual(ids("reply"), ["item 3"]);
+    assert.deepEqual(ids("due"), ["ENG-1/ask", "wait 1"]);
+    assert.deepEqual(ids("decide"), ["gate ENG-1"]);
+    assert.deepEqual(ids("doing"), ["ENG-1#1"]);
+    assert.deepEqual(ids("next"), ["ENG-2", "ENG-1"]);
+    assert.deepEqual(ids("todo"), []);
+    assert.deepEqual(ids("todo", { all: true }), ["ENG-3"]);
+  });
+
+  test("the Also line counts what the plate does not list, and all lists it", () => {
+    ticket("ENG-1", "inprogress");
+    ticket("ENG-3", "todo");
+    item({ url: "https://acme.slack.com/archives/C1/p1", title: "later one" });
+    items.snooze(ctx(), "1", "2h");
+    commands.draft(ctx(), "ENG-1", "ask", "Can we?", null, "tomorrow");
+    waits.wait(ctx(), "ENG-1", "Mai", "https://acme.slack.com/archives/C1/p3", "1d");
+    item({ url: "https://acme.slack.com/archives/C1/p9", title: "me: sent it", state: "sent", needs_me: false });
+
+    const p = buildPlate(ctx());
+    assert.deepEqual(p.also, [
+      "1 To do ticket not listed (all: true)",
+      "later: 1 snoozed item, 1 draft, 1 wait (all: true)",
+      "1 snoozed back today",
+      "1 sent message to match (sources)",
+    ]);
+    assert.deepEqual(ids("reply"), []);
+    assert.deepEqual(ids("later", { all: true }), ["ENG-1/ask", "wait 1", "item 1"]);
+  });
+
+  test("a ticket with no next shows its first open step, and one missing fields is a row to fix", () => {
+    ticket("ENG-1", "inprogress", { next: "-" });
+    steps.add(ctx(), "ENG-1", "first");
+    steps.add(ctx(), "ENG-1", "second");
+    steps.done(ctx(), "ENG-1", "1", null);
+    commands.ticketNew(ctx(), "ENG-2", "bare", "todo");
+
+    const rows = buildPlate(ctx()).rows;
+    assert.equal(rows.find((r) => r.key === "next-ENG-1")?.text, "step 2: second");
+    assert.deepEqual(
+      rows.filter((r) => r.group === "tidy").map((r) => `${r.id} ${r.text}`),
+      ["ENG-1 missing next · ENG-1 title", "ENG-2 missing status, next, owner · bare"],
+    );
+  });
+
+  test("a dated step shows from its day, overdue ones with their date; later ones count under Also", () => {
+    ticket("FML-8", "inprogress");
+    steps.add(ctx(), "FML-8", "toothbrush and the print", null, "2026-12-02");
+    steps.add(ctx(), "FML-8", "art club photos", null, "2026-12-01");
+    steps.add(ctx(), "FML-8", "exam week", null, "2026-12-18");
+    steps.add(ctx(), "FML-8", "undated");
+    const rows = buildPlate(ctx()).rows.filter((r) => r.group === "dated");
+    assert.deepEqual(
+      rows.map((r) => `${r.id} ${r.text}`),
+      ["FML-8#2 art club photos · 12/1", "FML-8#1 toothbrush and the print"],
+    );
+    assert.deepEqual(buildPlate(ctx()).also, ["later: 1 dated step (all: true)"]);
+    assert.deepEqual(ids("later", { all: true }), ["FML-8#3"]);
+    steps.start(ctx(), "FML-8", "1");
+    assert.deepEqual(ids("dated"), ["FML-8#2"]);
+    assert.deepEqual(ids("doing"), ["FML-8#1"]);
+  });
+
+  test("a draft on a listed item rides on that item's row", () => {
+    ticket("ENG-1", "inprogress");
+    item({ url: "https://acme.slack.com/archives/C1/p1", title: "can you look?", ticket: "ENG-1" });
+    commands.draft(ctx(), "ENG-1", "reply", "Yes", null, null, { item: "https://acme.slack.com/archives/C1/p1" });
+
+    assert.deepEqual(ids("due"), []);
+    assert.equal(buildPlate(ctx()).rows.find((r) => r.id === "item 1")?.text, 'can you look? · draft "reply"');
+  });
+
+  test("a draft that answers no item stays a Due row, even beside an item with no url", () => {
+    ticket("ENG-1", "inprogress");
+    item({ kind: "alert", ref: "grafana:1", title: "disk full" });
+    commands.draft(ctx(), "ENG-1", "ask", "Can we?", null, null);
+    assert.deepEqual(ids("due"), ["ENG-1/ask"]);
+    assert.equal(buildPlate(ctx()).rows.find((r) => r.id === "item 1")?.text, "disk full");
+  });
+
+  test("rows new or changed since the caller's last look say new; a ticket touch alone does not", () => {
+    ticket("ENG-1", "inprogress");
+    assert.ok(buildPlate(ctx()).rows.every((r) => !r.fresh));
+    later(1);
+    item({ url: "https://acme.slack.com/archives/C1/p1", title: "can you look?", ticket: "ENG-1" });
+    commands.set(ctx(), "ENG-1", "status", "touched");
+    const second = buildPlate(ctx());
+    assert.deepEqual(
+      second.rows.filter((r) => r.fresh).map((r) => r.id),
+      ["item 1"],
+    );
+    assert.deepEqual(
+      buildPlate(ctx()).rows.filter((r) => r.fresh),
+      [],
+    );
+    commands.set(ctx(), "ENG-1", "next", "a new next");
+    assert.deepEqual(
+      buildPlate(ctx())
+        .rows.filter((r) => r.fresh)
+        .map((r) => r.id),
+      ["ENG-1"],
+    );
+  });
+
+  test("a review request answered yes is Doing, out of the count, and its draft is a Send row", () => {
+    const pr = "https://github.com/acme/web/pull/7";
+    item({ kind: "review_request", source: "github", url: pr, title: "Fix" });
+    commands.draft(ctx(), pr, "review", "LGTM", null, null);
+    items.ask(ctx(), pr, "Review this?");
+    items.answer(ctx(), pr, "yes");
+    const p = buildPlate(ctx());
+    assert.deepEqual(
+      p.rows.filter((r) => r.kind === "item").map((r) => [r.group, r.text]),
+      [["doing", "acme/web#7 Fix · Review this? yes · queued"]],
+    );
+    assert.deepEqual(ids("due"), [`${pr}/review`]);
+    assert.equal(p.need, 1);
+  });
+
+  test("a plate read with no agent neither reads nor saves a look", () => {
+    ticket("ENG-1", "inprogress");
+    item({ url: "https://acme.slack.com/archives/C1/p1", title: "can you look?" });
+    assert.ok(buildPlate(ctx(), { agent: null }).rows.every((r) => !r.fresh));
+    assert.equal(all(db, "SELECT * FROM meta WHERE key LIKE 'plate:%'").length, 0);
+  });
+
+  test("each hook session keeps its own look; the first falls back to the latest look", () => {
+    ticket("ENG-1", "inprogress");
+    buildPlate(ctx());
+    later(1);
+    item({ url: "https://acme.slack.com/archives/C1/p1", title: "can you look?" });
+    assert.equal(
+      freshText(ctx(), "s1", true),
+      "docket plate: 1 need you, 1 new. The docket plate tool has the rest.\n  item 1  can you look?",
+    );
+    assert.equal(freshText(ctx(), "s1", false), "");
+    assert.equal(freshText(ctx(), "s2", false), "");
+    later(1);
+    commands.log(ctx(), "ENG-1", "clicked", { kind: "log", source: "human", ref: null, question: null });
+    assert.equal(freshText(ctx(), "s1", false), "docket, new since your last look:\n  you: clicked ENG-1");
+  });
+
+  test("the text shows the head, the groups in order and the Also line", () => {
+    ticket("ENG-1", "inprogress", { gate: "Ship it?" });
+    ticket("ENG-3", "todo");
+    const text = plate(ctx()).text;
+    assert.equal(
+      text,
+      [
+        "plate 09:00 · 1 need you",
+        "Decide 1",
+        "  gate ENG-1  Ship it?",
+        "Next 1",
+        "  ENG-1  next of ENG-1",
+        "Also: 1 To do ticket not listed (all: true)",
+      ].join("\n"),
+    );
+  });
+});

@@ -1,18 +1,8 @@
 import { readFileSync } from "node:fs";
 import type { AwayState } from "./away.ts";
 import type { Backup, BackupState } from "./backup.ts";
-import { area, bar, donut, half, legend, percent, ring, type Slice, stack } from "./charts.ts";
-import {
-  asks,
-  byOrder,
-  type Ctx,
-  draftHref,
-  getDraft,
-  letters,
-  listedToday,
-  openTickets,
-  recentlyDone,
-} from "./commands.ts";
+import { bar, bars, half, legend, lines, percent, ring, type Slice, stack } from "./charts.ts";
+import { asks, byOrder, type Ctx, draftHref, getDraft, letters, openTickets, recentlyDone } from "./commands.ts";
 import {
   BLOCKS,
   type Config,
@@ -30,7 +20,6 @@ import {
 import {
   all,
   type CommentRow,
-  type DayRow,
   type DraftRow,
   draftOwner,
   type EventRow,
@@ -46,18 +35,20 @@ import {
 } from "./db.ts";
 import { type FileEntry, fileHref, insideFolder, listFiles, separator, show, sizeText, ticketFolder } from "./files.ts";
 import { groupTickets, isGrouped, type TicketGroup } from "./groups.ts";
-import { series, span } from "./horizon.ts";
+import { span } from "./horizon.ts";
 import { type IntervalKey, intervalText, KEEP_RANGE, ladder, minutes } from "./intervals.ts";
-import { folds, KIND_NAME } from "./items.ts";
+import { folds, KIND_NAME, queued } from "./items.ts";
 import { esc, renderLine, renderMarkdown } from "./markdown.ts";
+import { firstHandled, flow, HANDLED, handled, handledCount, stuck } from "./overview.ts";
 import type { Phone } from "./phones.ts";
 import { pins } from "./pins.ts";
-import * as plan from "./plan.ts";
+import { buildPlate, NEED_GROUPS, GROUPS as PLATE_GROUPS, type PlateRow } from "./plate.ts";
+import { dayGroups, dayLines, neighbours } from "./reflect.ts";
 import { sections } from "./scripts.ts";
 import { teamOf, workspaceOf, workspacesByTeam } from "./slackteam.ts";
-import { isDoing, progress } from "./steps.ts";
+import { isDoing, listSteps, progress } from "./steps.ts";
 import { parseTable } from "./table.ts";
-import { githubRef, isDate, nowIso, nowTs, sinceDate, startOfDayIso, today } from "./util.ts";
+import { cut, githubRef, isDate, nowIso, nowTs, shiftDate, sinceDate, startOfDayIso, today } from "./util.ts";
 
 export const BRAND = "Docket";
 
@@ -84,7 +75,7 @@ export type DbInfo = {
 
 type Tone = "red" | "orange" | "amber" | "green" | "teal" | "blue" | "violet" | "grey";
 type Data = Record<string, string | number>;
-type Later = { act: "item-snooze" | "wait-pinged" | "draft-later"; data: Data };
+type Later = { act: "item-snooze" | "wait-pinged" | "draft-later" | "row-later"; data: Data };
 type Need = {
   key: string;
   rank: number;
@@ -110,7 +101,7 @@ type Need = {
   detach?: { id: number; ticket: string };
   id?: { shown: string | null; token: string };
   fyi?: boolean;
-  today?: boolean;
+  pin?: false;
   section?: string;
   panel?: string;
   ws?: string;
@@ -270,6 +261,13 @@ const LATER_TEXT: Record<Later["act"], Record<string, string>> = {
     tomorrow: "Pinged, remind tomorrow",
   },
   "draft-later": { "1h": "Send in 1 hour", "4h": "Send in 4 hours", tomorrow: "Send tomorrow" },
+  "row-later": { tomorrow: "Move to tomorrow", "7d": "Move a week on" },
+};
+const LATER_CHOICES: Record<Later["act"], string[]> = {
+  "item-snooze": ["1h", "4h", "tomorrow"],
+  "wait-pinged": ["1h", "4h", "tomorrow"],
+  "draft-later": ["1h", "4h", "tomorrow"],
+  "row-later": ["tomorrow", "7d"],
 };
 
 function svg(name: string): string {
@@ -300,7 +298,7 @@ function moreMenu(key: string, items: string[]): string {
   return `<details class="menu" data-key="${esc(key)}"><summary class="ic ic-more" title="More" aria-label="More">${svg("more")}</summary><div class="menu-pop">${items.join("")}</div></details>`;
 }
 
-function rail(n: Need, pinned: boolean, target: string | null): string {
+function rail(n: Need, pinned: boolean, target: string | null, scope: string): string {
   const first =
     n.undo === null
       ? iconButton("ok", n.ok?.label ?? "Done", "e", n.ok?.data ?? null)
@@ -313,15 +311,19 @@ function rail(n: Need, pinned: boolean, target: string | null): string {
     later === null ? null : { act: later.act, ...later.data, for: "tomorrow" },
   );
   const items = [
-    menuItem(
-      "pin",
-      pinned ? "Unpin" : "Pin to top",
-      { act: "pin", row: n.key, on: pinned ? "0" : "1", hotkey: "p" },
-      "p",
-    ),
+    ...(n.pin === false
+      ? []
+      : [
+          menuItem(
+            "pin",
+            pinned ? "Unpin" : "Pin to top",
+            { act: "pin", row: n.key, on: pinned ? "0" : "1", hotkey: "p" },
+            "p",
+          ),
+        ]),
     ...(later === null
       ? []
-      : ["1h", "4h", "tomorrow"].map((f) =>
+      : LATER_CHOICES[later.act].map((f) =>
           menuItem("later", LATER_TEXT[later.act][f] ?? f, { act: later.act, ...later.data, for: f }),
         )),
     ...(target === null ? [] : [menuItem("open", "Open", { open: target }, "↵")]),
@@ -332,7 +334,7 @@ function rail(n: Need, pinned: boolean, target: string | null): string {
     ...(n.drop === undefined ? [] : [menuItem("ignore", "Drop", n.drop)]),
     ...(n.detach === undefined ? [] : [menuItem("ignore", "Detach", { act: "item-detach", ...n.detach })]),
   ];
-  return `<span class="rail">${first}${clock}<details class="menu" data-key="menu-${esc(n.key)}"><summary class="ic ic-more" title="More" aria-label="More">${svg("more")}</summary><div class="menu-pop">${items.join("")}</div></details></span>`;
+  return `<span class="rail">${first}${clock}<details class="menu" data-key="menu-${esc(scope + n.key)}"><summary class="ic ic-more" title="More" aria-label="More">${svg("more")}</summary><div class="menu-pop">${items.join("")}</div></details></span>`;
 }
 
 function askChips(prompt: string, chips: string[]): string {
@@ -552,8 +554,6 @@ function needs(ctx: Ctx, tickets: Ticket[]): Need[] {
       later: null,
     });
   }
-  const planned = plannedKeys(ctx);
-  for (const n of list) if (planned.has(n.key)) n.today = true;
   const pinned = pins(ctx.db);
   const byPin = (a: Need, b: Need) => {
     const pa = pinned.get(a.key);
@@ -657,10 +657,6 @@ function itemUndo(i: ItemRow): string {
   return i.closed_at !== null && i.closed_at === i.ask_at ? "item-unanswer" : "item-reopen";
 }
 
-function queued(i: ItemRow): boolean {
-  return i.ask_answer === "yes" && i.ask_at !== null && i.changed_at <= i.ask_at;
-}
-
 function itemNeed(ctx: Ctx, i: ItemRow): Need {
   const now = nowIso(ctx.now);
   const v = itemVerb(i);
@@ -749,7 +745,7 @@ function waitNeed(ctx: Ctx, w: WaitRow): Need {
   };
 }
 
-function needRow(ctx: Ctx, n: Need, pinned: boolean, showVerb: boolean | "inline" = true): string {
+function needRow(ctx: Ctx, n: Need, pinned: boolean, showVerb: boolean | "inline" = true, scope = ""): string {
   const target = n.href === null ? null : appHref(ctx, n.href).href;
   const href = target === null ? "" : ` data-href="${esc(target)}"`;
   const oneLine = n.oneLine !== undefined;
@@ -760,11 +756,10 @@ function needRow(ctx: Ctx, n: Need, pinned: boolean, showVerb: boolean | "inline
   const panel =
     n.panel === undefined ? "" : ` data-tab-panel="${n.panel}"${n.panel.split(" ").includes("open") ? "" : " hidden"}`;
   const folds = n.fold === true || n.body !== undefined || n.drafts !== undefined;
-  const fold = folds ? ` data-fold-key="nfold-${esc(n.key)}"` : "";
+  const fold = folds ? ` data-fold-key="nfold-${esc(scope + n.key)}"` : "";
   const caret = folds
     ? `<button type="button" class="n-caret" data-fold-toggle aria-expanded="false" title="Show more · space" aria-label="Show more">${svg("down")}</button>`
     : `<span class="n-caret"></span>`;
-  const mark = n.today === true ? `<span class="pill tone-blue plan-mark" title="In today's plan">today</span>` : "";
   const verb = showVerb === "inline" ? `<span class="verb verb-inline">${esc(n.verb)}</span>` : "";
   const hover = n.oneLine ? ` title="${esc(n.oneLine)}"` : "";
   const shownStamps = n.showStamps === true ? stampSpan(n.stamps ?? "") : "";
@@ -773,18 +768,18 @@ function needRow(ctx: Ctx, n: Need, pinned: boolean, showVerb: boolean | "inline
     ? `<span class="sub-text">${subText}</span><span class="row-id">${esc(n.id.shown)}</span>`
     : subText;
   const sub = oneLine ? "" : `<span class="need-sub">${subBody}</span>`;
-  const main = `<span class="need-main"${hover}><span class="need-line">${pin}${verb}${n.title}${mark}${oneLine ? dimLabel + shownStamps : ""}</span>${sub}</span>`;
+  const main = `<span class="need-main"${hover}><span class="need-line">${pin}${verb}${n.title}${oneLine ? dimLabel + shownStamps : ""}</span>${sub}</span>`;
   const ask = n.ask === "" ? "" : `<div class="n-ask">${n.ask}</div>`;
   const body = n.body === undefined ? "" : `<div class="n-body md">${markdown(ctx, n.body)}</div>`;
   const more = folds && body + (n.drafts ?? "") !== "" ? `<div class="n-more">${body}${n.drafts ?? ""}</div>` : "";
   const ws = n.ws === undefined ? "" : ` data-ws="${esc(n.ws)}"`;
-  return `<li class="${cls}" data-key="${esc(n.key)}"${href}${panel}${fold}${ws}>
+  return `<li class="${cls}" data-key="${esc(scope + n.key)}"${href}${panel}${fold}${ws}>
 ${caret}
 ${showVerb === true ? `<span class="verb">${esc(n.verb)}</span>` : ""}
 ${main}
 <span class="need-ticket">${ticketLink(n.ticket)}</span>
 <span class="need-age"${n.stamps ? ` title="${esc(n.stamps)}"` : ""}>${esc(ago(ctx, n.since))}</span>
-${rail(n, pinned, target)}
+${rail(n, pinned, target, scope)}
 ${ask}${more}
 </li>`;
 }
@@ -805,6 +800,7 @@ const GROUPS: Group[] = [
   { key: "waiting", label: "Waiting on", tone: "orange", verbs: ["Ping"] },
   { key: "decide", label: "Decide", tone: "amber", verbs: ["Approve?"] },
 ];
+const ON_PLATE = new Set(["fix", "review", "reply", "decide"]);
 const PINNED_GROUP: Group = { key: "pinned", label: "Pinned", tone: "violet", verbs: [] };
 const OTHER_GROUP: Group = { key: "other", label: "Other", tone: "grey", verbs: [] };
 
@@ -897,6 +893,7 @@ function needsCards(ctx: Ctx, list: Need[], extra: Group[]): Record<string, stri
   const groupOf = (n: Need) => (pinned.has(n.key) ? PINNED_GROUP : groupFor(n, extra));
   const cards: Record<string, string> = {};
   for (const g of [PINNED_GROUP, ...GROUPS, ...extra, OTHER_GROUP]) {
+    if (ON_PLATE.has(g.key)) continue;
     const rows = list.filter((n) => groupOf(n) === g);
     cards[g.key] = rows.length === 0 ? "" : needsCard(ctx, g, rows, pinned);
   }
@@ -915,16 +912,12 @@ function needCounts(list: Need[]): Map<string, Need[]> {
 const BLOCK_NAME: Record<string, string> = {
   overview: "Overview",
   pinned: "Pinned",
-  fix: "Fix now",
-  review: "Review",
-  reply: "Reply",
   prs: "My PRs",
   triage: "Triage",
   waiting: "Waiting on",
-  decide: "Decide",
   other: "Other",
   tickets: "Tickets",
-  today: "Today",
+  today: "Plate",
   activity: "Activity",
 };
 
@@ -985,25 +978,6 @@ function progressView(style: string, done: number, total: number, big: boolean):
   return `<span class="t-progress style-${esc(style)}${big ? " big" : ""}${complete ? " complete" : ""}">${graphic}<span class="p-text">${text}</span></span>`;
 }
 
-const DIR_SLICE_TONE: Record<string, string> = {
-  inprogress: "blue",
-  todo: "violet",
-  triage: "amber",
-  backlog: "grey",
-  unfiled: "teal",
-};
-
-function stepsDone(ctx: Ctx, from: string, to: string | null): string[] {
-  const rows = all<{ done_at: string }>(
-    ctx.db,
-    to === null
-      ? "SELECT done_at FROM step WHERE done_at >= ?"
-      : "SELECT done_at FROM step WHERE done_at >= ? AND done_at < ?",
-    ...(to === null ? [from] : [from, to]),
-  );
-  return rows.map((r) => today(new Date(r.done_at), ctx.config.timezone));
-}
-
 function delta(now: number, before: number): string {
   if (before === 0 || now === before) return "";
   const change = Math.round(((now - before) / before) * 100);
@@ -1027,42 +1001,96 @@ function rangeControl(c: Config): string {
   );
 }
 
-function overviewSection(ctx: Ctx, tickets: Ticket[], list: Need[], extra: Group[]): string {
+const NEED_TONE: Record<string, string> = {
+  fix: "red",
+  review: "violet",
+  reply: "teal",
+  due: "green",
+  decide: "amber",
+};
+
+function needsTile(ctx: Ctx, list: Need[], extra: Group[]): string {
+  const p = buildPlate(ctx, { agent: null });
+  const rows = p.rows.filter((r) => NEED_GROUPS.includes(r.group));
+  const sectionOf = new Map(list.flatMap((n) => (n.section === undefined ? [] : [[n.key, n.section] as const])));
+  const fresh = rows.filter((r) => r.since >= startOfToday(ctx)).length;
+  const slices: Slice[] = [
+    ...PLATE_GROUPS.filter((g) => NEED_GROUPS.includes(g.key)).map((g) => ({
+      label: g.label,
+      value: rows.filter((r) => r.group === g.key && !sectionOf.has(r.key)).length,
+      tone: NEED_TONE[g.key] ?? "grey",
+      href: "#b-today",
+    })),
+    ...extra.map((g) => ({
+      label: g.label,
+      value: rows.filter((r) => sectionOf.get(r.key) === g.key).length,
+      tone: g.tone,
+      href: `#b-${g.key}`,
+    })),
+  ];
+  const oldest = rows.toSorted((a, b) => a.since.localeCompare(b.since))[0];
+  const note =
+    oldest === undefined
+      ? ""
+      : `<a class="tile-note" href="${esc(oldest.ticket === null ? "#b-today" : `/t/${encodeURIComponent(oldest.ticket)}`)}">oldest ${esc(ago(ctx, oldest.since))} · ${esc(cut(oldest.text, 80))}</a>`;
+  return `<div class="tile"><div class="tile-head"><span class="tile-title">Needs you</span>${fresh > 0 ? `<span class="delta new">+${fresh} today</span>` : ""}</div><div class="hero">${p.need}</div>${stack(slices)}${legend(slices)}${note}</div>`;
+}
+
+function periodDays(ctx: Ctx): { first: string; last: string; before: { first: string; last: string } | null } {
   const c = ctx.config;
-  const active = list.filter(needsYou);
-  const dayStart = startOfToday(ctx);
-  const fresh = active.filter((n) => n.since >= dayStart).length;
-  const needSlices: Slice[] = [...GROUPS, ...extra, OTHER_GROUP].map((g) => ({
-    label: g.label,
-    value: active.filter((n) => groupFor(n, extra) === g).length,
-    tone: g.tone,
-    href: `#b-${g.key}`,
-  }));
-  const needsTile = `<div class="tile"><div class="tile-head"><span class="tile-title">Needs you</span>${fresh > 0 ? `<span class="delta new">+${fresh} today</span>` : ""}</div><div class="hero">${active.length}</div>${stack(needSlices)}${legend(needSlices)}</div>`;
-
-  const sums = tickets.map((t) => progress(ctx.db, t.id));
-  const done = sums.reduce((n, p) => n + p.done, 0);
-  const total = sums.reduce((n, p) => n + p.total, 0);
-  const pct = percent(done, total);
-  const progressTile = `<div class="tile"><div class="tile-head"><span class="tile-title">Progress</span></div><div class="gauge">${half(pct, 150, 14, total > 0 && done === total)}<span class="gauge-value"><b>${total === 0 ? "–" : `${pct}%`}</b><small>${done} of ${total} steps</small></span></div></div>`;
-
-  const dirSlices: Slice[] = c.openDirs.map((d) => ({
-    label: DIR_LABEL[d] ?? d,
-    value: tickets.filter((t) => t.dir === d).length,
-    tone: DIR_SLICE_TONE[d] ?? "grey",
-  }));
+  const last = today(ctx.now, c.timezone);
   const period = span(c.horizon, ctx.now, c.timezone);
-  const finished = recentlyDone(ctx).length;
-  const ticketsTile = `<div class="tile"><div class="tile-head"><span class="tile-title">Tickets</span>${finished > 0 ? `<span class="delta up" title="done ${esc(period.label)}">${finished} done</span>` : ""}</div><div class="donut-row"><span class="donut-wrap">${donut(dirSlices, 92, 12)}<b>${tickets.length}</b></span>${legend(dirSlices)}</div></div>`;
+  const first = period.first ?? firstHandled(ctx, last);
+  const local = (iso: string) => today(new Date(iso), c.timezone);
+  const before =
+    period.previous === null
+      ? null
+      : { first: local(period.previous.from), last: shiftDate(local(period.previous.to), -1) };
+  return { first, last, before };
+}
 
-  const todayDate = today(ctx.now, c.timezone);
-  const recent = stepsDone(ctx, period.from, null);
-  const before = period.previous === null ? 0 : stepsDone(ctx, period.previous.from, period.previous.to).length;
-  const first = period.first ?? recent.toSorted()[0] ?? todayDate;
-  const days = series(first, todayDate, recent);
-  const doneTile = `<div class="tile"><div class="tile-head"><span class="tile-title">Steps done</span>${delta(recent.length, before)}</div><div class="hero">${recent.length}</div>${area(days, recent.length === 1 ? "step" : "steps")}</div>`;
+function flowTile(ctx: Ctx, first: string, last: string): string {
+  const points = flow(ctx, first, last);
+  const got = points.reduce((n, p) => n + p.in, 0);
+  const gone = points.reduce((n, p) => n + p.out, 0);
+  const pairs = points.map((p) => ({ label: p.label, a: p.in, b: p.out }));
+  const key = `<ul class="legend"><li><i class="tone-orange"></i><span>In</span><b>${got}</b></li><li><i class="tone-green"></i><span>Out</span><b>${gone}</b></li></ul>`;
+  return `<div class="tile"><div class="tile-head"><span class="tile-title">In / out</span></div>${key}${lines(pairs, ["in", "out"])}</div>`;
+}
 
-  return `<section class="overview"><div class="sec-head">${heading("Overview")}${rangeControl(c)}</div><div class="tiles">${needsTile}${progressTile}${ticketsTile}${doneTile}</div></section>`;
+function stuckTile(ctx: Ctx): string {
+  const rows = stuck(ctx);
+  const total = rows.reduce((n, r) => n + r.n, 0);
+  const items = rows
+    .map((r) => {
+      const body = `<span class="stuck-label">${esc(r.label)}</span><b>${r.n}</b>`;
+      const tip = r.names.length === 0 ? "" : ` title="${esc(r.names.join("\n"))}"`;
+      return r.n === 0 || r.href === null
+        ? `<li class="${r.n === 0 ? "is-zero" : ""}"${tip}>${body}</li>`
+        : `<li${tip}><a href="${esc(r.href)}">${body}</a></li>`;
+    })
+    .join("");
+  return `<div class="tile"><div class="tile-head"><span class="tile-title">Stuck</span></div><div class="hero${total === 0 ? " is-clear" : ""}">${total}</div><ul class="stuck-list">${items}</ul></div>`;
+}
+
+function handledTile(ctx: Ctx, first: string, last: string, before: { first: string; last: string } | null): string {
+  const buckets = handled(ctx, first, last);
+  const totals = HANDLED.map((k) => ({ ...k, n: buckets.reduce((n, b) => n + (b.counts[k.key] ?? 0), 0) }));
+  const total = totals.reduce((n, k) => n + k.n, 0);
+  const previous = before === null ? 0 : handledCount(ctx, before.first, before.last);
+  const cols = buckets.map((b) => ({
+    label: b.label,
+    parts: HANDLED.map((k) => ({ label: k.label, tone: k.tone, n: b.counts[k.key] ?? 0 })),
+  }));
+  const slices: Slice[] = totals.toReversed().map((k) => ({ label: k.label, value: k.n, tone: k.tone }));
+  return `<div class="tile"><div class="tile-head"><span class="tile-title">Handled</span>${delta(total, previous)}</div><div class="hero">${total}</div>${legend(slices)}${bars(cols)}</div>`;
+}
+
+function overviewSection(ctx: Ctx, list: Need[], extra: Group[]): string {
+  const { first, last, before } = periodDays(ctx);
+  const tiles =
+    needsTile(ctx, list, extra) + flowTile(ctx, first, last) + stuckTile(ctx) + handledTile(ctx, first, last, before);
+  return `<section class="overview"><div class="sec-head">${heading("Overview")}${rangeControl(ctx.config)}</div><div class="tiles">${tiles}</div></section>`;
 }
 
 function prChip(ctx: Ctx, i: ItemRow): string {
@@ -1361,150 +1389,107 @@ function dayStep(icon: string, label: string, date: string | undefined, now: str
 }
 
 function dayNav(ctx: Ctx, shown: string, now: string): string {
-  const prev = one<{ date: string }>(ctx.db, "SELECT date FROM day WHERE date < ? ORDER BY date DESC LIMIT 1", shown);
-  const next = one<{ date: string }>(
-    ctx.db,
-    "SELECT date FROM day WHERE date > ? AND date <= ? ORDER BY date LIMIT 1",
-    shown,
-    now,
-  );
+  const near = neighbours(ctx, shown);
+  const prev = near.prev;
+  const next = shown === now ? undefined : (near.next ?? now);
   const pick = `<input type="date" data-day-pick value="${esc(shown)}" max="${esc(now)}" aria-label="Open a day">`;
-  return `<span class="day-nav">${dayStep("left", "Previous plan", prev?.date, now)}${pick}${dayStep("right", "Next plan", next?.date, now)}</span>`;
+  return `<span class="day-nav">${dayStep("left", "Previous day", prev, now)}${pick}${dayStep("right", "Next day", next, now)}</span>`;
 }
 
-function plannedKeys(ctx: Ctx): Set<string> {
-  const keys = new Set<string>();
-  for (const s of plan.lines(ctx, today(ctx.now, ctx.config.timezone))) {
-    if (s.dropped || s.doneAt !== null) continue;
-    for (const r of s.refs) {
-      const act = r.act ?? {};
-      if (r.ref.kind === "item") keys.add(`item-${r.ref.id}`);
-      if (r.ref.kind === "wait") keys.add(`wait-${r.ref.id}`);
-      if (r.ref.kind === "gate") keys.add(`gate-${r.ref.id}`);
-      if (r.ref.kind === "draft") {
-        keys.add(`send-${act.ticket}-${act.label}`);
-        keys.add(`match-${act.ticket}-${act.label}`);
-      }
-    }
-  }
-  return keys;
+const PLATE_VERB: Record<string, { verb: string; tone: Tone }> = {
+  doing: { verb: "Doing", tone: "blue" },
+  dated: { verb: "Dated", tone: "teal" },
+  later: { verb: "Later", tone: "grey" },
+  next: { verb: "Next", tone: "grey" },
+  tidy: { verb: "Fix ticket", tone: "amber" },
+  todo: { verb: "To do", tone: "grey" },
+};
+
+function plateNeed(ctx: Ctx, r: PlateRow): Need {
+  const page = r.ticket === null ? null : `/t/${encodeURIComponent(r.ticket)}`;
+  const look = PLATE_VERB[r.group] ?? { verb: r.group, tone: "grey" };
+  const n = r.kind === "step" ? Number(r.id.slice(r.id.lastIndexOf("#") + 1)) : null;
+  const step = n === null || r.ticket === null ? null : { ticket: r.ticket, n };
+  return {
+    key: r.key,
+    rank: 0,
+    since: r.since,
+    verb: look.verb,
+    tone: look.tone,
+    title: `<span class="need-title">${line(ctx, r.text)}</span>`,
+    sub: "",
+    oneLine: r.text,
+    ask: "",
+    ticket: r.ticket,
+    href: page,
+    dim: null,
+    ok: step === null ? null : { label: "Done", data: { act: "step-done", ...step } },
+    undo: null,
+    later: r.group === "dated" || r.group === "later" ? { act: "row-later", data: { row: r.id } } : null,
+    ...(step === null ? {} : { drop: { act: "step-remove", ...step } }),
+    id: { shown: null, token: r.id },
+    pin: false,
+  };
 }
 
-const PLAIN_STATES = new Set([
-  "open",
-  "not sent",
-  "todo",
-  "inprogress",
-  "done",
-  "merged",
-  "closed",
-  "sent",
-  "answered",
-  "yes",
-]);
-
-function itemHref(ctx: Ctx, i: ItemRow): string | null {
-  if (listedToday(ctx, i)) return `/#item-${i.id}`;
-  if (i.ticket_id !== null) return `/t/${encodeURIComponent(i.ticket_id)}`;
-  return i.url ?? (/^https?:/.test(i.ref) ? i.ref : null);
+function foldGroup(key: string, label: string, count: number, body: string): string {
+  return `<details class="tgroup" data-group="${esc(key)}" open><summary><span class="g-label">${esc(label)}</span><span class="count">${count}</span></summary>${body}</details>`;
 }
 
-function refChip(ctx: Ctx, r: plan.RefState): string {
-  const item = r.ref.kind === "item" ? one<ItemRow>(ctx.db, "SELECT * FROM item WHERE id = ?", r.ref.id) : undefined;
-  const open = r.doneAt === null;
-  const state = (open && item !== undefined ? itemVerb(item).verb : r.state).toLowerCase();
-  const tone: Tone = !open ? "green" : r.state === "gone" ? "grey" : r.state === "sent?" ? "blue" : "amber";
-  const name =
-    item === undefined
-      ? r.name
-      : (githubRef(item.url ?? item.ref) ?? item.author ?? KIND_NAME[item.kind] ?? item.source);
-  const about = item === undefined ? "" : `: ${item.title ?? item.ref} (item ${item.id})`;
-  const text = PLAIN_STATES.has(state) ? name : `${name} · ${state}`;
-  const title = `${name} · ${state}${about}`;
-  const href = item === undefined ? r.href : itemHref(ctx, item);
-  const cls = `chip tone-${tone}`;
-  if (href?.startsWith("/"))
-    return `<a class="${cls}" href="${esc(href)}" title="${esc(title)}" aria-label="${esc(title)}">${esc(text)}</a>`;
-  return linker(ctx)(href, text, cls, title);
-}
-
-function planBox(s: plan.LineState, date: string, readOnly: boolean): string {
-  const mark = s.dropped ? "–" : s.doneAt === null ? "" : "✓";
-  const still = `<span class="pbox">${mark}</span>`;
-  if (readOnly || s.dropped) return still;
-  const only = s.refs.length === 1 ? s.refs[0] : undefined;
-  const data =
-    s.refs.length === 0
-      ? { act: s.doneAt === null ? "plan-done" : "plan-undo", line: s.n, date }
-      : s.doneAt === null
-        ? (only?.act ?? null)
-        : null;
-  if (data === null) return still;
-  const label = s.refs.length === 0 && s.doneAt !== null ? "Not done" : "Done";
-  return `<button type="button" class="pbox" title="${label}" aria-label="${label}"${dataAttrs(data)}>${mark}</button>`;
-}
-
-function planRow(ctx: Ctx, s: plan.LineState, date: string, readOnly: boolean): string {
-  const open = !s.dropped && s.doneAt === null;
-  const cls = `pline${s.doneAt === null ? "" : " is-done"}${s.dropped ? " dropped" : ""}`;
-  const time = s.line.time === null ? "" : `<span class="pl-time">${esc(s.line.time)}</span>`;
-  const why = s.dropped ? `<span class="pl-why">${line(ctx, s.line.why ?? "")}</span>` : "";
-  const carried =
-    s.line.carried_from === null ? "" : `<span class="pl-why">from ${esc(s.line.carried_from.slice(5))}</span>`;
-  const chips = s.refs.map((r) => refChip(ctx, r)).join("");
-  return `<li class="${cls}" data-key="pl-${s.line.id}" data-tab-panel="${open ? "open all" : "all"}"${open ? "" : " hidden"}>${planBox(s, date, readOnly)}<span class="pl-text">${time}${line(ctx, s.line.text)}${why}${carried}</span><span class="pl-refs">${chips}</span></li>`;
-}
-
-const DOCKET_TONE: Record<plan.DocketLine["kind"], Tone> = { pr: "blue", wait: "orange", draft: "teal", gate: "amber" };
-
-function docketBlock(ctx: Ctx): string {
-  const list = plan.fromDocket(ctx);
-  if (list.length === 0) return "";
-  const link = linker(ctx);
-  const rows = list.map((l) => {
-    const name = l.href?.startsWith("/") ? `<a href="${esc(l.href)}">${esc(l.name)}</a>` : link(l.href, l.name);
-    return `<li><span class="pill tone-${DOCKET_TONE[l.kind]}">${l.kind}</span>${name}<span class="pl-why">${line(ctx, l.text)}</span></li>`;
+function plateCard(ctx: Ctx, list: Need[]): string {
+  const p = buildPlate(ctx, { agent: null });
+  const byKey = new Map(list.map((n) => [n.key, n]));
+  const pinned = pins(ctx.db);
+  const row = (r: PlateRow) => {
+    const listed = byKey.get(r.key);
+    if (listed === undefined) return needRow(ctx, plateNeed(ctx, r), false, false, "today-");
+    const { oneLine: _, ...twoLines } = listed;
+    return needRow(ctx, twoLines, pinned.has(listed.key), false, "today-");
+  };
+  const answered = list.filter((n) => n.key.startsWith("answered-"));
+  const kept = (n: Need) => {
+    const { oneLine: _, ...twoLines } = n;
+    return needRow(ctx, twoLines, false, false, "today-");
+  };
+  const groups = PLATE_GROUPS.flatMap((g) => {
+    const rows = p.rows.filter((r) => r.group === g.key && byKey.get(r.key)?.section === undefined);
+    const done = g.key === "decide" ? answered : [];
+    if (rows.length === 0 && done.length === 0) return [];
+    const body = rows.map(row).join("") + done.map(kept).join("");
+    return [foldGroup(`plate:${g.label}`, g.label, rows.length, `<ul class="rows plate-list">${body}</ul>`)];
   });
-  return `<div class="from-docket"><h4>${plan.FROM_DOCKET}</h4><ul>${rows.join("")}</ul></div>`;
+  const also = p.also.length === 0 ? "" : `<p class="also">${p.also.map((a) => esc(a)).join(" · ")}</p>`;
+  return groups.length === 0 && also === "" ? empty() : groups.join("") + also;
 }
 
-function todaySection(ctx: Ctx, asked: string | null): string {
-  const now = today(ctx.now, ctx.config.timezone);
-  const picked = asked !== null && isDate(asked) && asked < now ? asked : null;
-  const day =
-    picked === null
-      ? (one<DayRow>(ctx.db, "SELECT * FROM day WHERE date = ?", now) ??
-        one<DayRow>(ctx.db, "SELECT * FROM day ORDER BY date DESC LIMIT 1"))
-      : one<DayRow>(ctx.db, "SELECT * FROM day WHERE date = ?", picked);
-  const shown = picked ?? (plan.hasLines(ctx, now) ? now : (day?.date ?? now));
-  const body = day?.date === shown ? day.body : "";
-  const past = shown !== now;
-  const lines = plan.lines(ctx, shown);
-  const link = linker(ctx);
-  const missing = picked === null ? empty() : `<p class="empty">No plan for ${esc(picked)}</p>`;
-  const rows =
-    lines.length === 0
-      ? ""
-      : `<ul class="rows plines">${lines.map((s) => planRow(ctx, s, shown, past)).join("")}${openRows(lines.filter((s) => !s.dropped && s.doneAt === null).length)}</ul>`;
-  const md =
-    body.trim() === ""
-      ? ""
-      : `<div class="md">${renderMarkdown(body, (url, text) => link(url, text), ctx.config.resumeHeading)}</div>`;
-  const docket = past ? "" : docketBlock(ctx);
-  const content =
-    rows + docket + md === "" ? missing : `<div data-keep-scroll data-key="today">${rows}${docket}${md}</div>`;
-  const readOnly = past ? pill("read only", "grey") : "";
-  const back = picked === null ? "" : `<a class="day-back" href="/" data-day="">Back to today</a>`;
-  const open = lines.filter((s) => !s.dropped && s.doneAt === null).length;
-  const head = readOnly + back + openTabs("today", open, lines.length) + dayNav(ctx, shown, now);
-  return section("Today", null, content, "today", head, past ? dayLabel(shown) : "Today");
+const DAY_TEXT = 160;
+
+function dayDone(ctx: Ctx, date: string): { html: string; count: number } {
+  const lines = dayLines(ctx, date);
+  if (lines.length === 0) return { html: `<p class="empty">Nothing done on ${esc(date)}</p>`, count: 0 };
+  const html = dayGroups(lines)
+    .map((g) => {
+      const rows = g.lines.map(
+        (l) =>
+          `<li class="pline" title="${esc(l.text)}"><span class="pl-text"><span class="pl-time">${esc(l.time)}</span>${ticketLink(l.ticket)}${l.ticket === null ? "" : " "}${line(ctx, cut(l.text, DAY_TEXT))}</span></li>`,
+      );
+      return foldGroup(`activity:${g.label}`, g.label, g.lines.length, `<ul class="rows plines">${rows.join("")}</ul>`);
+    })
+    .join("");
+  return { html, count: lines.length };
 }
 
-function eventRow(ctx: Ctx, e: EventRow, showTicket: boolean): string {
+function plateSection(ctx: Ctx, list: Need[]): string {
+  return section("Plate", null, `<div data-keep-scroll data-key="today">${plateCard(ctx, list)}</div>`, "today");
+}
+
+function eventRow(ctx: Ctx, e: EventRow, showTicket: boolean, max: number | null = null): string {
   const link = linker(ctx);
   const tone = EVENT_TONE[e.kind] ?? "grey";
-  const text = e.kind === "answer" ? e.text.replace("\n", " → ") : e.text;
-  return `<li class="event"><span class="dot tone-${tone}"></span><span class="ts">${esc(e.ts.length > 10 && e.ts.startsWith(today(ctx.now, ctx.config.timezone)) ? e.ts.slice(11) : e.ts.slice(5))}</span>${showTicket ? ticketLink(e.ticket_id) : ""}<span class="e-text">${line(ctx, text)}</span>${e.ref ? link(e.ref, "↗", "e-ref") : ""}</li>`;
+  const whole = e.kind === "answer" ? e.text.replace("\n", " → ") : e.text;
+  const text = max === null ? whole : cut(whole, max);
+  const hover = text === whole ? "" : ` title="${esc(whole)}"`;
+  return `<li class="event"${hover}><span class="dot tone-${tone}"></span><span class="ts">${esc(e.ts.length > 10 && e.ts.startsWith(today(ctx.now, ctx.config.timezone)) ? e.ts.slice(11) : e.ts.slice(5))}</span>${showTicket ? ticketLink(e.ticket_id) : ""}<span class="e-text">${line(ctx, text)}</span>${e.ref ? link(e.ref, "↗", "e-ref") : ""}</li>`;
 }
 
 const WORK_EVENTS = new Set(["step", "decision", "answer", "pr", "tracker", "slack", "action"]);
@@ -1519,7 +1504,7 @@ function eventTabs(group: string, events: EventRow[]): { tabs: string; work: Eve
 }
 
 function activityPanel(ctx: Ctx, events: EventRow[], name: string, on: boolean): string {
-  const rows = events.map((e) => eventRow(ctx, e, true));
+  const rows = events.map((e) => eventRow(ctx, e, true, DAY_TEXT));
   const first = `<ul class="rows events">${rows.slice(0, ACTIVITY_SHOWN).join("")}</ul>`;
   const rest =
     rows.length <= ACTIVITY_SHOWN
@@ -1528,17 +1513,31 @@ function activityPanel(ctx: Ctx, events: EventRow[], name: string, on: boolean):
   return `<div data-tab-panel="${name}"${on ? "" : " hidden"}>${rows.length === 0 ? empty() : first + rest}</div>`;
 }
 
-function activitySection(ctx: Ctx): string {
-  const { from } = span(ctx.config.horizon, ctx.now, ctx.config.timezone);
+function activitySection(ctx: Ctx, asked: string | null): string {
+  const now = today(ctx.now, ctx.config.timezone);
+  const shown = asked !== null && isDate(asked) && asked < now ? asked : now;
+  const past = shown !== now;
   const events = all<EventRow>(
     ctx.db,
-    "SELECT * FROM event WHERE created_at >= ? AND source != 'import' ORDER BY created_at DESC, id DESC LIMIT ?",
-    from,
+    "SELECT * FROM event WHERE substr(ts, 1, 10) = ? AND source != 'import' ORDER BY ts DESC, id DESC LIMIT ?",
+    shown,
     MAX_ACTIVITY,
   );
-  const { tabs, work } = eventTabs("activity", events);
-  const body = activityPanel(ctx, work, "work", true) + activityPanel(ctx, events, "all", false);
-  return section("Activity", null, body, "activity", tabs);
+  const done = dayDone(ctx, shown);
+  const tabs = tabBar("activity", [
+    { name: "work", label: "Done", count: done.count },
+    { name: "all", label: "All", count: events.length },
+  ]);
+  const body = `<div data-tab-panel="work">${done.html}</div>${activityPanel(ctx, events, "all", false)}`;
+  const back = past ? `<a class="day-back" href="/" data-day="">Back to today</a>` : "";
+  return section(
+    "Activity",
+    null,
+    body,
+    "activity",
+    tabs + back + dayNav(ctx, shown, now),
+    past ? dayLabel(shown) : "Activity",
+  );
 }
 
 type ChipState = "ok" | "warn" | "bad" | "busy" | "idle";
@@ -1640,11 +1639,11 @@ export function indexBody(ctx: Ctx, live: Live, day: string | null): string {
   const extra = sectionGroups(ctx);
   const names = blockNames(extra);
   const blocks: Record<string, string> = {
-    overview: overviewSection(ctx, tickets, list, extra),
+    overview: overviewSection(ctx, list, extra),
     ...needsCards(ctx, list, extra),
     tickets: ticketsSection(ctx, tickets, needCounts(list)),
-    today: todaySection(ctx, day),
-    activity: activitySection(ctx),
+    today: plateSection(ctx, list),
+    activity: activitySection(ctx, day),
   };
   const cols = columns(
     ctx.config.layout,
@@ -1680,6 +1679,11 @@ function issueItem(ctx: Ctx, t: Ticket, n: NoteRow): string[] {
 
 function stepMenu(ticket: string, s: StepRow): string {
   const step = { ticket, n: s.n };
+  if (s.dropped_at !== null)
+    return moreMenu(`menu-step-${s.n}`, [
+      copyId(`${ticket}#${s.n}`),
+      menuItem("undo", "Bring back", { act: "row-reopen", row: `${ticket}#${s.n}` }),
+    ]);
   const state =
     s.done_at !== null
       ? menuItem("undo", "Not done", { act: "step-undo", ...step })
@@ -1690,23 +1694,25 @@ function stepMenu(ticket: string, s: StepRow): string {
     copyId(`${ticket}#${s.n}`),
     menuItem("edit", "Edit", { act: "step-edit", ...step, ask: "Step", "ask-value": s.title }),
     state,
-    menuItem("trash", "Remove", { act: "step-remove", ...step, confirm: `Remove step ${s.n}?` }),
+    menuItem("ignore", "Drop", { act: "step-remove", ...step }),
   ]);
 }
 
 function stepRow(ctx: Ctx, ticket: string, s: StepRow): string {
-  const cls = s.done_at !== null ? "done" : isDoing(s) ? "doing" : "";
-  const hidden = s.done_at === null ? "" : ' data-tab-panel="all" hidden';
+  const cls = s.dropped_at !== null ? "dropped" : s.done_at !== null ? "done" : isDoing(s) ? "doing" : "";
+  const hidden = s.done_at === null && s.dropped_at === null ? "" : ' data-tab-panel="all" hidden';
   const doing = isDoing(s) ? pill("doing", "blue") : "";
+  const on = s.on_date === null || s.done_at !== null ? "" : pill(`on ${s.on_date}`, "teal");
   const evidence = s.evidence ? linker(ctx)(s.evidence, "↗", "e-ref") : "";
   const times = stampSpan(
     stamps(ctx, [
       ["added", s.created_at],
       ["started", s.started_at === s.done_at ? null : s.started_at],
       ["done", s.done_at],
+      ["dropped", s.dropped_at],
     ]),
   );
-  return `<li class="${cls}" data-key="s-${s.n}"${hidden}><span class="check" data-n="${s.n}"></span><span class="s-title">${line(ctx, s.title)}</span>${doing}${evidence}${times}${stepMenu(ticket, s)}</li>`;
+  return `<li class="${cls}" data-key="s-${s.n}"${hidden}><span class="check" data-n="${s.n}"></span><span class="s-title">${line(ctx, s.title)}</span>${doing}${on}${evidence}${times}${stepMenu(ticket, s)}</li>`;
 }
 
 type Folder = { name: string; path: string; files: FileEntry[]; folders: Folder[] };
@@ -1813,7 +1819,7 @@ ${head}
 export function ticketBody(ctx: Ctx, id: string, live: Live): string {
   const link = linker(ctx);
   const t = getTicket(ctx.db, id);
-  const steps = all<StepRow>(ctx.db, "SELECT * FROM step WHERE ticket_id = ? ORDER BY n", id);
+  const steps = listSteps(ctx.db, id, true);
   const items = all<ItemRow>(ctx.db, "SELECT * FROM item WHERE ticket_id = ? ORDER BY needs_me DESC, id DESC", id).sort(
     (a, b) => Number(itemFinished(a)) - Number(itemFinished(b)),
   );
@@ -1858,7 +1864,7 @@ export function ticketBody(ctx: Ctx, id: string, live: Live): string {
   const head = `<div class="page-head">${priorityMark(t.tracker_priority)}${ticketLink(t.id)}<h1>${line(ctx, t.title ?? "")}</h1>${ticketMenu}${pill(DIR_LABEL[t.dir ?? ""] ?? t.dir ?? "", DIR_TONE[t.dir ?? ""] ?? "grey")}${trackerPill(t)}${t.tracker_url === null ? "" : link(t.tracker_url, "tracker ↗", "head-link")}</div>`;
   const fields = `${field(ctx, "Status", t.status)}${field(ctx, "Next", t.next, "blue")}${asks(t.gate) ? field(ctx, "Approve?", t.gate, "amber") : field(ctx, "Rule", t.gate)}${field(ctx, "Repo", [t.repo, t.branch].filter(Boolean).join(" · "))}${field(ctx, "Owner", t.owner)}`;
   const state = fields === "" ? empty() : `<dl class="state">${fields}</dl>`;
-  const openSteps = steps.filter((s) => s.done_at === null).length;
+  const openSteps = steps.filter((s) => s.done_at === null && s.dropped_at === null).length;
   const openItems = items.filter((i) => !itemFinished(i)).length;
   const openWaits = waits.filter((w) => w.closed_at === null).length;
   const { tabs: timelineTabs, work } = eventTabs("timeline", events);

@@ -20,8 +20,7 @@ const UNDO = {
   "step-done": (d) => ["step-undo", d],
   "step-start": (d) => ["step-unstart", d],
   "step-unstart": (d) => ["step-start", d],
-  "plan-done": (d) => ["plan-undo", d],
-  "plan-undo": (d) => ["plan-done", d],
+  "step-remove": (d) => ["row-reopen", { row: `${d.ticket}#${d.n}` }],
   "ticket-title": (d) => ["ticket-title", { ...d, value: d.askValue }],
   "step-edit": (d) => ["step-edit", { ...d, value: d.askValue }],
   "note-rename": (d) => ["note-rename", { ...d, title: d.value, value: d.askValue }],
@@ -45,8 +44,33 @@ const unflashed = new Set();
 let selected = null;
 let lastUndo = null;
 
+const NEED_GROUPS = ["Fix now", "Review", "Reply", "Due", "Decide"];
+const NEED_ROWS = [
+  ".needs-list > li[data-key]:not(.is-dim)",
+  ...NEED_GROUPS.map((g) => `details[data-group="plate:${g}"] .plate-list > li[data-key]:not(.leaving):not(.is-dim)`),
+].join(", ");
+
+function rowKey(li) {
+  return li.dataset.key.replace(/^today-/, "");
+}
+
+function needRows() {
+  const seenKeys = new Set();
+  return [...app.querySelectorAll(NEED_ROWS)].filter((li) => {
+    const key = rowKey(li);
+    if (seenKeys.has(key)) return false;
+    seenKeys.add(key);
+    return true;
+  });
+}
+
 function needKeys() {
-  return new Set([...app.querySelectorAll(".needs-list > li[data-key]:not(.is-dim)")].map((li) => li.dataset.key));
+  return new Set(needRows().map(rowKey));
+}
+
+function rowFor(key) {
+  const k = CSS.escape(key);
+  return app.querySelector(`.plate-list > li[data-key="today-${k}"], .needs-list > li[data-key="${k}"]`);
 }
 
 const MARK =
@@ -88,9 +112,12 @@ function beep() {
 
 function describe(li) {
   return {
-    key: li.dataset.key,
+    key: rowKey(li),
     tone: li.className.match(/tone-\w+/)?.[0] ?? "tone-grey",
-    what: li.querySelector(".verb")?.textContent || li.closest(".ngroup")?.querySelector(".g-label")?.textContent || "",
+    what:
+      li.querySelector(".verb")?.textContent ||
+      li.closest(".ngroup, .tgroup")?.querySelector(".g-label")?.textContent ||
+      "",
     title: li.querySelector(".need-title")?.textContent ?? "",
   };
 }
@@ -173,13 +200,13 @@ function clearNews() {
 
 function openNews(key) {
   clearNews();
-  const li = app.querySelector(`.needs-list > li[data-key="${CSS.escape(key)}"]`);
+  const li = rowFor(key);
   if (li) reveal(li);
 }
 
 function flash() {
   if (document.hidden || !document.hasFocus()) return;
-  for (const key of unflashed) app.querySelector(`[data-key="${CSS.escape(key)}"]`)?.classList.add("fresh");
+  for (const key of unflashed) rowFor(key)?.classList.add("fresh");
   unflashed.clear();
 }
 
@@ -255,6 +282,37 @@ function leave(key) {
   );
 }
 
+const plateGone = new Map();
+
+function plateRows() {
+  return [...app.querySelectorAll('[data-key="today"] li.need[data-key]')].filter((li) => !li.hidden);
+}
+
+function groupLabel(ul) {
+  return ul.closest("details")?.dataset.group ?? "";
+}
+
+function keepLeftPlateRows(before) {
+  const now = new Set(plateRows().map((li) => li.dataset.key));
+  for (const key of plateGone.keys()) if (now.has(key)) plateGone.delete(key);
+  for (const { li, after, group } of before) {
+    const key = li.dataset.key;
+    if (now.has(key)) continue;
+    if (!plateGone.has(key)) {
+      plateGone.set(key, Date.now());
+      setTimeout(refresh, LEAVE_MS + 50);
+    }
+    if (Date.now() - plateGone.get(key) >= LEAVE_MS) continue;
+    const anchor = after === null ? null : app.querySelector(`[data-key="today"] li[data-key="${CSS.escape(after)}"]`);
+    const ul = [...app.querySelectorAll('[data-key="today"] ul')].find((u) => groupLabel(u) === group);
+    if (anchor === null && ul === undefined) continue;
+    li.classList.add("leaving");
+    for (const b of li.querySelectorAll("button, summary")) b.setAttribute("disabled", "");
+    if (anchor !== null) anchor.after(li);
+    else ul.prepend(li);
+  }
+}
+
 function stay(key) {
   clearTimeout(leaving.get(key));
   leaving.delete(key);
@@ -262,18 +320,11 @@ function stay(key) {
 
 function foldToday() {
   const expanded = stored("docket.todayExpanded", false);
-  const bar = app.querySelector('[data-tabs="today"]');
-  const all = bar !== null && currentTab(bar) === "all";
   for (const b of app.querySelectorAll('[data-key="today"] .more-btn')) b.remove();
-  for (const ul of app.querySelectorAll('[data-key="today"] ul, [data-key="today"] ol')) {
+  for (const ul of app.querySelectorAll('[data-key="today"] ul.plate-list')) {
     const items = [...ul.children];
-    const lines = ul.classList.contains("plines");
-    const shown = items.filter((li) =>
-      lines
-        ? all || li.dataset.tabPanel?.split(" ").includes("open") || li.classList.contains("leaving")
-        : all || !li.classList.contains("done"),
-    );
-    for (const li of items) li.hidden = !shown.includes(li);
+    const shown = items.filter((li) => !li.classList.contains("done") && !li.classList.contains("leaving"));
+    for (const li of items) li.hidden = !shown.includes(li) && !li.classList.contains("leaving");
     if (shown.length <= TODAY_SHOWN) continue;
     for (const li of shown.slice(TODAY_SHOWN)) li.hidden = !expanded;
     const b = document.createElement("button");
@@ -312,10 +363,8 @@ function afterRender(first, shown) {
   const section = app.querySelector("[data-needs-count]");
   badge(section ? Number(section.dataset.needsCount) : 0);
   if (seen !== null && !first) {
-    const fresh = [...app.querySelectorAll(".needs-list > li[data-key]:not(.is-dim)")].filter(
-      (li) => !li.hidden && !seen.has(li.dataset.key),
-    );
-    for (const li of fresh) unflashed.add(li.dataset.key);
+    const fresh = needRows().filter((li) => (!li.hidden || li.closest(".plate-list")) && !seen.has(rowKey(li)));
+    for (const li of fresh) unflashed.add(rowKey(li));
     announce(fresh);
   }
   flash();
@@ -357,7 +406,13 @@ async function refresh() {
     const caret = box?.selectionStart ?? null;
     const focusKey = document.activeElement?.closest?.("[data-key]")?.dataset.key;
     const shown = shownKeys();
+    const plateBefore = plateRows().map((li) => ({
+      li,
+      after: li.previousElementSibling?.dataset.key ?? null,
+      group: groupLabel(li.parentElement),
+    }));
     app.innerHTML = html;
+    keepLeftPlateRows(plateBefore);
     for (const d of app.querySelectorAll("details[data-key]"))
       if (open.has(d.dataset.key)) d.open = open.get(d.dataset.key);
     for (const li of app.querySelectorAll("li[data-fold-key]")) if (folds.has(li.dataset.foldKey)) setFolded(li, true);
@@ -419,8 +474,6 @@ const ROUTES = {
   "gate-reopen": (d) => ["POST", `/tickets/${e(d.ticket)}/gate/reopen`, {}],
   "item-attach": (d) => ["POST", `/items/${e(d.id)}/attach`, { ticket: d.ticket }],
   "step-done": (d) => ["POST", `/tickets/${e(d.ticket)}/steps/${e(d.n)}/done`, {}],
-  "plan-done": (d) => ["POST", `/plan/${e(d.line)}/done`, { date: d.date }],
-  "plan-undo": (d) => ["POST", `/plan/${e(d.line)}/undo`, { date: d.date }],
   "wait-unpinged": (d) => [
     "POST",
     `/waits/${e(d.id)}/unpinged`,
@@ -451,6 +504,8 @@ const ROUTES = {
   "step-unstart": (d) => ["POST", `/tickets/${e(d.ticket)}/steps/${e(d.n)}/undo`, {}],
   "step-start": (d) => ["POST", `/tickets/${e(d.ticket)}/steps/${e(d.n)}/start`, {}],
   "step-remove": (d) => ["POST", `/tickets/${e(d.ticket)}/steps/${e(d.n)}/remove`, {}],
+  "row-reopen": (d) => ["POST", "/rows/reopen", { row: d.row }],
+  "row-later": (d) => ["POST", "/rows/later", { row: d.row, ...later(d) }],
   "note-rename": (d) => ["POST", `/tickets/${e(d.ticket)}/notes/${e(d.title)}/rename`, { to: d.value }],
   "note-remove": (d) => ["POST", `/tickets/${e(d.ticket)}/notes/${e(d.title)}/remove`, {}],
   "draft-rename": (d) => ["POST", `/tickets/${e(d.ticket)}/drafts/${e(d.label)}/rename`, { to: d.value }],
@@ -793,6 +848,7 @@ function toggleFolded(li) {
 
 function reveal(li) {
   for (let d = li.closest("details"); d; d = d.parentElement?.closest("details")) d.open = true;
+  li.hidden = false;
   hideResults();
   select(li);
 }
@@ -800,7 +856,7 @@ function reveal(li) {
 function selectFromHash() {
   const key = decodeURIComponent(location.hash.slice(1));
   if (!key.startsWith("item-")) return;
-  const li = app.querySelector(`.needs-list > li[data-key="${CSS.escape(key)}"]`);
+  const li = rowFor(key);
   if (li) reveal(li);
 }
 

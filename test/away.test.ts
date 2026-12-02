@@ -4,13 +4,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, test } from "node:test";
-import { Away, awayState, collapse, parseVerdicts, slackSafe } from "../src/away.ts";
+import { Away, awayState, collapse, parseVerdicts, sampleText, slackSafe, threadKey } from "../src/away.ts";
 import { type Ctx, ticketNew } from "../src/commands.ts";
 import { loadConfig, setConfig } from "../src/config.ts";
 import { all, type ItemRow, openDb } from "../src/db.ts";
 import * as items from "../src/items.ts";
 import type { Ran, System } from "../src/keys.ts";
+import { plate } from "../src/plate.ts";
 import { type Server, serve } from "../src/serve.ts";
+import * as waits from "../src/waits.ts";
 
 const MIN = 60_000;
 const HOOK = "https://hooks.slack.com/services/T0/B0/secret";
@@ -101,7 +103,19 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-describe("away ping without a judge", () => {
+const ask = (n: number, who = "kida", text = "can you check the deploy?") => ({
+  ...dm(n, who),
+  title: `DM · ${who}: ${text}`,
+});
+const thanks = (n: number) => ({
+  ...dm(n, "taro"),
+  title: "#general · taro: thanks everyone!",
+  url: `https://x.slack.com/archives/C2/p${n}`,
+});
+const paged = () =>
+  all<ItemRow>(db, "SELECT * FROM item WHERE paged_at IS NOT NULL ORDER BY id").map((i) => i.url?.split("/").at(-1));
+
+describe("away paging by rules (no judge)", () => {
   beforeEach(() => setConfig(db, "judgeCommand", "[]", new Date(clock)));
 
   test("off: no idle check and no Keychain read", async () => {
@@ -114,70 +128,115 @@ describe("away ping without a judge", () => {
   });
 
   test("present: nothing is posted", async () => {
-    arrive(alert(1));
+    arrive(ask(1));
     idle = 2 * MIN;
     await away().check();
     assert.deepEqual(posts, []);
   });
 
-  test("away: counts of what arrived since the last input, repeats collapsed", async () => {
-    arrive(dm(1, "old"));
+  test("away: an ask and a repeating alert page; thanks, a plain message and a one-off alert do not", async () => {
+    arrive(ask(1, "old"));
     clock += 5 * MIN;
-    arrive(alert(2), alert(3), dm(4), dm(5), dm(6, "bo"));
+    arrive(alert(2), alert(3), alert(4), ask(5), dm(6, "bo"), thanks(7));
+    arrive(alert(8, "#alerts · Grafana: cert renewed"));
     clock += 10 * MIN;
     idle = 12 * MIN;
     await away().check();
     assert.deepEqual(posts, [
-      "docket: 3 new | Fix now 1 | Reply 2\nFix now: #alerts (Grafana) ×2, [FIRING:3] HighErrorRate\nReply: DM (ana) ×2, question 5\nReply: DM (bo), question 6",
+      [
+        "docket: 2 to act on now (away 12 min)",
+        "Incident · #alerts, Grafana · [FIRING:4] HighErrorRate\n  ×3 since 18:05, last 18:05 · repeating\n  https://x.slack.com/archives/C1/p4",
+        'Blocked on you · DM from kida · 10 min ago\n  "can you check the deploy?"\n  https://x.slack.com/archives/D1/p5',
+        "Not paged: 3 (1 alert, 2 messages) · on the plate",
+      ].join("\n\n"),
     ]);
+    assert.deepEqual(paged(), ["p2", "p3", "p4", "p5"]);
     assert.equal(awayState(ctx()).lastPing, new Date(clock).toISOString());
   });
 
-  test("at most one post per awayEvery; what arrives meanwhile goes in the next", async () => {
+  test("an incident pages at once; an ask waits for awayEvery and goes in the next", async () => {
     const docket = away();
     idle = 20 * MIN;
     clock += MIN;
-    arrive(alert(1));
+    arrive(ask(1));
     await docket.check();
     clock += 5 * MIN;
     idle += 5 * MIN;
-    arrive(dm(2));
+    arrive(ask(2, "bo"), alert(3), alert(4), alert(5));
     await docket.check();
-    assert.equal(posts.length, 1);
-    clock += 30 * MIN;
-    idle += 30 * MIN;
-    await docket.check();
-    assert.deepEqual(posts, [
-      "docket: 1 new | Fix now 1\nFix now: #alerts (Grafana), [FIRING:1] HighErrorRate",
-      "docket: 1 new | Reply 1\nReply: DM (ana), question 2",
-    ]);
-    clock += 30 * MIN;
-    idle += 30 * MIN;
+    clock += 5 * MIN;
+    idle += 5 * MIN;
     await docket.check();
     assert.equal(posts.length, 2);
+    assert.match(posts[0] ?? "", /^docket: 1 to act on now[\s\S]*DM from kida/);
+    assert.match(posts[1] ?? "", /^docket: 1 to act on now[\s\S]*Incident · #alerts/);
+    assert.doesNotMatch(posts[1] ?? "", /DM from bo/);
+    clock += 25 * MIN;
+    idle += 25 * MIN;
+    await docket.check();
+    assert.equal(posts.length, 3);
+    assert.match(posts[2] ?? "", /Blocked on you · DM from bo/);
+  });
+
+  test("one reminder after 30 minutes still away, never a third; a closed row is not reminded", async () => {
+    const docket = away();
+    idle = 20 * MIN;
+    clock += MIN;
+    arrive(ask(1), ask(2, "bo"));
+    await docket.check();
+    items.close(ctx(), [ask(2, "bo").url]);
+    clock += 31 * MIN;
+    idle += 31 * MIN;
+    await docket.check();
+    clock += 31 * MIN;
+    idle += 31 * MIN;
+    await docket.check();
+    assert.equal(posts.length, 2);
+    assert.match(
+      posts[1] ?? "",
+      /^docket: 1 to act on now \(away 51 min\)\n\nStill waiting · DM from kida · 31 min ago/,
+    );
+    assert.doesNotMatch(posts[1] ?? "", /bo/);
+  });
+
+  test("back and away again: what paged before is not paged again", async () => {
+    const docket = away();
+    idle = 20 * MIN;
+    clock += MIN;
+    arrive(ask(1));
+    await docket.check();
+    clock += 40 * MIN;
+    idle = 0;
+    await docket.check();
+    clock += 20 * MIN;
+    idle = 15 * MIN;
+    await docket.check();
+    assert.equal(posts.length, 1);
   });
 
   test("a locked screen is away before the idle threshold", async () => {
     clock += MIN;
-    arrive(dm(1));
+    arrive(ask(1));
     idle = 30_000;
     locked = true;
     await away().check();
-    assert.deepEqual(posts, ["docket: 1 new | Reply 1\nReply: DM (ana), question 1"]);
+    assert.match(posts[0] ?? "", /^docket: 1 to act on now \(away 1 min\)/);
   });
 
   test("closed rows and review requests are not candidates", async () => {
-    arrive(dm(1), dm(2, "bo"), { kind: "review_request", url: "https://github.com/a/b/pull/1", title: "x" });
-    items.close(ctx(), [dm(1).url]);
+    arrive(ask(1), ask(2, "bo"), { kind: "review_request", url: "https://github.com/a/b/pull/1", title: "x?" });
+    items.close(ctx(), [ask(1).url]);
     idle = 20 * MIN;
     clock += 10 * MIN;
     await away().check();
-    assert.deepEqual(posts, ["docket: 1 new | Reply 1\nReply: DM (bo), question 2"]);
+    assert.equal(posts.length, 1);
+    assert.match(posts[0] ?? "", /DM from bo/);
+    assert.doesNotMatch(posts[0] ?? "", /kida|pull/);
   });
 
-  test("no webhook URL: the error is kept and nothing is posted", async () => {
+  test("no webhook URL: the error is kept, nothing is posted, and the plate says so", async () => {
     stored = null;
-    arrive(alert(1));
+    arrive(ask(1));
     idle = 20 * MIN;
     clock += MIN;
     const docket = away();
@@ -188,10 +247,12 @@ describe("away ping without a judge", () => {
       awayState(ctx()).error ?? "",
       /no webhook URL: security add-generic-password -U -s docket -a webhook -w/,
     );
+    assert.match(plate(ctx()).text, /Also: .*away ping failing: no webhook URL/);
+    assert.deepEqual(paged(), []);
   });
 
   test("a failed post is retried on the next check and never names the URL", async () => {
-    arrive(alert(1));
+    arrive(ask(1));
     idle = 20 * MIN;
     clock += MIN;
     status = 500;
@@ -207,15 +268,46 @@ describe("away ping without a judge", () => {
     assert.equal(awayState(ctx()).error, null);
   });
 
-  test("Linux is never away; Test reads the URL from the environment", async () => {
-    arrive(alert(1));
+  test("an alert naming the repo of a PR merged lately is an incident", async () => {
+    items.put(
+      ctx(),
+      JSON.stringify({
+        source: "github",
+        kind: "pr",
+        url: "https://github.com/acme/infra/pull/5433",
+        title: "api-gateway timeout change",
+        state: "merged",
+        needs_me: false,
+      }),
+    );
+    clock += MIN;
+    arrive(alert(1, "#alerts · Grafana: infra gateway 5xx"), alert(2, "#alerts · Grafana: infrastructure note"));
+    idle = 20 * MIN;
+    clock += MIN;
+    await away().check();
+    assert.match(
+      posts[0] ?? "",
+      /Incident · #alerts, Grafana · infra gateway 5xx\n {2}names infra; acme\/infra#5433 merged 18:00/,
+    );
+    assert.match(posts[0] ?? "", /Not paged: 1 \(1 alert\)/);
+  });
+
+  test("the plate marks what paged you", async () => {
+    ticketNew(ctx(), "ENG-1", "Deploy", "inprogress");
+    arrive({ ...ask(1), ticket: "ENG-1" });
+    idle = 20 * MIN;
+    clock += MIN;
+    await away().check();
+    assert.match(plate(ctx()).text, /item \d+ {2}ENG-1 {2}DM · kida: can you check the deploy\? · paged 18:01/);
+  });
+
+  test("Linux is never away; Test posts a sample page", async () => {
+    arrive(ask(1));
     const linux = away(sys("linux", { DOCKET_WEBHOOK_KEY: HOOK }));
     await linux.check();
     assert.deepEqual(posts, []);
-    const sample =
-      "docket test: 3 new | Fix now 1 | Reply 2\nFix now: #alerts (Grafana) ×3, API 5xx above 2%\nReply: #help-desk (ana), can you confirm the app scopes?\nReply: DM (bo), got a minute?";
-    assert.equal(await linux.test(), "posted docket test: 3 new | Fix now 1 | Reply 2");
-    assert.deepEqual(posts, [sample]);
+    assert.equal(await linux.test(), "posted docket test: 2 to act on now (away 25 min)");
+    assert.deepEqual(posts, [sampleText()]);
   });
 
   test("Remove deletes the keychain item; an environment URL is named instead", async () => {
@@ -229,7 +321,8 @@ describe("away ping without a judge", () => {
 });
 
 describe("judge", () => {
-  const answer = (verdicts: Record<string, { ping: boolean; why: string }>) => () => ({
+  type Answer = { page: boolean; reason?: string; ask?: string; now?: string; link?: string };
+  const answer = (verdicts: Record<string, Answer>) => () => ({
     code: 0,
     stdout: `\`\`\`json\n${JSON.stringify(verdicts)}\n\`\`\``,
     stderr: "",
@@ -237,7 +330,7 @@ describe("judge", () => {
   const ids = () =>
     Object.fromEntries(
       all<ItemRow>(db, "SELECT * FROM item WHERE source = 'slack' ORDER BY id").map((i) => [
-        i.url?.split("/").at(-1),
+        i.url?.split("/").at(-1)?.split("?")[0],
         i.id,
       ]),
     );
@@ -245,8 +338,10 @@ describe("judge", () => {
     all<ItemRow>(db, "SELECT * FROM item WHERE source = 'slack' ORDER BY id").map((i) => [
       i.url?.split("/").at(-1),
       i.away_ping,
+      i.away_reason,
       i.away_why,
     ]);
+  const THREAD = "https://x.slack.com/archives/C9/p1796000000000100";
 
   beforeEach(() => {
     ticketNew(ctx(), "ENG-12", "Gateway rate limits", "inprogress");
@@ -262,18 +357,34 @@ describe("judge", () => {
         needs_me: false,
       }),
     );
+    arrive({
+      kind: "thread",
+      url: THREAD,
+      title: "#eng · mai: rollout plan",
+      author: "mai",
+      body: "Here is the rollout plan for the gateway.",
+      needs_me: false,
+    });
+    waits.wait(ctx(), "ENG-12", "mai", THREAD, null);
     clock += MIN;
     arrive(
-      dm(1, "kida"),
-      { ...dm(2, "taro"), title: "#general · taro: thanks everyone!", url: "https://x.slack.com/archives/C2/p2" },
+      { ...dm(1, "kida"), body: "Can you confirm the R1-02 fix before 13:00? I need it for the client report." },
+      thanks(2),
       alert(3),
       alert(4),
+      {
+        kind: "thread",
+        url: `${THREAD.replace("p1796000000000100", "p1796000000000200")}?thread_ts=1796000000.000100`,
+        title: "#eng · mai: replied",
+        author: "mai",
+        body: "Is the timeout change safe to roll out today?",
+      },
     );
     idle = 20 * MIN;
     clock += 10 * MIN;
   });
 
-  test("the default command runs with no tools, settings or thinking, in the judge folder, and gets the context", async () => {
+  test("the default command runs with no tools, settings or thinking, in the judge folder, and gets the whole context", async () => {
     judge = answer({});
     await away().check();
     const [call] = judged;
@@ -291,44 +402,69 @@ describe("judge", () => {
     assert.ok(call.args.includes('{"alwaysThinkingEnabled":false}'));
     assert.equal(call.cwd, join(dir, "judge"));
     const id = ids();
-    assert.match(call.input, /^Pick which new items are worth pinging/);
-    assert.match(call.input, new RegExp(`\\n${id.p1} \\| message \\| DM \\| kida \\| 1 \\| DM · kida: question 1\\n`));
-    assert.match(call.input, new RegExp(`\\n${id.p4} \\| alert \\| #alerts \\| Grafana \\| 2 \\| `));
+    assert.match(call.input, /^Decide which items must bring an engineer who is away back/);
+    assert.match(
+      call.input,
+      new RegExp(
+        `\\n--- ${id.p1} \\| message \\| DM \\| from kida \\| 18:01 \\| ticket -\\nCan you confirm the R1-02 fix before 13:00\\? I need it for the client report\\.\\nlinks: https://x.slack.com/archives/D1/p1\\n`,
+      ),
+    );
+    assert.match(
+      call.input,
+      new RegExp(`\\n--- ${id.p4} \\| alert \\| #alerts \\| from Grafana \\| ×2 since 18:01, last 18:01 \\| `),
+    );
+    assert.match(
+      call.input,
+      /Is the timeout change safe to roll out today\?\nearlier: mai 18:00: Here is the rollout plan for the gateway\.\nmy open wait: asked mai at 18:00 \(ENG-12\)\n/,
+    );
     assert.match(call.input, /\nENG-12 \| Gateway rate limits\n/);
     assert.match(
       call.input,
-      /My PRs merged in the last 3h \(PR \| title \| ticket\):\ninfra#5433 \| api-gateway timeout change \| ENG-12\n/,
+      /My PRs merged in the last 3h \(PR \| title \| ticket \| when\):\nacme\/infra#5433 \| api-gateway timeout change \| ENG-12 \| merged 18:00\n/,
     );
     assert.match(call.input, /Answer with JSON only, one entry per candidate id/);
   });
 
-  test("only what the judge picks is posted, with where, who and why; verdicts cover collapsed rows", async () => {
+  test("only what the judge pages is posted, with its ask, why now and link; verdicts cover collapsed rows", async () => {
     const id = ids();
     judge = answer({
-      [id.p1 as number]: { ping: true, why: "asks to confirm app scopes" },
-      [id.p2 as number]: { ping: false, why: "thanks" },
-      [id.p4 as number]: { ping: true, why: "after infra#5433 merge <!channel>" },
+      [id.p1 as number]: {
+        page: true,
+        reason: "blocked",
+        ask: "Confirm the R1-02 fix before 13:00 for the client report.",
+        now: "deadline 13:00",
+        link: "https://x.slack.com/archives/D1/p1",
+      },
+      [id.p2 as number]: { page: false },
+      [id.p4 as number]: {
+        page: true,
+        reason: "incident",
+        ask: "API 5xx after the infra#5433 merge <!channel>",
+        now: "repeats; acme/infra#5433 merged 18:00",
+        link: "https://evil.example.com/",
+      },
+      [id.p1796000000000200 as number]: { page: false },
     });
     await away().check();
     assert.deepEqual(posts, [
-      "docket: 2 need you\nReply: DM (kida), asks to confirm app scopes\nFix now: #alerts (Grafana) ×2, after infra#5433 merge &lt;!channel&gt;",
+      [
+        "docket: 2 to act on now (away 20 min)",
+        "Incident · #alerts, Grafana · API 5xx after the infra#5433 merge &lt;!channel&gt;\n  ×2 since 18:01, last 18:01 · repeats; acme/infra#5433 merged 18:00\n  https://x.slack.com/archives/C1/p4",
+        'Blocked on you · DM from kida · 10 min ago\n  "Confirm the R1-02 fix before 13:00 for the client report."\n  deadline 13:00\n  https://x.slack.com/archives/D1/p1',
+        "Not paged: 2 (2 messages) · on the plate",
+      ].join("\n\n"),
     ]);
-    assert.deepEqual(verdicts(), [
-      ["p1", 1, "asks to confirm app scopes"],
-      ["p2", 0, "thanks"],
-      ["p3", 1, "after infra#5433 merge <!channel>"],
-      ["p4", 1, "after infra#5433 merge <!channel>"],
+    assert.deepEqual(verdicts().slice(1, 5), [
+      ["p1", 1, "blocked", "Confirm the R1-02 fix before 13:00 for the client report."],
+      ["p2", 0, "blocked", ""],
+      ["p3", 1, "incident", "API 5xx after the infra#5433 merge <!channel>"],
+      ["p4", 1, "incident", "API 5xx after the infra#5433 merge <!channel>"],
     ]);
     assert.equal(awayState(ctx()).judgeError, null);
   });
 
-  test("each row is judged once: nothing new, no call; a no is never posted", async () => {
-    const id = ids();
-    judge = answer({
-      [id.p1 as number]: { ping: false, why: "fyi" },
-      [id.p2 as number]: { ping: false, why: "thanks" },
-      [id.p4 as number]: { ping: false, why: "routine" },
-    });
+  test("each row is judged once and a no is never posted; an alert that fires again is judged again", async () => {
+    judge = answer({ [ids().p1 as number]: { page: false } });
     const docket = away();
     await docket.check();
     clock += MIN;
@@ -336,49 +472,79 @@ describe("judge", () => {
     await docket.check();
     assert.equal(judged.length, 1);
     assert.deepEqual(posts, []);
-    assert.equal(awayState(ctx()).lastPing, null);
-    arrive(dm(5, "bo"));
+    arrive(alert(4));
+    items.put(
+      ctx(),
+      JSON.stringify({
+        ...alert(9, alert(4).title),
+        source: "slack",
+        needs_me: true,
+        url: "https://x.slack.com/archives/C1/p9",
+      }),
+    );
     clock += MIN;
     idle += MIN;
-    judge = answer({ [ids().p5 as number]: { ping: true, why: "blocked on you" } });
+    judge = answer({
+      [ids().p4 as number]: { page: true, reason: "incident", ask: "5xx keeps firing", now: "fired again" },
+    });
     await docket.check();
     assert.equal(judged.length, 2);
-    assert.doesNotMatch(judged[1]?.input ?? "", /question 1/);
-    assert.deepEqual(posts, ["docket: 1 need you\nReply: DM (bo), blocked on you"]);
+    assert.doesNotMatch(judged[1]?.input ?? "", /R1-02/);
+    assert.match(posts[0] ?? "", /Incident · #alerts, Grafana · 5xx keeps firing\n {2}×3 since/);
   });
 
-  test("an id the judge leaves out is posted as no verdict", async () => {
-    judge = answer({ [ids().p2 as number]: { ping: false, why: "thanks" } });
+  test("an id the judge leaves out stays silent", async () => {
+    judge = answer({ [ids().p2 as number]: { page: false } });
     await away().check();
-    assert.deepEqual(posts, [
-      "docket: 2 need you\nReply: DM (kida), no verdict\nFix now: #alerts (Grafana) ×2, no verdict",
-    ]);
+    assert.deepEqual(posts, []);
   });
 
-  test("a failed judge posts the count, keeps its error and stores no verdict", async () => {
+  test("a failed judge falls back to rules, never a dump; the plate says so; it rests until awayEvery", async () => {
     judge = () => ({ code: 1, stdout: "", stderr: "rate limited" });
-    await away().check();
-    assert.deepEqual(posts, [
-      "docket: 3 new | Fix now 1 | Reply 2, judge failed\nFix now: #alerts (Grafana) ×2, [FIRING:4] HighErrorRate\nReply: DM (kida), question 1\nReply: #general (taro), thanks everyone!",
-    ]);
+    const docket = away();
+    await docket.check();
+    assert.equal(posts.length, 1);
+    assert.match(posts[0] ?? "", /^docket: 2 to act on now/);
+    assert.match(posts[0] ?? "", /Blocked on you · DM from kida/);
+    assert.match(posts[0] ?? "", /Blocked on you · #eng, mai/);
+    assert.doesNotMatch(posts[0] ?? "", /thanks|HighErrorRate/);
     assert.equal(awayState(ctx()).judgeError, "judge exit 1: rate limited");
     assert.equal(all<ItemRow>(db, "SELECT * FROM item WHERE judged_at IS NOT NULL").length, 0);
+    assert.match(plate(ctx()).text, /Also: .*away judge failing: judge exit 1: rate limited/);
+    clock += MIN;
+    idle += MIN;
+    await docket.check();
+    assert.equal(judged.length, 1);
   });
 
   test("an answer that is not JSON is a failed judge", async () => {
     judge = () => ({ code: 0, stdout: "I think the first one matters.", stderr: "" });
     await away().check();
-    assert.deepEqual(posts, [
-      "docket: 3 new | Fix now 1 | Reply 2, judge failed\nFix now: #alerts (Grafana) ×2, [FIRING:4] HighErrorRate\nReply: DM (kida), question 1\nReply: #general (taro), thanks everyone!",
-    ]);
     assert.equal(awayState(ctx()).judgeError, "judge answer was not JSON with a verdict per id");
+    assert.match(posts[0] ?? "", /DM from kida/);
   });
 
-  test("a verdict needs a boolean ping; why is cut to 80 characters", () => {
-    const group = (id: number) => ({ item: { id } as ItemRow, ids: [id] });
-    assert.equal(parseVerdicts('{"1": {"ping": "yes"}}', [group(1)]), null);
-    const v = parseVerdicts(`{"1": {"ping": true, "why": "${"x".repeat(100)}"}}`, [group(1)]);
-    assert.equal(v?.get(1)?.why.length, 80);
+  test("a verdict needs a boolean page; ask is cut to 300 characters; a link must come from the input", () => {
+    const group = (id: number) => ({ item: { id, kind: "message" } as ItemRow, ids: [id] });
+    assert.equal(parseVerdicts('{"1": {"page": "yes"}}', [group(1)], ""), null);
+    const v = parseVerdicts(
+      `{"1": {"page": true, "ask": "${"x".repeat(400)}", "link": "https://a.example/1"}, "2": {"page": true, "link": "https://b.example/"}}`,
+      [group(1), group(2)],
+      "links: https://a.example/1",
+    );
+    assert.equal(v?.get(1)?.ask.length, 300);
+    assert.equal(v?.get(1)?.reason, "blocked");
+    assert.equal(v?.get(1)?.link, "https://a.example/1");
+    assert.equal(v?.get(2)?.link, null);
+  });
+
+  test("thread keys match a reply to its parent", () => {
+    assert.equal(threadKey(THREAD), "C9:1796000000000100");
+    assert.equal(
+      threadKey("https://x.slack.com/archives/C9/p1796000000000200?thread_ts=1796000000.000100"),
+      "C9:1796000000000100",
+    );
+    assert.equal(threadKey("https://github.com/a/b/pull/1"), "https://github.com/a/b/pull/1");
   });
 });
 
@@ -410,6 +576,11 @@ describe("collapse and escaping", () => {
     ask_answer: null,
     ask_at: null,
     review_ask: 0,
+    away_reason: null,
+    away_now: null,
+    away_link: null,
+    paged_at: null,
+    reminded_at: null,
     ...over,
   });
 
@@ -483,9 +654,7 @@ describe("dashboard", () => {
       body: "{}",
     });
     assert.equal(r.status, 200);
-    assert.deepEqual(posts, [
-      "docket test: 2 need you\nReply: #help-desk (ana), asks you to confirm app scopes\nFix now: #alerts (Grafana) ×3, matches ENG-12 after web#123 merge",
-    ]);
+    assert.deepEqual(posts, [sampleText()]);
     assert.equal(all<ItemRow>(db, "SELECT * FROM item").length, 0);
   });
 

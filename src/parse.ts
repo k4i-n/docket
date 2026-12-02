@@ -291,12 +291,3 @@ export function fileTitle(stem: string, id: string): string {
   const rest = bare.toLowerCase().startsWith(id.toLowerCase()) ? bare.slice(id.length) : bare;
   return rest.replace(/[-_\s]+/g, " ").trim() || stem;
 }
-
-export function splitResume(text: string, heading: string): string | null {
-  const lines = text.replace(/\r\n/g, "\n").split("\n");
-  const start = lines.findIndex((l) => l.trim() === `## ${heading}` || l.startsWith(`## ${heading} `));
-  if (start === -1) return null;
-  const rest = lines.slice(start + 1);
-  const end = rest.findIndex((l) => l.startsWith("## "));
-  return block(end === -1 ? rest : rest.slice(0, end)) || null;
-}

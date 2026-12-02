@@ -4,7 +4,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { DEFAULTS, REVIEW_ASK, WORKSPACE } from "./config.ts";
 import { DocketError, nowIso, nowTs } from "./util.ts";
 
-export const SCHEMA_VERSION = "32";
+export const SCHEMA_VERSION = "36";
 
 export type Ticket = {
   id: string;
@@ -78,6 +78,7 @@ export type DraftRow = {
   send_at: string | null;
   internal: number;
   created_at: string | null;
+  updated_at: string | null;
   dropped_at: string | null;
 };
 export type CommentRow = { draft_id: number; pos: number; path: string; line: number; body: string };
@@ -108,6 +109,11 @@ export type ItemRow = {
   ask_answer: string | null;
   ask_at: string | null;
   review_ask: number;
+  away_reason: string | null;
+  away_now: string | null;
+  away_link: string | null;
+  paged_at: string | null;
+  reminded_at: string | null;
 };
 const FINISHED_STATES = ["merged", "closed", "done"];
 const ASKING_KINDS = ["message", "thread", "review_request", "mail", "alert"];
@@ -150,21 +156,9 @@ export type StepRow = {
   evidence: string | null;
   created_at: string;
   started_at: string | null;
-};
-export type DayRow = { date: string; resume: string | null; body: string; updated_at: string | null };
-export type PlanLineRow = {
-  id: number;
-  date: string;
   pos: number;
-  time: string | null;
-  text: string;
-  refs: string;
-  done_at: string | null;
   dropped_at: string | null;
-  why: string | null;
-  carried_from: string | null;
-  created_at: string;
-  updated_at: string;
+  on_date: string | null;
 };
 
 export const LIMITED_FIELDS = ["status", "repo", "gate", "next", "owner"] as const;
@@ -211,7 +205,8 @@ const PLAN_LINE = `CREATE TABLE plan_line(id INTEGER PRIMARY KEY, date TEXT NOT 
 CREATE INDEX plan_line_date ON plan_line(date, pos);`;
 
 const STEP = `CREATE TABLE IF NOT EXISTS step(id INTEGER PRIMARY KEY, ticket_id TEXT NOT NULL, n INTEGER NOT NULL,
-  title TEXT NOT NULL, done_at TEXT, evidence TEXT, created_at TEXT NOT NULL, started_at TEXT, UNIQUE(ticket_id, n));`;
+  title TEXT NOT NULL, done_at TEXT, evidence TEXT, created_at TEXT NOT NULL, started_at TEXT, pos INTEGER,
+  dropped_at TEXT, on_date TEXT, UNIQUE(ticket_id, n));`;
 
 const PIN = "CREATE TABLE IF NOT EXISTS pin(key TEXT PRIMARY KEY, pinned_at TEXT NOT NULL);";
 const ITEM_FOLD = `CREATE TABLE IF NOT EXISTS item_fold(ref TEXT PRIMARY KEY,
@@ -252,15 +247,14 @@ CREATE TABLE item(id INTEGER PRIMARY KEY, source TEXT NOT NULL, ref TEXT NOT NUL
   url TEXT, state TEXT, author TEXT, ticket_id TEXT, needs_me INTEGER NOT NULL DEFAULT 0,
   first_seen TEXT NOT NULL, changed_at TEXT NOT NULL, closed_at TEXT, snoozed_until TEXT, ignored TEXT,
   detached INTEGER NOT NULL DEFAULT 0, judged_at TEXT, away_ping INTEGER, away_why TEXT, body TEXT, detail TEXT,
-  ask TEXT, ask_answer TEXT, ask_at TEXT, avatar TEXT, review_ask INTEGER NOT NULL DEFAULT 0);
+  ask TEXT, ask_answer TEXT, ask_at TEXT, avatar TEXT, review_ask INTEGER NOT NULL DEFAULT 0, away_reason TEXT,
+  away_now TEXT, away_link TEXT, paged_at TEXT, reminded_at TEXT);
 CREATE INDEX item_ticket ON item(ticket_id);
 ${ITEM_FOLD}
 CREATE TABLE wait(id INTEGER PRIMARY KEY, ticket_id TEXT NOT NULL, who TEXT NOT NULL, url TEXT NOT NULL,
   asked_at TEXT NOT NULL, ping_after TEXT, pinged_at TEXT, closed_at TEXT, reopened_at TEXT, dropped_at TEXT);
 ${STEP}
 CREATE TABLE source(name TEXT PRIMARY KEY, cursor TEXT, last_sync TEXT NOT NULL, last_error TEXT, warning TEXT);
-CREATE TABLE day(date TEXT PRIMARY KEY, resume TEXT, body TEXT, updated_at TEXT);
-${PLAN_LINE}
 ${PIN}
 CREATE TABLE script_source(name TEXT PRIMARY KEY, argv TEXT NOT NULL, every TEXT NOT NULL, created_at TEXT NOT NULL,
   enabled INTEGER NOT NULL DEFAULT 1, section TEXT);
@@ -350,6 +344,32 @@ DELETE FROM config WHERE key = 'reviewAsk';`,
         hasColumn(db, "draft", "dropped_at") ? "" : "ALTER TABLE draft ADD COLUMN dropped_at TEXT;",
         hasColumn(db, "wait", "dropped_at") ? "" : "ALTER TABLE wait ADD COLUMN dropped_at TEXT;",
       ].join("\n"),
+  },
+  "32": {
+    to: "33",
+    sql: (db) =>
+      [
+        hasColumn(db, "step", "pos") ? "" : "ALTER TABLE step ADD COLUMN pos INTEGER;",
+        hasColumn(db, "step", "dropped_at") ? "" : "ALTER TABLE step ADD COLUMN dropped_at TEXT;",
+        "UPDATE step SET pos = n WHERE pos IS NULL;",
+      ].join("\n"),
+  },
+  "33": {
+    to: "34",
+    sql: (db) => (hasColumn(db, "step", "on_date") ? "" : "ALTER TABLE step ADD COLUMN on_date TEXT;"),
+  },
+  "34": {
+    to: "35",
+    sql: `DROP TABLE IF EXISTS plan_line; DROP TABLE IF EXISTS day;
+DELETE FROM meta WHERE key IN ('brief_at', 'brief_event') OR key LIKE 'look:%';`,
+  },
+  "35": {
+    to: "36",
+    sql: (db) =>
+      ["away_reason", "away_now", "away_link", "paged_at", "reminded_at"]
+        .filter((c) => !hasColumn(db, "item", c))
+        .map((c) => `ALTER TABLE item ADD COLUMN ${c} TEXT;`)
+        .join(" "),
   },
 };
 
@@ -492,14 +512,14 @@ export function getTicket(db: DatabaseSync, id: string): Ticket {
   if (ticket) return ticket;
   const renamed = one<{ value: string }>(db, "SELECT value FROM meta WHERE key = ?", `moved-id:${id}`)?.value;
   if (renamed !== undefined) throw new DocketError(`${id} is now ${renamed}: use ${renamed}`);
-  throw new DocketError(`no ticket ${id} (docket board lists them; docket ticket-new creates one)`);
+  throw new DocketError(`no ticket ${id} (plate lists open tickets; ticket_new creates one)`);
 }
 
 export function checkLimit(field: string, value: string, limits: Record<string, number>): void {
   const limit = limits[field];
   if (limit === undefined || value.length <= limit) return;
   throw new DocketError(
-    `${field} is ${value.length} chars (max ${limit}): put the detail in a note (docket note) or the log (docket log) and keep ${field} to one line`,
+    `${field} is ${value.length} chars (max ${limit}): put the detail in a note (note_save) or the log (log) and keep ${field} to one line`,
   );
 }
 

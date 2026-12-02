@@ -1,18 +1,16 @@
-import { basename, join } from "node:path";
+import { basename } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { type Config, DEFAULTS, loadConfig, setConfig } from "./config.ts";
 import {
   all,
   type CommentRow,
   checkLimit,
-  type DayRow,
   type DraftRow,
   draftOwner,
   type EventRow,
   ftsQuery,
   getTicket,
   type ItemRow,
-  LIMITED_FIELDS,
   type NoteRow,
   one,
   PRIORITIES,
@@ -24,13 +22,11 @@ import {
   type WaitRow,
 } from "./db.ts";
 import * as files from "./files.ts";
-import { groupTickets, isGrouped } from "./groups.ts";
 import { span } from "./horizon.ts";
-import { prBodyTitle } from "./items.ts";
-import { fileTitle, splitResume } from "./parse.ts";
-import * as plan from "./plan.ts";
-import { progress } from "./steps.ts";
-import { cut, DocketError, nowIso, nowTs, pastTime, sendTime, sinceDate, startOfDayIso, today } from "./util.ts";
+import { itemByGithubRef, itemLabel, prBodyTitle } from "./items.ts";
+import { fileTitle } from "./parse.ts";
+import { listSteps, progress, stepLine } from "./steps.ts";
+import { cut, DocketError, nowIso, nowTs, pastTime, sendTime, startOfDayIso, today } from "./util.ts";
 
 export type Ctx = { db: DatabaseSync; config: Config; now: Date; files: string };
 export type Result = { text: string; json: unknown; exitCode?: number };
@@ -53,7 +49,7 @@ export function asks(value: string | null): value is string {
   return has(value) && /[?？]$/.test(value.trim());
 }
 
-function rank(priority: string | null): number {
+export function priorityRank(priority: string | null): number {
   return PRIORITY_RANK[(priority ?? "").trim().toLowerCase()] ?? 4;
 }
 
@@ -68,7 +64,7 @@ function place(t: Ticket): number {
 export function byOrder(a: Ticket, b: Ticket): number {
   return (
     place(a) - place(b) ||
-    rank(a.tracker_priority) - rank(b.tracker_priority) ||
+    priorityRank(a.tracker_priority) - priorityRank(b.tracker_priority) ||
     (b.updated_at ?? "").localeCompare(a.updated_at ?? "")
   );
 }
@@ -112,7 +108,7 @@ function findDraft(ctx: Ctx, owner: Owner, label: string): DraftRow | undefined 
 
 export function getDraft(ctx: Ctx, id: string, label: string): DraftRow {
   const draft = findDraft(ctx, draftOwnerOf(ctx, id), label);
-  if (!draft) throw new DocketError(`no draft "${label}" on ${id} (docket drafts ${id} lists them)`);
+  if (!draft) throw new DocketError(`no draft "${label}" on ${id} (ticket ${id} lists its drafts)`);
   return draft;
 }
 
@@ -142,11 +138,6 @@ export function recentlyDone(ctx: Ctx): Ticket[] {
   );
 }
 
-function trackerDisagrees(t: Ticket): boolean {
-  if (!has(t.tracker_state) || t.dir === "unfiled" || t.dir === null) return false;
-  return letters(t.tracker_state) !== letters(t.dir);
-}
-
 export function pullItems(ctx: Ctx, id: string): ItemRow[] {
   return all<ItemRow>(
     ctx.db,
@@ -164,28 +155,75 @@ function lastEvents(ctx: Ctx, id: string, limit: number): EventRow[] {
   return all<EventRow>(ctx.db, "SELECT * FROM event WHERE ticket_id = ? ORDER BY ts DESC, id DESC LIMIT ?", id, limit);
 }
 
-export function ticket(ctx: Ctx, id: string): Result {
+export type TicketOptions = { log?: number; full?: boolean; draft?: string };
+
+function itemRowLine(ctx: Ctx, i: ItemRow): string {
+  const snoozed = i.snoozed_until !== null && i.snoozed_until > nowIso(ctx.now);
+  const state = [i.state, i.needs_me === 1 ? "needs you" : null, snoozed ? "snoozed" : null].filter(Boolean);
+  return `item ${i.id}  ${cut(i.title ?? i.url ?? i.ref, 100)}${state.length > 0 ? ` · ${state.join(" · ")}` : ""}`;
+}
+
+function waitRowLine(ctx: Ctx, w: WaitRow): string {
+  const due = w.ping_after !== null && w.ping_after <= nowIso(ctx.now);
+  const ping =
+    w.ping_after === null ? "" : due ? " · ping now" : ` · ping ${nowTs(new Date(w.ping_after), ctx.config.timezone)}`;
+  return `wait ${w.id}  ${w.who}${ping} · ${w.url}`;
+}
+
+function draftRowLine(ctx: Ctx, d: DraftRow): string {
+  const comments = draftComments(ctx.db, d.id).length;
+  return [
+    `${draftOwner(d)}/${d.label}`,
+    d.internal === 1 ? "internal" : null,
+    d.channel,
+    d.ticket_id !== null && d.item !== null ? `for ${d.item}` : null,
+    d.verdict,
+    comments === 0 ? null : `${comments} comment${comments === 1 ? "" : "s"}`,
+    d.send_at === null ? null : `send ${nowTs(new Date(d.send_at), ctx.config.timezone)}`,
+    d.match_ref === null ? null : "match proposed",
+    cut(d.body.split("\n").find((l) => l.trim() !== "") ?? "", 80),
+  ]
+    .filter((part) => part !== null && part !== "")
+    .join(" · ");
+}
+
+function eventLine(e: EventRow, full: boolean): string {
+  const text = e.kind === "answer" ? e.text.replace("\n", " → ") : e.text;
+  return `${e.ts} [${e.kind}] ${full ? text : cut(text, 160)}`;
+}
+
+export function ticket(ctx: Ctx, id: string, options: TicketOptions = {}): Result {
+  if (options.draft !== undefined) return draftShow(ctx, id, options.draft);
   const t = getTicket(ctx.db, id);
   const v = (value: string | null) => value ?? "";
-  const events = lastEvents(ctx, id, 3);
-  const eventCount = one<{ n: number }>(ctx.db, "SELECT count(*) AS n FROM event WHERE ticket_id = ?", id)?.n ?? 0;
+  const events = lastEvents(ctx, t.id, options.log ?? 5);
+  const eventCount = one<{ n: number }>(ctx.db, "SELECT count(*) AS n FROM event WHERE ticket_id = ?", t.id)?.n ?? 0;
   const drafts = all<DraftRow>(
     ctx.db,
-    "SELECT * FROM draft WHERE ticket_id = ? AND status = 'draft' ORDER BY label",
-    id,
+    "SELECT * FROM draft WHERE ticket_id = ? AND status = 'draft' ORDER BY internal, label",
+    t.id,
   );
-  const itemCounts = one<{ open: number; needsMe: number }>(
+  const openItems = all<ItemRow>(
     ctx.db,
-    `SELECT count(*) AS open, coalesce(sum(needs_me), 0) AS needsMe FROM item WHERE ticket_id = ? AND ${UNFINISHED_ITEM}`,
-    id,
-  ) ?? { open: 0, needsMe: 0 };
-  const steps = progress(ctx.db, id);
-  const openWaits =
-    one<{ n: number }>(ctx.db, "SELECT count(*) AS n FROM wait WHERE ticket_id = ? AND closed_at IS NULL", id)?.n ?? 0;
-  const notes = all<{ title: string }>(ctx.db, "SELECT title FROM note WHERE ticket_id = ? ORDER BY position, id", id);
-  const pulls = pullItems(ctx, id);
-  const fileCount = files.fileCount(ctx.files, id);
-  const folder = files.ticketFolder(ctx.files, id);
+    `SELECT * FROM item WHERE ticket_id = ? AND ${UNFINISHED_ITEM} ORDER BY needs_me DESC, id`,
+    t.id,
+  );
+  const waits = all<WaitRow>(ctx.db, "SELECT * FROM wait WHERE ticket_id = ? AND closed_at IS NULL ORDER BY id", t.id);
+  const stepRows = listSteps(ctx.db, t.id);
+  const steps = progress(ctx.db, t.id);
+  const notes = all<{ title: string }>(
+    ctx.db,
+    "SELECT title FROM note WHERE ticket_id = ? ORDER BY position, id",
+    t.id,
+  );
+  const pulls = pullItems(ctx, t.id);
+  const fileCount = files.fileCount(ctx.files, t.id);
+  const folder = files.ticketFolder(ctx.files, t.id);
+  const rows = [
+    ...openItems.map((i) => itemRowLine(ctx, i)),
+    ...waits.map((w) => waitRowLine(ctx, w)),
+    ...drafts.map((d) => draftRowLine(ctx, d)),
+  ];
   const lines = [
     `${t.id} | ${v(t.dir)} | ${v(t.title)}`,
     `status: ${v(t.status)}`,
@@ -196,13 +234,14 @@ export function ticket(ctx: Ctx, id: string): Result {
     `owner: ${v(t.owner)} | updated: ${v(t.updated)} | order: ${t.position ?? "-"}`,
     `tracker: ${v(t.tracker_state)} | ${v(t.tracker_priority)} | ${v(t.tracker_url)}`,
     `path: ${v(t.path)}`,
-    `steps: ${steps.done}/${steps.total}${steps.doing.length > 0 ? ` | doing: ${steps.doing.map((s) => `${s.n} ${cut(s.title, 80)}`).join("; ")}` : ""}`,
-    `events: ${eventCount}, last:`,
-    ...events.map((e) => `  ${e.ts} ${cut(e.text, 100)}`),
-    `drafts: ${drafts.length} (${cut(drafts.map((d) => d.label).join(", "), 150)})`,
-    `items: ${itemCounts.open} open, ${itemCounts.needsMe} need you | waits: ${openWaits} open`,
+    `steps: ${steps.done}/${steps.total}`,
+    ...stepRows.map((s) => `  ${stepLine(s)}`),
+    `open rows: ${rows.length}`,
+    ...rows.map((r) => `  ${r}`),
     `notes: ${cut(notes.map((n) => n.title).join("; "), 200)}`,
     `files: ${fileCount}${fileCount > 0 ? ` in ${folder}` : ""}`,
+    `log: ${events.length} of ${eventCount}${events.length < eventCount ? " (log: n for more)" : ""}`,
+    ...events.map((e) => `  ${eventLine(e, options.full === true)}`),
   ];
   return {
     text: lines.join("\n"),
@@ -210,110 +249,16 @@ export function ticket(ctx: Ctx, id: string): Result {
       ticket: t,
       events,
       eventCount,
+      steps: stepRows,
+      progress: steps,
+      items: openItems,
+      waits,
       drafts,
-      items: itemCounts,
-      openWaits,
-      steps,
       notes: notes.map((n) => n.title),
       pulls,
       files: { count: fileCount, folder },
     },
   };
-}
-
-function boardLine(t: Ticket, pulls: ItemRow[]): string {
-  let line = `  [${t.tracker_priority || "-"}]`;
-  if (trackerDisagrees(t)) line += ` [TRACKER: ${t.tracker_state}]`;
-  if (t.position !== null) line += ` #${t.position}`;
-  line += ` ${t.id} | ${cut(t.status || "-", 90)}`;
-  if (pulls.length > 0) line += ` | PR ${cut(pulls.map(pullLabel).join(", "), 90)}`;
-  if (has(t.gate)) line += ` | GATE: ${cut(t.gate, 90)}`;
-  return `${line} | next: ${cut(t.next || "-", 90)}`;
-}
-
-export function board(ctx: Ctx, pattern: string | undefined): Result {
-  let filter: RegExp | null = null;
-  try {
-    filter = pattern ? new RegExp(pattern, "i") : null;
-  } catch {
-    throw new DocketError(`board filter ${pattern} is not a valid regular expression`);
-  }
-  const tickets = openTickets(ctx).filter(
-    (t) => !filter || filter.test(t.id) || filter.test(t.title ?? "") || filter.test(t.path ?? ""),
-  );
-  const rules = ctx.config.ticketGroups;
-  const grouped = isGrouped(rules, openTickets(ctx));
-  const lines: string[] = [];
-  const dirs: Record<string, (Ticket & { group: string; pulls: ItemRow[] })[]> = {};
-  for (const dir of ctx.config.openDirs) {
-    const sorted = tickets.filter((t) => t.dir === dir).sort(byOrder);
-    if (sorted.length === 0) continue;
-    lines.push(`== ${dir}`);
-    dirs[dir] = groupTickets(rules, sorted).flatMap((g) => {
-      const rows = g.tickets.map((t) => ({ ...t, group: g.name, pulls: pullItems(ctx, t.id) }));
-      if (grouped) lines.push(`  -- ${g.name}`);
-      lines.push(...rows.map((t) => boardLine(t, t.pulls)));
-      return rows;
-    });
-  }
-  return { text: lines.join("\n") || "no open tickets", json: dirs };
-}
-
-export function next(ctx: Ctx): Result {
-  const tickets = ctx.config.taskDirs
-    .slice(0, 2)
-    .flatMap((dir) => all<Ticket>(ctx.db, "SELECT * FROM ticket WHERE dir = ?", dir).sort(byOrder));
-  const lines = tickets.map((t) => `${t.id} | next: ${t.next || "-"} | gate: ${t.gate || "-"}`);
-  return {
-    text: lines.join("\n") || "nothing in progress or to do",
-    json: tickets.map((t) => ({
-      id: t.id,
-      dir: t.dir,
-      next: t.next,
-      gate: t.gate,
-      priority: t.tracker_priority,
-      order: t.position,
-    })),
-  };
-}
-
-export function gates(ctx: Ctx): Result {
-  const tickets = openTickets(ctx)
-    .filter((t) => has(t.gate))
-    .sort((a, b) => a.id.localeCompare(b.id));
-  const lines = tickets.map((t) => `${t.id} | GATE: ${t.gate}`);
-  return {
-    text: lines.join("\n") || "no gates",
-    json: tickets.map((t) => ({ id: t.id, gate: t.gate })),
-  };
-}
-
-export function changed(ctx: Ctx, since: string | undefined): Result {
-  if (!since) throw new DocketError("usage: docket changed --since <YYYY-MM-DD|yesterday|today>");
-  const date = sinceDate(since, ctx.now, ctx.config.timezone);
-  const from = startOfDayIso(date, ctx.config.timezone);
-  const events = all<EventRow & { ticket_id: string; created_at: string }>(
-    ctx.db,
-    "SELECT * FROM event WHERE created_at >= ? AND ticket_id IS NOT NULL ORDER BY ts DESC, id DESC",
-    from,
-  );
-  const touched = all<{ id: string; updated_at: string }>(
-    ctx.db,
-    "SELECT id, updated_at FROM ticket WHERE updated_at >= ?",
-    from,
-  );
-  const latest = new Map<string, string>();
-  for (const t of touched) latest.set(t.id, t.updated_at);
-  for (const e of events) if ((latest.get(e.ticket_id) ?? "") < e.created_at) latest.set(e.ticket_id, e.created_at);
-  const ids = [...latest.keys()].sort((a, b) => (latest.get(b) ?? "").localeCompare(latest.get(a) ?? ""));
-  const lines: string[] = [];
-  const json: Record<string, EventRow[]> = {};
-  for (const id of ids) {
-    const own = events.filter((e) => e.ticket_id === id);
-    json[id] = own;
-    lines.push(`${id}: ${own.length} event(s)`, ...own.map((e) => `  ${e.ts} [${e.kind}] ${cut(e.text, 120)}`));
-  }
-  return { text: lines.join("\n") || `nothing changed since ${date}`, json };
 }
 
 type Hit = { tbl: string; ticket_id: string; label: string; snip: string; score: number };
@@ -340,7 +285,30 @@ export function search(ctx: Ctx, query: string | undefined, limit: number): Resu
     limit,
   );
   const lines = hits.map((h) => `${h.tbl} ${h.ticket_id} ${h.label ?? ""}: ${cut(h.snip, 160)}`);
-  return { text: lines.join("\n") || "no matches", json: hits };
+  const found = itemHits(ctx, query ?? "", limit);
+  const itemLines = found.map(
+    (i) => `item ${i.id} ${i.ticket_id ?? "-"} ${itemLabel(i, 160)}${i.closed_at === null ? "" : " · closed"}`,
+  );
+  return {
+    text: [...itemLines, ...lines].join("\n") || "no matches",
+    json: [...found.map((i) => ({ tbl: "item", ...i })), ...hits],
+  };
+}
+
+function itemHits(ctx: Ctx, query: string, limit: number): ItemRow[] {
+  const q = query.trim();
+  if (q === "") return [];
+  const exact = itemByGithubRef(ctx.db, q);
+  const like = `%${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+  const rows = all<ItemRow>(
+    ctx.db,
+    `SELECT * FROM item WHERE title LIKE ?1 ESCAPE '\\' OR ref LIKE ?1 ESCAPE '\\' OR url LIKE ?1 ESCAPE '\\' OR body LIKE ?1 ESCAPE '\\'
+      ORDER BY url LIKE ?3 ESCAPE '\\' DESC, closed_at IS NOT NULL, changed_at DESC LIMIT ?2`,
+    like,
+    limit,
+    `%/${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}`,
+  );
+  return exact === undefined ? rows : [exact, ...rows.filter((i) => i.id !== exact.id)].slice(0, limit);
 }
 
 export type Found = {
@@ -552,89 +520,10 @@ export function searchAll(ctx: Ctx, query: string, limit: number): Found[] {
   return [...exact, ...rest].slice(0, limit);
 }
 
-export function events(ctx: Ctx, id: string, limit: number, full: boolean): Result {
-  getTicket(ctx.db, id);
-  const rows = lastEvents(ctx, id, limit);
-  const lines = rows.map((e) => {
-    const text = e.kind === "answer" ? e.text.replace("\n", " → ") : e.text;
-    return `${e.ts} [${e.kind}] ${full ? text : cut(text, 120)}`;
-  });
-  return { text: lines.join("\n") || "no events", json: rows };
-}
-
-export function notes(ctx: Ctx, id: string): Result {
-  getTicket(ctx.db, id);
-  const rows = all<NoteRow>(ctx.db, "SELECT * FROM note WHERE ticket_id = ? ORDER BY position, id", id);
-  const lines = rows.map((n) => `${n.title} (${n.kind}, ${n.body.length} chars)`);
-  return { text: lines.join("\n") || "no notes", json: rows.map(({ body, ...n }) => ({ ...n, size: body.length })) };
-}
-
 export function noteShow(ctx: Ctx, id: string, title: string): Result {
   const note = one<NoteRow>(ctx.db, "SELECT * FROM note WHERE ticket_id = ? AND title = ?", id, title);
   if (!note) throw new DocketError(`no note "${title}" on ${id} (docket notes ${id} lists them)`);
   return { text: note.body, json: note };
-}
-
-export function fileList(ctx: Ctx, id: string): Result {
-  getTicket(ctx.db, id);
-  const folder = files.ticketFolder(ctx.files, id);
-  const list = files.listFiles(ctx.files, id);
-  const lines = list.map(
-    (f) => `${f.path}  ${files.sizeText(f.size)}  ${nowTs(new Date(f.modified), ctx.config.timezone)}`,
-  );
-  return { text: [folder, ...lines].join("\n"), json: { folder, files: list } };
-}
-
-export function fileAdd(ctx: Ctx, id: string, src: string, as: string | null, move: boolean): Result {
-  getTicket(ctx.db, id);
-  const path = files.addFile(ctx.files, id, src, as, move);
-  event(ctx, id, `file added: ${path}`);
-  const full = join(files.ticketFolder(ctx.files, id), path);
-  return { text: `${move ? "moved" : "copied"} ${src} to ${full}`, json: { id, path, full } };
-}
-
-export function fileRemove(ctx: Ctx, id: string, path: string): Result {
-  getTicket(ctx.db, id);
-  const removed = files.removeFile(ctx.files, id, path);
-  event(ctx, id, `file removed: ${removed}`);
-  return { text: `removed ${removed} from ${id}`, json: { id, path: removed } };
-}
-
-export function drafts(ctx: Ctx, id: string | undefined): Result {
-  if (!id) {
-    const rows = all<DraftRow>(ctx.db, "SELECT * FROM draft WHERE status = 'draft' ORDER BY ticket_id, item, label");
-    const lines = rows.map((d) =>
-      [draftOwner(d), d.label, d.ticket_id === null ? null : d.item, cut(d.body.split("\n")[0] ?? "", 80)]
-        .filter((part) => part !== null)
-        .join(" | "),
-    );
-    return { text: lines.join("\n") || "no open drafts", json: rows };
-  }
-  const owner = draftOwnerOf(ctx, id);
-  const rows =
-    owner.ticket === null
-      ? all<DraftRow>(ctx.db, "SELECT * FROM draft WHERE item = ? ORDER BY id", owner.item)
-      : all<DraftRow>(ctx.db, "SELECT * FROM draft WHERE ticket_id = ? ORDER BY id", owner.ticket);
-  const lines = rows.map((d) => {
-    const pending = d.status !== "draft" && d.status !== "dropped" && d.sent_text === null ? "wording pending" : null;
-    const proposed = d.match_ref === null ? null : "match proposed";
-    const comments = draftComments(ctx.db, d.id).length;
-    const review =
-      comments === 0 ? d.verdict : `${d.verdict ?? "review"}, ${comments} comment${comments === 1 ? "" : "s"}`;
-    return [
-      d.label,
-      d.status,
-      d.channel,
-      owner.ticket === null ? d.ticket_id : d.item,
-      review,
-      d.posted_at,
-      pending,
-      proposed,
-    ]
-      .filter((part) => part !== null && part !== "")
-      .join(" | ");
-  });
-  return { text: lines.join("\n") || "no drafts", json: rows };
 }
 
 export function draftShow(ctx: Ctx, id: string, label: string): Result {
@@ -650,73 +539,6 @@ export function draftShow(ctx: Ctx, id: string, label: string): Result {
     text: [draft.body, ...(review.length === 0 ? [] : [review.join("\n")]), ...sent].join("\n\n"),
     json: { ...draft, comments },
   };
-}
-
-function rev(row: DayRow): string {
-  return row.updated_at ?? "none";
-}
-
-const TASK = /^\s*[-*]\s+\[[ xX]\]/m;
-
-function dayDate(ctx: Ctx, date: string | undefined): string | undefined {
-  if (date !== undefined) return date;
-  const now = today(ctx.now, ctx.config.timezone);
-  if (plan.hasLines(ctx, now)) return now;
-  return (
-    one<DayRow>(ctx.db, "SELECT * FROM day WHERE date = ?", now) ??
-    one<DayRow>(ctx.db, "SELECT * FROM day ORDER BY date DESC LIMIT 1")
-  )?.date;
-}
-
-export function day(ctx: Ctx, date: string | undefined, full: boolean): Result {
-  const shownDate = dayDate(ctx, date);
-  const found =
-    shownDate === undefined ? undefined : one<DayRow>(ctx.db, "SELECT * FROM day WHERE date = ?", shownDate);
-  if (shownDate === undefined || (found === undefined && !plan.hasLines(ctx, shownDate)))
-    throw new DocketError(
-      date ? `no day plan for ${date}` : "no day plan yet (docket day set <date> --file <plan.md>)",
-    );
-  const row = found ?? { date: shownDate, resume: null, body: "", updated_at: null };
-  const lines = plan.todayMarkdown(ctx, row.date);
-  const resume = row.resume ?? `(no ## ${ctx.config.resumeHeading} block)`;
-  const docket = row.date === today(ctx.now, ctx.config.timezone) ? plan.fromDocketMarkdown(ctx) : "";
-  const tail = docket === "" ? "" : `\n\n## ${plan.FROM_DOCKET}\n${docket}`;
-  const short = lines === "" ? resume : `${resume}\n\n## ${plan.TODAY}\n${lines}`;
-  const shown = full
-    ? `${plan.withLines(row.body, lines)}${tail === "" ? "" : `${tail.slice(1)}\n`}`
-    : `${short}${tail}`;
-  return {
-    text: `${row.date}\nrev: ${rev(row)}\n${shown}`,
-    json: { ...row, rev: rev(row), lines: plan.lines(ctx, row.date) },
-  };
-}
-
-const CHOICE = /\sor\s|(?:^|\s)\(?A[).:]\s[\s\S]*\sB[).:]\s/i;
-
-export function lint(ctx: Ctx): Result {
-  const findings: string[] = [];
-  for (const t of openTickets(ctx).sort((a, b) => a.id.localeCompare(b.id))) {
-    for (const field of ["status", "next", "owner"] as const) {
-      if (!t[field]?.trim()) findings.push(`${t.id}: missing ${field}`);
-    }
-    if (startsWithId(t)) {
-      findings.push(`${t.id}: title starts with the ticket id; set the real title`);
-    }
-    if (has(t.gate) && !asks(t.gate)) {
-      findings.push(`${t.id}: gate is not a question (no ?), so it shows as a rule and asks nothing`);
-    }
-    if (asks(t.gate) && CHOICE.test(t.gate ?? "")) {
-      findings.push(`${t.id}: gate must be a yes/no question; put options in the ticket and ask one`);
-    }
-    for (const field of LIMITED_FIELDS) {
-      const value = t[field];
-      const limit = ctx.config.limits[field];
-      if (value && limit !== undefined && value.length > limit) {
-        findings.push(`${t.id}: ${field} is ${value.length} chars (max ${limit})`);
-      }
-    }
-  }
-  return { text: findings.join("\n") || "ok", json: findings, exitCode: findings.length > 0 ? 1 : 0 };
 }
 
 function priorityLabel(value: string): string | null {
@@ -742,11 +564,12 @@ export function set(ctx: Ctx, id: string, field: string, value: string): Result 
   getTicket(ctx.db, id);
   const updated = today(ctx.now, ctx.config.timezone);
   const column = field === "priority" ? "tracker_priority" : field;
-  const stored = field === "priority" ? priorityLabel(value) : value;
+  const cleared = field === "gate" && !has(value);
+  const stored = field === "priority" ? priorityLabel(value) : cleared ? null : value;
   ctx.db
     .prepare(`UPDATE ticket SET ${column} = ?, updated = ?, updated_at = ? WHERE id = ?`)
     .run(stored, updated, nowIso(ctx.now), id);
-  return { text: `${id} ${field} set`, json: { id, field, value: stored, updated } };
+  return { text: `${id} ${field} ${cleared ? "cleared" : "set"}`, json: { id, field, value: stored, updated } };
 }
 
 function judged(ctx: Ctx, ref: string): void {
@@ -1211,51 +1034,6 @@ export function posted(ctx: Ctx, id: string, label: string, options: PostedOptio
   };
 }
 
-export function daySet(ctx: Ctx, date: string, body: string, expected: string | null): Result {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new DocketError(`day date must be YYYY-MM-DD, not ${date}`);
-  if (TASK.test(splitResume(body, plan.TODAY) ?? "")) {
-    throw new DocketError(
-      `## ${plan.TODAY} has task lines: they are plan lines now, so use plan_add (plan_edit, plan_drop to change them) and leave them out of the body; day shows them`,
-    );
-  }
-  if (body.split("\n").some((l) => l.trim() === `## ${plan.FROM_DOCKET}`)) {
-    throw new DocketError(`## ${plan.FROM_DOCKET} is generated by day from the cards: leave it out of the body`);
-  }
-  const resume = splitResume(body, ctx.config.resumeHeading);
-  const at = nowIso(ctx.now);
-  const { changes, carried } = transaction(ctx.db, () => {
-    const first = one(ctx.db, "SELECT 1 FROM day WHERE date = ?", date) === undefined;
-    const { changes } = ctx.db
-      .prepare(
-        `INSERT INTO day(date, resume, body, updated_at) VALUES (:date, :resume, :body, :at)
-         ON CONFLICT(date) DO UPDATE SET resume = excluded.resume, body = excluded.body, updated_at = excluded.updated_at
-         WHERE coalesce(day.updated_at, 'none') = :rev`,
-      )
-      .run({ date, resume, body, at, rev: expected ?? "" });
-    return { changes, carried: first && changes > 0 ? plan.carry(ctx, date) : [] };
-  });
-  if (changes === 0) {
-    const current = rev(one<DayRow>(ctx.db, "SELECT * FROM day WHERE date = ?", date) as DayRow);
-    const merge = `read it with day ${date} (full), merge`;
-    if (expected === null) {
-      throw new DocketError(
-        `plan for ${date} already exists (rev ${current}); ${merge}, then day_set with rev ${current}`,
-      );
-    }
-    throw new DocketError(
-      `plan for ${date} changed since you read it (rev ${current}, yours ${expected}); ${merge}, then retry with rev ${current}`,
-    );
-  }
-  const carriedText =
-    carried.length === 0
-      ? ""
-      : `\ncarried over (plan_drop or plan_edit each that no longer holds):\n${carried.join("\n")}`;
-  return {
-    text: `day ${date} saved, rev: ${at}${resume ? "" : ` (no ## ${ctx.config.resumeHeading} block)`}${carriedText}`,
-    json: { date, resume, rev: at, carried },
-  };
-}
-
 function checkDir(ctx: Ctx, dir: string): void {
   oneOf("dir", dir, [...ctx.config.taskDirs, "unfiled"]);
 }
@@ -1380,7 +1158,14 @@ export function mergeTicket(ctx: Ctx, id: string, into: string): Result {
     suffix,
     id,
   );
-  exec(ctx, "UPDATE step SET ticket_id = ?, n = n + ? WHERE ticket_id = ?", into, offset("step", "n"), id);
+  exec(
+    ctx,
+    "UPDATE step SET ticket_id = ?, n = n + ?, pos = pos + ? WHERE ticket_id = ?",
+    into,
+    offset("step", "n"),
+    offset("step", "pos"),
+    id,
+  );
   for (const table of ["event", "item", "wait"]) {
     exec(ctx, `UPDATE ${table} SET ticket_id = ? WHERE ticket_id = ?`, into, id);
   }
@@ -1431,7 +1216,8 @@ function retitle(ctx: Ctx, t: TrackerFields): boolean {
 
 export function move(ctx: Ctx, id: string, dir: string): Result {
   checkDir(ctx, dir);
-  getTicket(ctx.db, id);
+  const before = getTicket(ctx.db, id).dir;
+  if (before !== dir) event(ctx, id, `moved to ${dir}`);
   ctx.db
     .prepare(
       "UPDATE ticket SET dir = ?1, position = CASE WHEN dir = ?1 THEN position END, updated = ?2, updated_at = ?3 WHERE id = ?4",

@@ -113,7 +113,7 @@ export function fileCount(root: string, id: string): number {
 export function insideFolder(root: string, id: string, rel: string): string {
   const folder = ticketFolder(root, id);
   const full = join(folder, relPath(rel));
-  if (!existsSync(full)) throw new DocketError(`no file ${rel} on ${id} (docket files ${id} lists them)`);
+  if (!existsSync(full)) throw new DocketError(`no file ${rel} on ${id} (ticket ${id} gives its folder)`);
   const real = realpathSync(full);
   if (!real.startsWith(realpathSync(folder) + sep)) throw new DocketError(`${rel} points outside ${id}'s folder`);
   return real;
@@ -140,14 +140,6 @@ export function addFile(root: string, id: string, src: string, as: string | null
   if (move) moveAcross(src, dest);
   else cpSync(src, dest, { recursive: true, errorOnExist: true, force: false, preserveTimestamps: true });
   return rel;
-}
-
-export function removeFile(root: string, id: string, rel: string): string {
-  const path = relPath(rel);
-  const full = join(ticketFolder(root, id), path);
-  if (!existsSync(full)) throw new DocketError(`no file ${path} on ${id} (docket files ${id} lists them)`);
-  rmSync(full, { recursive: true });
-  return path;
 }
 
 export function checkFolderFree(root: string, id: string): void {

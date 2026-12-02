@@ -98,7 +98,7 @@ The batch is checked whole before anything is written. An unchanged item changes
 
 ## Setups
 
-Docket's core doesn't depend on any one tool. Tickets, steps, drafts, waits, notes and the day plan live in your local database, and sources only feed **items** into it. A different setup changes which sources you have, not how you work. There are three ways in:
+Docket's core doesn't depend on any one tool. Tickets, steps, drafts, waits and notes live in your local database, and sources only feed **items** into it. A different setup changes which sources you have, not how you work. There are three ways in:
 
 1. **Built-in source:** GitHub (review requests and your PRs), Linear and Slack. These carry docket-specific logic, such as closing a review request once it's gone and writing tracker state onto tickets.
 2. **Script source:** your script prints item lines on a timer. It can be on/off, have an interval and get its own dashboard card, all in Settings. Docket only stores what the script prints.
@@ -127,7 +127,7 @@ All of these become script sources that print `kind: "alert"` and land in Fix no
 
 **What stays the same in every setup**
 
-- The daily plan, steps, drafts and waits work the same, whatever the tracker.
+- The plate, steps, drafts and waits work the same, whatever the tracker.
 - A wait closes on reply only through the Slack built-in. With Teams or Discord you'd close waits by hand or write a script for it.
 - If a source has no API or token, the agent path through a connector still works, just not in the background.
 

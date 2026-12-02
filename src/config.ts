@@ -18,8 +18,6 @@ export type Config = {
   sections: Record<string, string>;
   trackerSyncMarkers: string[];
   trackerHosts: string[];
-  planDir: string;
-  resumeHeading: string;
   syncCommand: string[];
   openSlackIn: string;
   openLinearIn: string;
@@ -167,26 +165,12 @@ function knownBlock(id: string): boolean {
   return BLOCKS.includes(id) || SECTION_ID.test(id);
 }
 
-export const BLOCKS = [
-  "overview",
-  "pinned",
-  "fix",
-  "review",
-  "reply",
-  "prs",
-  "triage",
-  "waiting",
-  "decide",
-  "other",
-  "tickets",
-  "today",
-  "activity",
-];
+export const BLOCKS = ["overview", "pinned", "prs", "triage", "waiting", "other", "tickets", "today", "activity"];
 
 export const DEFAULT_LAYOUT: Layout = {
   top: ["overview"],
   left: ["today", "tickets", "activity"],
-  right: ["pinned", "fix", "review", "reply", "prs", "triage", "waiting", "decide", "other"],
+  right: ["pinned", "prs", "triage", "waiting", "other"],
 };
 
 export const MAX_ASK = 200;
@@ -204,8 +188,6 @@ export const DEFAULTS: Config = {
   sections: { body: "Ticket body as filed", detail: "Detail", log: "Log", messages: "Messages" },
   trackerSyncMarkers: ["<!-- linear-sync:start", "<!-- linear-sync:end"],
   trackerHosts: ["linear.app"],
-  planDir: "plan",
-  resumeHeading: "RESUME",
   syncCommand: [
     "claude",
     "-p",
@@ -239,7 +221,7 @@ export const DEFAULTS: Config = {
     "Answer with JSON only.",
   ],
   judgePrompt:
-    "Pick which new items are worth pinging an engineer who is away from the computer. Ping: a question or request to them, someone blocked on them, an alert that matches one of their open tickets or a PR they merged recently (listed below). Skip: thanks, FYI, routine alerts, bot updates.",
+    "Decide which items must bring an engineer who is away back to the computer now. Page for two reasons only. blocked: a person asked them something and waits (a DM or mention that asks or requests, a reply in a thread where they have an open wait or draft, or an ask repeated). incident: an alert that is real and theirs (still firing, repeating, critical, or touching the repo of a PR they merged recently or an open ticket, listed below). Never page thanks, FYI, bot posts or a one-off routine alert. Write ask and now so the engineer knows what to do without opening anything.",
   watchFor: "3h",
   theme: "system",
   layout: DEFAULT_LAYOUT,

@@ -14,42 +14,37 @@ import { DocketError } from "./util.ts";
 
 export const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"];
 
-const NOT_TOOLS = [
-  "file_import_refs",
-  "away_remove",
-  "away_test",
-  "pair",
-  "unpair",
-  "find",
-  "pin",
-  "config",
-  "config_set",
-  "sync",
-  "sync_status",
-  "gate",
-  "gate_reopen",
-  "draft_send_at",
-  "draft_drop",
-  "draft_restore",
-  "wait_unpinged",
-  "wait_drop",
-  "import",
-  "item_ignore",
-  "item_unignore",
-  "item_answer",
-  "item_unanswer",
-  "restore",
-  "skip_repos_from_query",
-  "slack_add",
-  "source_remove",
-  "source_set",
-  "ticket_delete",
-  "ticket_merge",
+export const TOOL_NAMES = [
+  "plate",
+  "ticket",
+  "note",
+  "search",
+  "day",
+  "sources",
+  "done",
+  "later",
+  "drop",
+  "reopen",
+  "start",
+  "ticket_new",
+  "ticket_set",
+  "step",
+  "log",
+  "note_save",
+  "draft_save",
+  "wait_add",
+  "ask",
+  "attach",
+  "item_put",
+  "fetch",
+  "source_status",
+  "match",
+  "backup",
 ];
-const HUMAN_FIELDS: Record<string, string[]> = { match: ["answer"] };
+const HIDDEN_FIELDS: Record<string, string[]> = { match: ["answer"], plate: ["agent", "hook"] };
 
 const INSTRUCTIONS =
-  "docket keeps the engineer's tickets, steps, drafts, waits and items from sources. Cold start: brief, then board or ticket. Write as you work: log what changed, ticket_set next (and gate, a yes/no question ending in ?, when a human must decide; options go in the ticket, not the gate; a standing rule is not a gate), link every PR, thread or doc; step_start when work on a step begins (a step waiting on review or merge is still doing), step_done when it is done. State fields are one line each. A ticket's documents (plans, reports, data) are files: files gives the folder; read and edit them there with your own file tools, never through docket. Never answer a gate, a draft match or an item question for the human.";
+  "docket keeps the engineer's tickets, steps, drafts, waits and items from sources. Cold start: plate (everything open, by group, one read); one ticket: ticket. Act on a row by the id plate shows: done, later, drop, reopen, start (item 1913, wait 13, ENG-42#3, ENG-42/<draft label>); each answers with the row's new line. Write as you work: log what changed (with url to link a PR, thread or doc), ticket_set next (and gate, a yes/no question ending in ?, when a human must decide; gate \"\" clears it), step to add or date a step (on: a day for anything with no other row). State fields are one line each. A ticket's documents are files in its folder (ticket shows it); read and edit them with your own file tools. Never answer a gate, a draft match or an item question for the human.";
 
 class RpcError extends Error {
   code: number;
@@ -67,11 +62,15 @@ function fieldsOf(route: Route): Fields {
     params(route.path).map((name) => [name, { type: "string", required: true, about: PATH_ABOUT[name] ?? name }]),
   );
   const own = { ...(route.query ?? {}), ...(route.body ?? {}) };
-  for (const name of HUMAN_FIELDS[route.name] ?? []) delete own[name];
+  for (const name of HIDDEN_FIELDS[route.name] ?? []) delete own[name];
   return { ...path, ...own };
 }
 
-export const TOOLS = ROUTES.filter((r) => !NOT_TOOLS.includes(r.name));
+export const TOOLS = TOOL_NAMES.map((name) => {
+  const route = ROUTES.find((r) => r.name === name);
+  if (route === undefined) throw new Error(`no route ${name}`);
+  return route;
+});
 
 function annotations(route: Route): Record<string, boolean> {
   if (route.method === "GET") return { readOnlyHint: true, openWorldHint: false };

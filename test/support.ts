@@ -1,0 +1,192 @@
+import { DatabaseSync } from "node:sqlite";
+import { params, ROUTES } from "../src/api.ts";
+import type { DraftRow, EventRow, ItemRow, WaitRow } from "../src/db.ts";
+import { itemLine } from "../src/items.ts";
+import { listSteps, stepLine } from "../src/steps.ts";
+import { cut, nowTs } from "../src/util.ts";
+
+export type Target = { url: string; token: string };
+
+function read<T>(dbFile: string, work: (db: DatabaseSync) => T): T {
+  const db = new DatabaseSync(dbFile, { readOnly: true });
+  try {
+    return work(db);
+  } finally {
+    db.close();
+  }
+}
+
+function rows<T>(db: DatabaseSync, sql: string, ...args: (string | number)[]): T[] {
+  return db.prepare(sql).all(...args) as unknown as T[];
+}
+
+function flag(flags: string[], name: string): string | undefined {
+  const i = flags.indexOf(name);
+  return i === -1 ? undefined : flags[i + 1];
+}
+
+export function itemsText(dbFile: string, now: Date, flags: string[] = []): string {
+  return read(dbFile, (db) => {
+    const where: string[] = [];
+    const args: string[] = [];
+    if (!flags.includes("--all")) {
+      where.push("closed_at IS NULL", "(snoozed_until IS NULL OR snoozed_until <= ?)");
+      args.push(now.toISOString());
+    }
+    if (flags.includes("--needs-me")) where.push("needs_me = 1");
+    const source = flag(flags, "--source");
+    if (source !== undefined) {
+      where.push("source = ?");
+      args.push(source);
+    }
+    const ticket = flag(flags, "--ticket");
+    if (ticket !== undefined) {
+      where.push("ticket_id = ?");
+      args.push(ticket);
+    }
+    const found = rows<ItemRow>(
+      db,
+      `SELECT * FROM item ${where.length > 0 ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY needs_me DESC, changed_at DESC, id DESC`,
+      ...args,
+    );
+    return found.map(itemLine).join("\n") || "no items";
+  });
+}
+
+export function draftsText(dbFile: string, owner?: string): string {
+  return read(dbFile, (db) => {
+    if (owner === undefined) {
+      const open = rows<DraftRow>(db, "SELECT * FROM draft WHERE status = 'draft' ORDER BY ticket_id, item, label");
+      return (
+        open
+          .map((d) =>
+            [d.ticket_id ?? d.item, d.label, d.ticket_id === null ? null : d.item, cut(d.body.split("\n")[0] ?? "", 80)]
+              .filter((p) => p !== null)
+              .join(" | "),
+          )
+          .join("\n") || "no open drafts"
+      );
+    }
+    const byTicket = rows<{ id: string }>(db, "SELECT id FROM ticket WHERE id = ?", owner).length > 0;
+    const found = byTicket
+      ? rows<DraftRow>(db, "SELECT * FROM draft WHERE ticket_id = ? ORDER BY id", owner)
+      : rows<DraftRow>(
+          db,
+          "SELECT * FROM draft WHERE item = ? ORDER BY id",
+          owner.replace(/#.*$/, "").replace(/\/+$/, ""),
+        );
+    return (
+      found
+        .map((d) => {
+          const comments =
+            rows<{ n: number }>(db, "SELECT count(*) AS n FROM draft_comment WHERE draft_id = ?", d.id)[0]?.n ?? 0;
+          const pending =
+            d.status !== "draft" && d.status !== "dropped" && d.sent_text === null ? "wording pending" : null;
+          const review =
+            comments === 0 ? d.verdict : `${d.verdict ?? "review"}, ${comments} comment${comments === 1 ? "" : "s"}`;
+          return [
+            d.label,
+            d.status,
+            d.channel,
+            byTicket ? d.item : d.ticket_id,
+            review,
+            d.posted_at,
+            pending,
+            d.match_ref === null ? null : "match proposed",
+          ]
+            .filter((p) => p !== null && p !== "")
+            .join(" | ");
+        })
+        .join("\n") || "no drafts"
+    );
+  });
+}
+
+export function eventsText(dbFile: string, ticket: string, flags: string[] = []): string {
+  const n = Number(flag(flags, "-n") ?? "20");
+  const full = flags.includes("--full");
+  return read(dbFile, (db) => {
+    const found = rows<EventRow>(
+      db,
+      "SELECT * FROM event WHERE ticket_id = ? ORDER BY ts DESC, id DESC LIMIT ?",
+      ticket,
+      n,
+    );
+    return (
+      found
+        .map((e) => {
+          const text = e.kind === "answer" ? e.text.replace("\n", " → ") : e.text;
+          return `${e.ts} [${e.kind}] ${full ? text : cut(text, 120)}`;
+        })
+        .join("\n") || "no events"
+    );
+  });
+}
+
+export function stepsText(dbFile: string, ticket: string): string {
+  return read(dbFile, (db) => listSteps(db, ticket).map(stepLine).join("\n") || "no steps");
+}
+
+export function waitsText(dbFile: string, now: Date): string {
+  const shown = (iso: string) => nowTs(new Date(iso), "Asia/Tokyo");
+  const open = waitsOpen(dbFile);
+  return (
+    open
+      .map((w) =>
+        [
+          `#${w.id} ${w.ticket_id}`,
+          w.who,
+          `asked ${shown(w.asked_at)}`,
+          w.ping_after === null
+            ? null
+            : w.ping_after <= now.toISOString()
+              ? "ping now"
+              : `ping after ${shown(w.ping_after)}`,
+          w.url,
+        ]
+          .filter((p) => p !== null)
+          .join(" | "),
+      )
+      .join("\n") || "no open waits"
+  );
+}
+
+export function waitsOpen(dbFile: string): WaitRow[] {
+  return read(dbFile, (db) => rows<WaitRow>(db, "SELECT * FROM wait WHERE closed_at IS NULL ORDER BY asked_at, id"));
+}
+
+export async function human(
+  target: Target,
+  name: string,
+  args: Record<string, unknown> = {},
+): Promise<{ status: number; text: string }> {
+  const route = ROUTES.find((r) => r.name === name);
+  if (route === undefined) throw new Error(`no route ${name}`);
+  const rest = { ...args };
+  let path = route.path;
+  for (const p of params(route.path)) {
+    path = path.replace(`{${p}}`, encodeURIComponent(String(rest[p])));
+    delete rest[p];
+  }
+  const url = new URL(`/api/v1${path}`, target.url);
+  const init: RequestInit = {
+    method: route.method,
+    headers: {
+      authorization: `Bearer ${target.token}`,
+      accept: "text/plain",
+      "content-type": "application/json",
+      "x-docket-actor": "human",
+    },
+  };
+  if (route.method === "GET") {
+    for (const [k, v] of Object.entries(rest)) url.searchParams.set(k, String(v));
+  } else init.body = JSON.stringify(rest);
+  const response = await fetch(url, init);
+  const text = await response.text();
+  if (response.ok) return { status: response.status, text };
+  try {
+    return { status: response.status, text: (JSON.parse(text) as { error: string }).error };
+  } catch {
+    return { status: response.status, text };
+  }
+}

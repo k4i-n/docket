@@ -1,9 +1,6 @@
 import { esc } from "./markdown.ts";
 
 export type Slice = { label: string; value: number; tone: string; href?: string };
-export type Day = { day: string; n: number; label?: string };
-
-const GAP = 1.2;
 
 function round(n: number): number {
   return Math.round(n * 100) / 100;
@@ -36,32 +33,6 @@ export function bar(pct: number): string {
   return `<span class="bar"><span style="width:${pct}%"></span></span>`;
 }
 
-export function arcs(slices: Slice[]): { start: number; length: number }[] {
-  const total = slices.reduce((sum, s) => sum + s.value, 0);
-  const shown = slices.filter((s) => s.value > 0).length;
-  const gap = shown > 1 ? GAP : 0;
-  let start = 0;
-  return slices.map((s) => {
-    const share = total === 0 ? 0 : (s.value / total) * 100;
-    const arc = { start: round(start), length: share === 0 ? 0 : round(Math.max(share - gap, 0.5)) };
-    start += share;
-    return arc;
-  });
-}
-
-export function donut(slices: Slice[], size: number, stroke: number): string {
-  const c = size / 2;
-  const r = round((size - stroke) / 2);
-  const parts = arcs(slices)
-    .map((a, i) => {
-      const s = slices[i];
-      if (s === undefined || a.length === 0) return "";
-      return `<circle class="arc tone-${s.tone}" cx="${c}" cy="${c}" r="${r}" pathLength="100" stroke-dasharray="${a.length} ${round(100 - a.length)}" stroke-dashoffset="${round(-a.start)}" transform="rotate(-90 ${c} ${c})"><title>${esc(`${s.label} ${s.value}`)}</title></circle>`;
-    })
-    .join("");
-  return `<svg class="donut" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" stroke-width="${stroke}"><circle class="track" cx="${c}" cy="${c}" r="${r}"/>${parts}</svg>`;
-}
-
 export function stack(slices: Slice[]): string {
   const total = slices.reduce((sum, s) => sum + s.value, 0);
   const parts = slices
@@ -85,22 +56,40 @@ export function legend(slices: Slice[]): string {
   return `<ul class="legend">${rows}</ul>`;
 }
 
-export function area(days: Day[], unit: string): string {
-  const max = Math.max(1, ...days.map((d) => d.n));
-  const step = days.length > 1 ? 100 / (days.length - 1) : 100;
-  const height = (d: Day) => round(5 + (d.n / max) * 85);
-  const only = days.length === 1 && days[0] !== undefined ? days[0] : null;
-  const line =
-    only === null
-      ? days.map((d, i) => `${round(i * step)},${round(100 - height(d))}`).join(" ")
-      : `0,${round(100 - height(only))} 100,${round(100 - height(only))}`;
-  const pad = only === null ? round(-step / 2) : 0;
-  const hits = days
-    .map(
-      (d) =>
-        `<span data-tip="${esc(`${d.label ?? d.day.slice(5)} · ${d.n} ${unit}`)}"><i style="bottom:${height(d)}%"></i></span>`,
-    )
+export type Part = { label: string; tone: string; n: number };
+export type Stacked = { label: string; parts: Part[] };
+
+export function bars(cols: Stacked[]): string {
+  const total = (c: Stacked) => c.parts.reduce((sum, p) => sum + p.n, 0);
+  const max = Math.max(1, ...cols.map(total));
+  const body = cols
+    .map((c) => {
+      const tip = [c.label, ...c.parts.filter((p) => p.n > 0).map((p) => `${p.label} ${p.n}`)].join(" · ");
+      const segs = c.parts
+        .filter((p) => p.n > 0)
+        .map((p) => `<i class="tone-${p.tone}" style="height:${round((p.n / max) * 100)}%"></i>`)
+        .join("");
+      return `<span data-tip="${esc(total(c) === 0 ? `${c.label} · none` : tip)}">${segs}</span>`;
+    })
     .join("");
-  const first = days[0] === undefined ? "" : (days[0].label ?? days[0].day.slice(5));
-  return `<div class="area"><div class="plot"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="area-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="fill-top"/><stop offset="1" class="fill-bottom"/></linearGradient></defs><polygon class="fill" points="0,100 ${line} 100,100"/><polyline class="line" points="${line}" vector-effect="non-scaling-stroke"/></svg><div class="hits" style="left:${pad}%;right:${pad}%">${hits}</div></div><div class="axis"><span>${esc(first)}</span><span>today</span></div></div>`;
+  const first = cols[0]?.label ?? "";
+  return `<div class="area bars"><div class="plot">${body}</div><div class="axis"><span>${esc(first)}</span><span>today</span></div></div>`;
+}
+
+export type Pair = { label: string; a: number; b: number };
+
+export function lines(points: Pair[], names: [string, string]): string {
+  const max = Math.max(1, ...points.flatMap((p) => [p.a, p.b]));
+  const step = points.length > 1 ? 100 / (points.length - 1) : 100;
+  const y = (n: number) => round(100 - (5 + (n / max) * 85));
+  const path = (pick: (p: Pair) => number) =>
+    points.length === 1 && points[0] !== undefined
+      ? `0,${y(pick(points[0]))} 100,${y(pick(points[0]))}`
+      : points.map((p, i) => `${round(i * step)},${y(pick(p))}`).join(" ");
+  const pad = points.length === 1 ? 0 : round(-step / 2);
+  const hits = points
+    .map((p) => `<span data-tip="${esc(`${p.label} · ${names[0]} ${p.a} · ${names[1]} ${p.b}`)}"></span>`)
+    .join("");
+  const first = points[0]?.label ?? "";
+  return `<div class="area lines"><div class="plot"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polyline class="line-a" points="${path((p) => p.a)}" vector-effect="non-scaling-stroke"/><polyline class="line-b" points="${path((p) => p.b)}" vector-effect="non-scaling-stroke"/></svg><div class="hits" style="left:${pad}%;right:${pad}%">${hits}</div></div><div class="axis"><span>${esc(first)}</span><span>today</span></div></div>`;
 }

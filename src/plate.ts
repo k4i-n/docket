@@ -1,0 +1,491 @@
+import { createHash } from "node:crypto";
+import { awayTrouble } from "./away.ts";
+import type { Ctx, Result } from "./commands.ts";
+import { asks, has, openTickets, priorityRank } from "./commands.ts";
+import {
+  all,
+  type DraftRow,
+  draftOwner,
+  type EventRow,
+  type ItemRow,
+  one,
+  type SourceRow,
+  type StepRow,
+  type Ticket,
+  type WaitRow,
+} from "./db.ts";
+import { folds, itemLabel, queued } from "./items.ts";
+import { cut, DocketError, nowIso, nowTs, shiftDate, startOfDayIso, today } from "./util.ts";
+
+export type GroupKey =
+  | "fix"
+  | "review"
+  | "reply"
+  | "due"
+  | "decide"
+  | "doing"
+  | "dated"
+  | "next"
+  | "tidy"
+  | "later"
+  | "todo";
+export type RowKind = "item" | "draft" | "match" | "wait" | "gate" | "step" | "ticket";
+
+export const GROUPS: { key: GroupKey; label: string }[] = [
+  { key: "fix", label: "Fix now" },
+  { key: "review", label: "Review" },
+  { key: "reply", label: "Reply" },
+  { key: "due", label: "Due" },
+  { key: "decide", label: "Decide" },
+  { key: "doing", label: "Doing" },
+  { key: "dated", label: "Dated" },
+  { key: "next", label: "Next" },
+  { key: "tidy", label: "Fix ticket" },
+  { key: "later", label: "Later" },
+  { key: "todo", label: "To do" },
+];
+export const NEED_GROUPS: GroupKey[] = ["fix", "review", "reply", "due", "decide"];
+const NEXT_PRIORITIES = ["urgent", "high"];
+const TIDY_FIELDS = ["status", "next", "owner"] as const;
+const FINISHED_PR = ["merged", "closed"];
+const FIX_PR = /change|fail|approved|comment/i;
+const STALE_MS = 6 * 3_600_000;
+const MAX_TITLE = 120;
+const MAX_FROM_YOU = 8;
+const MARK_DAYS = 7;
+const AGENT = /^[A-Za-z0-9._:-]{1,120}$/;
+const ANY_AGENT = "any";
+
+export type PlateRow = {
+  key: string;
+  id: string;
+  group: GroupKey;
+  kind: RowKind;
+  ticket: string | null;
+  text: string;
+  since: string;
+  fresh: boolean;
+};
+
+export type Plate = {
+  at: string;
+  need: number;
+  rows: PlateRow[];
+  also: string[];
+  fromYou: EventRow[];
+};
+
+type Mark = { at: string; event: number; rows: Record<string, string> };
+type Draft = Omit<PlateRow, "fresh">;
+
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
+
+function itemGroup(i: ItemRow): GroupKey | null {
+  if (i.kind === "alert") return "fix";
+  if (i.kind === "pr") return FIX_PR.test(i.state ?? "") || i.needs_me === 1 ? "fix" : null;
+  if (i.kind === "review_request") return "review";
+  return i.needs_me === 1 ? "reply" : null;
+}
+
+function itemText(ctx: Ctx, i: ItemRow, drafts: DraftRow[]): string {
+  const plain = i.state === null || i.state === "open" || i.state === "mention";
+  const folded = i.kind === "alert" ? folds(ctx.db, i) : null;
+  return [
+    itemLabel(i, MAX_TITLE),
+    i.paged_at === null ? null : `paged ${shown(ctx, i.paged_at)}`,
+    folded === null ? null : `×${folded.count}, last ${shown(ctx, folded.last)}`,
+    plain ? null : i.state,
+    i.ask === null ? null : `${i.ask} ${i.ask_answer ?? "(no answer yet)"}`,
+    ...drafts.map((d) => `draft "${d.label}"${d.send_at === null ? "" : ` send ${shown(ctx, d.send_at)}`}`),
+  ]
+    .filter((p) => p !== null)
+    .join(" · ");
+}
+
+export function shown(ctx: Ctx, iso: string): string {
+  const ts = nowTs(new Date(iso), ctx.config.timezone);
+  const day =
+    ts.slice(0, 10) === today(ctx.now, ctx.config.timezone)
+      ? ""
+      : `${Number(ts.slice(5, 7))}/${Number(ts.slice(8, 10))} `;
+  return `${day}${ts.slice(11)}`;
+}
+
+function shortDate(date: string): string {
+  return `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
+}
+
+export function draftId(d: DraftRow): string {
+  return `${draftOwner(d)}/${d.label}`;
+}
+
+export function stepId(s: Pick<StepRow, "ticket_id" | "n">): string {
+  return `${s.ticket_id}#${s.n}`;
+}
+
+function draftText(ctx: Ctx, d: DraftRow): string {
+  return [`Send "${d.label}"`, d.channel, d.verdict, d.send_at === null ? null : `send ${shown(ctx, d.send_at)}`]
+    .filter((p) => p !== null && p !== "")
+    .join(" · ");
+}
+
+function openItems(ctx: Ctx): ItemRow[] {
+  return all<ItemRow>(
+    ctx.db,
+    `SELECT * FROM item WHERE closed_at IS NULL AND ignored IS NULL
+       AND (needs_me = 1 OR (kind = 'pr' AND coalesce(state, '') NOT IN (${FINISHED_PR.map(() => "?").join(", ")})))
+     ORDER BY first_seen, id`,
+    ...FINISHED_PR,
+  );
+}
+
+function sourcesOn(ctx: Ctx): string[] {
+  const fetched = Object.keys(ctx.config.fetch).filter((k) => ctx.config.fetch[k] === true);
+  const scripts = all<{ name: string }>(ctx.db, "SELECT name FROM script_source WHERE enabled = 1").map((r) => r.name);
+  return [...fetched, ...scripts];
+}
+
+function sourceTrouble(ctx: Ctx): string[] {
+  const on = new Set(sourcesOn(ctx));
+  const rows = all<SourceRow>(ctx.db, "SELECT * FROM source ORDER BY name");
+  const stale = ctx.now.getTime() - STALE_MS;
+  return rows
+    .filter((s) => on.has(s.name))
+    .flatMap((s) => {
+      if (s.last_error !== null) return [`source ${s.name} failing: ${cut(s.last_error, 80)}`];
+      if (Date.parse(s.last_sync) < stale) return [`source ${s.name} stale since ${shown(ctx, s.last_sync)}`];
+      return [];
+    });
+}
+
+function readMark(ctx: Ctx, agent: string): Mark | null {
+  const own = one<{ value: string }>(ctx.db, "SELECT value FROM meta WHERE key = ?", `plate:${agent}`)?.value;
+  const latest =
+    own ??
+    one<{ value: string }>(
+      ctx.db,
+      "SELECT value FROM meta WHERE key LIKE 'plate:%' ORDER BY json_extract(value, '$.at') DESC LIMIT 1",
+    )?.value;
+  return latest === undefined ? null : (JSON.parse(latest) as Mark);
+}
+
+function saveMark(ctx: Ctx, agent: string, rows: PlateRow[]): void {
+  const top = one<{ id: number | null }>(ctx.db, "SELECT max(id) AS id FROM event")?.id ?? 0;
+  const mark: Mark = { at: nowIso(ctx.now), event: top, rows: Object.fromEntries(rows.map((r) => [r.key, print(r)])) };
+  const stale = new Date(ctx.now.getTime() - MARK_DAYS * 86_400_000).toISOString();
+  ctx.db
+    .prepare("INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+    .run(`plate:${agent}`, JSON.stringify(mark));
+  ctx.db.prepare("DELETE FROM meta WHERE key LIKE 'plate:%' AND json_extract(value, '$.at') < ?").run(stale);
+}
+
+function print(r: Pick<PlateRow, "group" | "text">): string {
+  return createHash("sha1").update(`${r.group} ${r.text}`).digest("hex").slice(0, 10);
+}
+
+function fresh(mark: Mark | null, r: Draft): boolean {
+  if (mark === null) return false;
+  if (mark.rows[r.key] !== print(r)) return true;
+  return r.kind === "item" && r.since > mark.at;
+}
+
+function ticketOrder(ctx: Ctx, tickets: Ticket[]): (id: string | null) => number {
+  const dirs = ctx.config.openDirs;
+  const sorted = [...tickets].sort(
+    (a, b) =>
+      priorityRank(a.tracker_priority) - priorityRank(b.tracker_priority) ||
+      dirs.indexOf(a.dir ?? "") - dirs.indexOf(b.dir ?? "") ||
+      (a.position ?? Number.MAX_SAFE_INTEGER) - (b.position ?? Number.MAX_SAFE_INTEGER) ||
+      a.id.localeCompare(b.id),
+  );
+  const place = new Map(sorted.map((t, n) => [t.id, n]));
+  return (id) => (id === null ? sorted.length : (place.get(id) ?? sorted.length));
+}
+
+function firstOpenStep(ctx: Ctx, id: string): StepRow | undefined {
+  return one<StepRow>(
+    ctx.db,
+    "SELECT * FROM step WHERE ticket_id = ? AND done_at IS NULL AND dropped_at IS NULL ORDER BY pos, n LIMIT 1",
+    id,
+  );
+}
+
+export function buildPlate(ctx: Ctx, options: { all?: boolean; agent?: string | null } = {}): Plate {
+  const now = nowIso(ctx.now);
+  const endOfToday = startOfDayIso(shiftDate(today(ctx.now, ctx.config.timezone), 1), ctx.config.timezone);
+  const tickets = openTickets(ctx);
+  const open = new Set(tickets.map((t) => t.id));
+  const [doingDir, todoDir] = ctx.config.taskDirs;
+  const rows: Draft[] = [];
+  const later = { items: 0, drafts: 0, waits: 0, steps: 0, today: 0 };
+  const day = today(ctx.now, ctx.config.timezone);
+
+  const drafts = all<DraftRow>(ctx.db, "SELECT * FROM draft WHERE status = 'draft' AND internal = 0 ORDER BY id");
+  const items = openItems(ctx);
+  const listedItems = new Set<string>();
+  for (const i of items) {
+    const base = itemGroup(i);
+    if (base === null) continue;
+    const waiting = queued(i);
+    const group = waiting ? "doing" : base;
+    if (i.snoozed_until !== null && i.snoozed_until > now) {
+      later.items++;
+      if (i.snoozed_until < endOfToday) later.today++;
+      if (options.all) rows.push(itemRow(ctx, i, "later", [], `until ${shown(ctx, i.snoozed_until)}`));
+      continue;
+    }
+    if (waiting) {
+      rows.push(itemRow(ctx, i, group, [], "queued"));
+      continue;
+    }
+    const own = drafts.filter((d) => d.match_ref === null && d.item !== null && (d.item === i.ref || d.item === i.url));
+    for (const key of [i.ref, i.url]) if (key !== null) listedItems.add(key);
+    rows.push(itemRow(ctx, i, group, own, null));
+  }
+
+  for (const d of drafts) {
+    if (d.match_ref !== null) {
+      rows.push({
+        key: `match-${draftOwner(d)}-${d.label}`,
+        id: draftId(d),
+        group: "decide",
+        kind: "match",
+        ticket: d.ticket_id,
+        text: `Sent? "${cut(d.match_text ?? "", 80)}" as draft "${d.label}"`,
+        since: d.posted_at ?? d.updated_at ?? now,
+      });
+      continue;
+    }
+    if (d.item !== null && listedItems.has(d.item)) continue;
+    const waiting = d.send_at !== null && d.send_at > now;
+    if (waiting) later.drafts++;
+    if (waiting && !options.all) continue;
+    rows.push({
+      key: `send-${draftOwner(d)}-${d.label}`,
+      id: draftId(d),
+      group: waiting ? "later" : "due",
+      kind: "draft",
+      ticket: d.ticket_id,
+      text: draftText(ctx, d),
+      since: d.send_at !== null && !waiting ? d.send_at : (d.updated_at ?? d.created_at ?? now),
+    });
+  }
+
+  for (const w of all<WaitRow>(ctx.db, "SELECT * FROM wait WHERE closed_at IS NULL ORDER BY asked_at, id")) {
+    const due = w.ping_after !== null && w.ping_after <= now;
+    if (!due) later.waits++;
+    if (!due && !options.all) continue;
+    rows.push({
+      key: `wait-${w.id}`,
+      id: `wait ${w.id}`,
+      group: due ? "due" : "later",
+      kind: "wait",
+      ticket: w.ticket_id,
+      text: [
+        `Ping ${w.who}`,
+        `asked ${shown(ctx, w.asked_at)}`,
+        due || w.ping_after === null ? null : `ping ${shown(ctx, w.ping_after)}`,
+        w.url,
+      ]
+        .filter((p) => p !== null)
+        .join(" · "),
+      since: due ? (w.ping_after ?? w.asked_at) : w.asked_at,
+    });
+  }
+
+  for (const t of tickets) {
+    if (!asks(t.gate)) continue;
+    rows.push({
+      key: `gate-${t.id}`,
+      id: `gate ${t.id}`,
+      group: "decide",
+      kind: "gate",
+      ticket: t.id,
+      text: t.gate,
+      since: t.updated_at ?? now,
+    });
+  }
+
+  for (const s of all<StepRow>(
+    ctx.db,
+    "SELECT * FROM step WHERE started_at IS NOT NULL AND done_at IS NULL AND dropped_at IS NULL ORDER BY ticket_id, pos",
+  )) {
+    if (!open.has(s.ticket_id)) continue;
+    rows.push({
+      key: `step-${s.ticket_id}-${s.n}`,
+      id: stepId(s),
+      group: "doing",
+      kind: "step",
+      ticket: s.ticket_id,
+      text: s.title,
+      since: s.started_at ?? now,
+    });
+  }
+
+  for (const s of all<StepRow>(
+    ctx.db,
+    `SELECT * FROM step WHERE on_date IS NOT NULL AND done_at IS NULL AND dropped_at IS NULL AND started_at IS NULL
+     ORDER BY on_date, ticket_id, pos`,
+  )) {
+    if (!open.has(s.ticket_id)) continue;
+    const due = (s.on_date ?? "") <= day;
+    if (!due) later.steps++;
+    if (!due && !options.all) continue;
+    const when = s.on_date === day ? "" : ` · ${shortDate(s.on_date ?? "")}`;
+    rows.push({
+      key: `step-${s.ticket_id}-${s.n}`,
+      id: stepId(s),
+      group: due ? "dated" : "later",
+      kind: "step",
+      ticket: s.ticket_id,
+      text: `${s.title}${when}`,
+      since: s.on_date ?? s.created_at,
+    });
+  }
+
+  let todoHidden = 0;
+  for (const t of tickets) {
+    const missing = TIDY_FIELDS.filter((f) => !has(t[f]));
+    const inScope = t.dir === doingDir || t.dir === todoDir;
+    if (inScope && missing.length > 0) {
+      rows.push({
+        key: `tidy-${t.id}`,
+        id: t.id,
+        group: "tidy",
+        kind: "ticket",
+        ticket: t.id,
+        text: `missing ${missing.join(", ")} · ${cut(t.title ?? "", 80)}`,
+        since: t.updated_at ?? now,
+      });
+    }
+    const listed =
+      t.dir === doingDir || (t.dir === todoDir && NEXT_PRIORITIES.includes((t.tracker_priority ?? "").toLowerCase()));
+    if (t.dir === todoDir && !listed) todoHidden++;
+    if (t.dir === todoDir && !listed && !options.all) continue;
+    if (t.dir !== doingDir && t.dir !== todoDir) continue;
+    const step = has(t.next) ? undefined : firstOpenStep(ctx, t.id);
+    const text = has(t.next) ? t.next : step === undefined ? null : `step ${step.n}: ${step.title}`;
+    if (text === null) continue;
+    rows.push({
+      key: `next-${t.id}`,
+      id: t.id,
+      group: listed ? "next" : "todo",
+      kind: "ticket",
+      ticket: t.id,
+      text,
+      since: t.updated_at ?? now,
+    });
+  }
+
+  const order = ticketOrder(ctx, tickets);
+  const groupIndex = (g: GroupKey) => GROUPS.findIndex((x) => x.key === g);
+  rows.sort(
+    (a, b) =>
+      groupIndex(a.group) - groupIndex(b.group) ||
+      order(a.ticket) - order(b.ticket) ||
+      a.since.localeCompare(b.since) ||
+      a.key.localeCompare(b.key),
+  );
+
+  const agent = options.agent === undefined ? ANY_AGENT : options.agent;
+  if (agent !== null && !AGENT.test(agent))
+    throw new DocketError("agent must be a session id: letters, digits, . _ : -");
+  const mark = agent === null ? null : readMark(ctx, agent);
+  const marked = rows.map((r) => ({ ...r, fresh: fresh(mark, r) }));
+  const fromYou =
+    mark === null
+      ? []
+      : all<EventRow>(ctx.db, "SELECT * FROM event WHERE source = 'human' AND id > ? ORDER BY id", mark.event);
+  if (agent !== null) saveMark(ctx, agent, marked);
+
+  const toMatch =
+    one<{ n: number }>(ctx.db, "SELECT count(*) AS n FROM item WHERE state = 'sent' AND closed_at IS NULL")?.n ?? 0;
+  const laterParts = [
+    later.items > 0 ? plural(later.items, "snoozed item") : null,
+    later.drafts > 0 ? plural(later.drafts, "draft") : null,
+    later.waits > 0 ? plural(later.waits, "wait") : null,
+    later.steps > 0 ? plural(later.steps, "dated step") : null,
+  ].filter((p) => p !== null);
+  const also = [
+    ...(options.all || todoHidden === 0 ? [] : [`${plural(todoHidden, "To do ticket")} not listed (all: true)`]),
+    ...(options.all || laterParts.length === 0 ? [] : [`later: ${laterParts.join(", ")} (all: true)`]),
+    ...(later.today > 0 ? [`${later.today} snoozed back today`] : []),
+    ...sourceTrouble(ctx),
+    ...awayTrouble(ctx),
+    ...(toMatch > 0 ? [`${plural(toMatch, "sent message")} to match (sources)`] : []),
+  ];
+  return {
+    at: now,
+    need: marked.filter((r) => NEED_GROUPS.includes(r.group)).length,
+    rows: marked,
+    also,
+    fromYou,
+  };
+}
+
+function itemRow(ctx: Ctx, i: ItemRow, group: GroupKey, drafts: DraftRow[], extra: string | null): Draft {
+  const text = itemText(ctx, i, drafts);
+  return {
+    key: `item-${i.id}`,
+    id: `item ${i.id}`,
+    group,
+    kind: "item",
+    ticket: i.ticket_id,
+    text: extra === null ? text : `${text} · ${extra}`,
+    since: i.changed_at,
+  };
+}
+
+export function rowLine(r: Pick<PlateRow, "id" | "kind" | "ticket" | "text"> & { fresh?: boolean }): string {
+  const ticket = r.ticket !== null && (r.kind === "item" || r.kind === "wait") ? `  ${r.ticket}` : "";
+  return `${r.id}${r.fresh ? "  new" : ""}${ticket}  ${r.text}`;
+}
+
+export function plateText(ctx: Ctx, p: Plate): string {
+  const fresh = p.rows.filter((r) => r.fresh).length;
+  const head = [`plate ${shown(ctx, p.at)}`, `${p.need} need you`, ...(fresh > 0 ? [`${fresh} new`] : [])].join(" · ");
+  const lines = [head];
+  if (p.fromYou.length > 0) {
+    lines.push("From you:");
+    lines.push(...p.fromYou.slice(-MAX_FROM_YOU).map((e) => `  ${e.ts.slice(11)} ${e.ticket_id ?? "-"} ${e.text}`));
+  }
+  for (const g of GROUPS) {
+    const mine = p.rows.filter((r) => r.group === g.key);
+    if (mine.length === 0) continue;
+    lines.push(`${g.label} ${mine.length}`, ...mine.map((r) => `  ${rowLine(r)}`));
+  }
+  if (p.rows.length === 0) lines.push("Nothing open.");
+  if (p.also.length > 0) lines.push(`Also: ${p.also.join(" · ")}`);
+  return lines.join("\n");
+}
+
+export function plate(ctx: Ctx, options: { all?: boolean; agent?: string } = {}): Result {
+  const p = buildPlate(ctx, options);
+  return {
+    text: plateText(ctx, p),
+    json: {
+      at: p.at,
+      need: p.need,
+      groups: GROUPS.map((g) => ({ ...g, rows: p.rows.filter((r) => r.group === g.key) })).filter(
+        (g) => g.rows.length > 0,
+      ),
+      also: p.also,
+      from_you: p.fromYou,
+    },
+  };
+}
+
+export function freshText(ctx: Ctx, agent: string, start: boolean): string {
+  const p = buildPlate(ctx, { agent });
+  const fresh = p.rows.filter((r) => r.fresh);
+  if (!start && fresh.length === 0 && p.fromYou.length === 0) return "";
+  const head = start
+    ? `docket plate: ${p.need} need you${fresh.length > 0 ? `, ${fresh.length} new` : ""}. The docket plate tool has the rest.`
+    : "docket, new since your last look:";
+  const you = p.fromYou.slice(-MAX_FROM_YOU).map((e) => `  you: ${e.text}${e.ticket_id ? ` ${e.ticket_id}` : ""}`);
+  const rows = fresh.slice(0, MAX_FROM_YOU).map((r) => `  ${rowLine({ ...r, fresh: false })}`);
+  const more = fresh.length > MAX_FROM_YOU ? [`  (+${fresh.length - MAX_FROM_YOU} more)`] : [];
+  return [head, ...you, ...rows, ...more].join("\n");
+}

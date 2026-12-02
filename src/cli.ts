@@ -30,46 +30,25 @@ export type Io = {
 };
 
 const USAGE = `usage: docket <command> [args] [--json] [--db <path>]
-read:   ticket <id> | board [regex] | next | gates | changed --since <YYYY-MM-DD|yesterday|today>
-        search <query> [-n 10] | events <id> [-n 20] [--full] | notes <id> | note-show <id> <title>
-        drafts [id] | draft-show <id> <label> | day [date] [--full] | lint | config [key]
-        items [--needs-me] [--source <s>] [--ticket <id>] [--all] | waits [--due] | sources | brief
-        steps <id> | files <id>
-write:  set <id> <field> <value> | log <id> <text> [--kind log] [--source agent] [--ref <url>] [--question <q>]
-        note <id> <title> (--file <path> | --stdin) [--kind detail] | note-rm <id> <title> | note-mv <id> <title> <new title>
+read:   plate [--all] | ticket <id> [-n <log lines>] [--full] [--draft <label>] | note <id> <title>
+        search <words> [-n 10] | day [YYYY-MM-DD|yesterday] | sources
+rows:   done <row id> [--file <sent text> | --stdin] [--ref <permalink>] [--channel <c>] [--at <when>] [--evidence <url>] [--answer <reply>]
+        later <row id> [--for 1d] | drop <row id> [--why <text>] | reopen <row id> | start <row id>
+        (row ids as plate shows them: item 1913, wait 13, ENG-42#3, ENG-42/<draft label>)
+write:  ticket-new <id> <title> [--dir todo] | set <id> <field> <value> [<field> <value> ...]
+        (fields: title status repo worktree branch gate next owner priority updated dir order rename)
+        step add <id> <title> [--after <n>] [--date <day>] | step edit <id> <n> [title] [--after <n>] [--date <day>]
+        log <id> [text] [--kind log] [--ref <url>] [--question <q>] | note-save <id> <title> (--file <path> | --stdin)
         draft <id | item url> <label> (--file <path> | --stdin) [--channel <c>] [--send-at <when>] [--item <url>]
         [--verdict approve|request_changes|comment] [--comments <json file of [{path, line, body}]>] [--internal]
-        draft-rm <id> <label> (unsent only) | draft-drop <id> <label> | draft-restore <id> <label> | draft-mv <id> <label> <new label>
-        draft-later <id> <label> [--for 1h|tomorrow|tomorrow 12:00]
-        match <id> <label> --ref <url> (--file | --stdin) | match <id> <label> (yes | no)
-        posted <id> <label> [--at <when>] [--channel <c>] [--answer <text>] [--ref <url>] [--file | --stdin] | unposted <id> <label>
-        link <id> <url> [--kind <k>] [--title <t>]
-        item put --stdin | item close <item>... | item snooze <item> [--for 1d|tomorrow] | item reopen <item> | item attach <item> <id> | item detach <item>
-        item ignore <item> | item unignore <item> | item ask <item> <question> | item answer <item> (yes | no) | item unanswer <item>
-        wait <id> <who> <url> [--ping-after 1d] | wait close <wait | url> | wait pinged <wait> [--for 1d|tomorrow] | wait reopen <wait> | wait drop <wait>
-        wait edit <wait> [--who <w>] [--ping-after 1d]
-        source <name> [--cursor <c>] [--error <text>] | fetch [source]
-        source add <name> --every 5m -- <program> [args] | source remove <name>
-        source set <name> [--on | --off] [--every 5m] [--section <title>]
-        slack add <workspace> | slack remove <workspace>
-        moved --as <session id> [--start] | moved --hook (reads a Claude Code hook's JSON on stdin)
-        record-gate --hook (Stop hook: blocks a session that ran a recordActions command and wrote nothing to docket after)
-        record --hook (PostToolUse hook: links the PR a recordActions command printed to the one ticket on the current branch)
-        step add <id> <title> [--at <n>] | step start <id> <n> | step done <id> <n> [--evidence <url>]
-        step edit <id> <n> <title> | step undo <id> <n> | step rm <id> <n>
-        day set <date> (--file <path> | --stdin) [--rev <rev>] | ticket-new <id> <title> [--dir todo]
-        plan add <text> [--ref "<kind>:<id> ..."] [--time HH:MM] [--at <n>] [--date <d>]
-        plan edit <n> [text] [--ref <refs>] [--time HH:MM] | plan move <n> <to> | plan done <n> | plan undo <n>
-        plan drop <n> <why> (each plan command takes --date <d>, default today)
-        move <id> <dir> | rename <id> <new id> | merge <id> <into id> | ticket-delete <id>
-        order <id> <place | -> | gate <id> (yes | no)
-        file add <id> <src> [--as <path>] [--move] | file rm <id> <path>
-        file import-refs --from <root> [--apply] (moves the plan files notes point at into their tickets)
-        config <key> <json>
-backup: backup | backups | restore <name>
-import: import --root <dir> [--apply]
+        wait <id> <who> <url> [--ping-after 1d] | ask <item> <question> | attach <item> [ticket]
+sync:   item put --stdin | fetch [source] | source <name> [--cursor <c>] [--error <text>]
+        match <id> <label> --ref <url> (--file | --stdin) | backup
+setup:  config [key] [json] | source add <name> --every 5m -- <program> [args] | source remove <name>
+        source set <name> [--on | --off] [--every 5m] [--section <title>] | slack add|remove <workspace>
+        backups | restore <name> | import --root <dir> [--apply] | file import-refs --from <root> [--apply]
 serve:  serve [--port 7420] [--lan-host <name>.local] | service install [--port 7420] [--lan-host <name>.local] | service status | service uninstall
-        mcp-headers (the Authorization header for an MCP client's headersHelper)`;
+hooks:  plate --hook | record-gate --hook | record --hook | mcp-headers`;
 
 const OPTIONS = {
   json: { type: "boolean" },
@@ -81,20 +60,15 @@ const OPTIONS = {
   kind: { type: "string" },
   source: { type: "string" },
   ref: { type: "string" },
-  rev: { type: "string" },
   file: { type: "string" },
   channel: { type: "string" },
   item: { type: "string" },
   verdict: { type: "string" },
   comments: { type: "string" },
   at: { type: "string" },
-  answer: { type: "string" },
   question: { type: "string" },
-  title: { type: "string" },
-  "needs-me": { type: "boolean" },
   internal: { type: "boolean" },
   all: { type: "boolean" },
-  ticket: { type: "string" },
   "ping-after": { type: "string" },
   "send-at": { type: "string" },
   every: { type: "string" },
@@ -102,22 +76,20 @@ const OPTIONS = {
   off: { type: "boolean" },
   section: { type: "string" },
   as: { type: "string" },
-  start: { type: "boolean" },
-  move: { type: "boolean" },
   from: { type: "string" },
   hook: { type: "boolean" },
-  due: { type: "boolean" },
   cursor: { type: "string" },
   error: { type: "string" },
   evidence: { type: "string" },
   for: { type: "string" },
-  who: { type: "string" },
   port: { type: "string" },
   "lan-host": { type: "string" },
   dir: { type: "string" },
-  since: { type: "string" },
-  time: { type: "string" },
   date: { type: "string" },
+  after: { type: "string" },
+  why: { type: "string" },
+  answer: { type: "string" },
+  draft: { type: "string" },
   n: { type: "string", short: "n" },
 } as const;
 
@@ -131,20 +103,15 @@ type Values = {
   kind?: string;
   source?: string;
   ref?: string;
-  rev?: string;
   file?: string;
   channel?: string;
   item?: string;
   verdict?: string;
   comments?: string;
   at?: string;
-  answer?: string;
   question?: string;
-  title?: string;
-  "needs-me"?: boolean;
   internal?: boolean;
   all?: boolean;
-  ticket?: string;
   "ping-after"?: string;
   "send-at"?: string;
   every?: string;
@@ -152,22 +119,20 @@ type Values = {
   off?: boolean;
   section?: string;
   as?: string;
-  start?: boolean;
-  move?: boolean;
   from?: string;
   hook?: boolean;
-  due?: boolean;
   cursor?: string;
   error?: string;
   evidence?: string;
   for?: string;
-  who?: string;
   port?: string;
   "lan-host"?: string;
   dir?: string;
-  since?: string;
-  time?: string;
   date?: string;
+  after?: string;
+  why?: string;
+  answer?: string;
+  draft?: string;
   n?: string;
 };
 
@@ -180,6 +145,12 @@ function arg(args: string[], index: number, usage: string): string {
   const value = args[index];
   if (value === undefined) throw new DocketError(`usage: docket ${usage}`);
   return value;
+}
+
+function rowArg(args: string[], usage: string): string {
+  const row = args.join(" ").trim();
+  if (row === "") throw new DocketError(`usage: docket ${usage}`);
+  return row;
 }
 
 function count(value: string | undefined, fallback: number): number {
@@ -233,56 +204,97 @@ function configValue(raw: string): unknown {
   }
 }
 
+const SET_NUMBERS = ["order"];
+
+function setArgs(args: string[], usage: string): Args {
+  const [id, ...pairs] = args;
+  if (id === undefined || pairs.length === 0 || pairs.length % 2 !== 0) throw new DocketError(`usage: docket ${usage}`);
+  const fields: Args = { id };
+  for (let i = 0; i < pairs.length; i += 2) {
+    const field = pairs[i] as string;
+    const value = pairs[i + 1] as string;
+    if (!SET_NUMBERS.includes(field)) {
+      fields[field] = value;
+      continue;
+    }
+    const place = value === "-" ? 0 : Number(value);
+    if (!Number.isInteger(place) || place < 0)
+      throw new DocketError(`${field} is a place from 1, or 0 or - to take it out`);
+    fields[field] = place;
+  }
+  return fields;
+}
+
 const COMMANDS: Record<string, Handler> = {
-  ticket: (a) => c("ticket", { id: arg(a, 0, "ticket <id>") }),
-  board: (a) => c("board", a[0] === undefined ? {} : { q: a[0] }),
-  next: () => c("next"),
-  gates: () => c("gates"),
-  changed: (_a, v) => c("changed", v.since === undefined ? {} : { since: v.since }),
-  search: (a, v) => c("search", { q: a.join(" "), n: count(v.n, 10) }),
-  events: (a, v) => c("events", { id: arg(a, 0, "events <id>"), n: count(v.n, 20), full: v.full === true }),
-  notes: (a) => c("notes", { id: arg(a, 0, "notes <id>") }),
-  "note-show": (a) =>
-    c("note", { id: arg(a, 0, "note-show <id> <title>"), title: arg(a, 1, "note-show <id> <title>") }),
-  drafts: (a) => c("drafts", a[0] === undefined ? {} : { ticket: a[0] }),
-  "draft-show": (a) =>
-    c("draft", { id: arg(a, 0, "draft-show <id> <label>"), label: arg(a, 1, "draft-show <id> <label>") }),
-  items: (_a, v) =>
-    c("items", {
-      needs_me: v["needs-me"] === true,
-      all: v.all === true,
-      ...(v.source === undefined ? {} : { source: v.source }),
-      ...(v.ticket === undefined ? {} : { ticket: v.ticket }),
+  plate: (_a, v) => c("plate", { all: v.all === true, ...(v.as === undefined ? {} : { agent: v.as }) }),
+  ticket: (a, v) =>
+    c("ticket", {
+      id: arg(a, 0, "ticket <id> [-n <log lines>] [--full] [--draft <label>]"),
+      ...(v.n === undefined ? {} : { log: count(v.n, 5) }),
+      full: v.full === true,
+      ...(v.draft === undefined ? {} : { draft: v.draft }),
     }),
-  day: (a, v, io) => {
-    if (a[0] !== "set") return c("day", { ...(a[0] === undefined ? {} : { date: a[0] }), full: v.full === true });
-    return c("day_set", {
-      date: arg(a, 1, "day set <date> (--file <path> | --stdin) [--rev <rev>]"),
-      body: body(v, io),
-      ...(v.rev === undefined ? {} : { rev: v.rev }),
+  note: (a) => c("note", { id: arg(a, 0, "note <id> <title>"), title: arg(a, 1, "note <id> <title>") }),
+  search: (a, v) => c("search", { q: a.join(" "), n: count(v.n, 10) }),
+  day: (a) => c("day", a[0] === undefined ? {} : { date: a[0] }),
+  sources: () => c("sources"),
+  done: (a, v, io) =>
+    c("done", {
+      row: rowArg(a, "done <row id>"),
+      ...(v.file !== undefined || v.stdin ? { sent_text: body(v, io) } : {}),
+      ...(v.ref === undefined ? {} : { sent_ref: v.ref }),
+      ...(v.channel === undefined ? {} : { channel: v.channel }),
+      ...(v.at === undefined ? {} : { at: v.at }),
+      ...(v.evidence === undefined ? {} : { evidence: v.evidence }),
+      ...(v.answer === undefined ? {} : { answer: v.answer }),
+    }),
+  later: (a, v) =>
+    c("later", { row: rowArg(a, "later <row id> [--for 1d]"), ...(v.for === undefined ? {} : { for: v.for }) }),
+  drop: (a, v) =>
+    c("drop", { row: rowArg(a, "drop <row id> [--why <text>]"), ...(v.why === undefined ? {} : { why: v.why }) }),
+  reopen: (a) => c("reopen", { row: rowArg(a, "reopen <row id>") }),
+  start: (a) => c("start", { row: rowArg(a, "start <row id>") }),
+  "ticket-new": (a, v) => {
+    const usage = "ticket-new <id> <title>";
+    return c("ticket_new", {
+      id: arg(a, 0, usage),
+      title: a.slice(1).join(" ") || arg(a, 1, usage),
+      dir: v.dir ?? "todo",
     });
   },
-  lint: () => c("lint"),
-  config: (a) => {
-    if (a[0] === undefined) return c("config");
-    if (a[1] === undefined) return c("config", { key: a[0] });
-    return c("config_set", { key: a[0], value: configValue(a[1]) });
+  set: (a) => c("ticket_set", setArgs(a, "set <id> <field> <value> [<field> <value> ...]")),
+  step: (a, v) => {
+    const usage =
+      "step add <id> <title> [--after <n>] [--date <day>] | step edit <id> <n> [title] [--after <n>] [--date <day>]";
+    const sub = arg(a, 0, usage);
+    const extra = {
+      ...(v.after === undefined ? {} : { after: Number(v.after) }),
+      ...(v.date === undefined ? {} : { on: v.date }),
+    };
+    if (sub === "add")
+      return c("step", { id: arg(a, 1, usage), title: a.slice(2).join(" ") || arg(a, 2, usage), ...extra });
+    if (sub !== "edit") throw new DocketError(`usage: docket ${usage}`);
+    const title = a.slice(3).join(" ");
+    return c("step", {
+      id: arg(a, 1, usage),
+      n: Number(arg(a, 2, usage)),
+      ...(title === "" ? {} : { title }),
+      ...extra,
+    });
   },
-  set: (a) => {
-    const usage = "set <id> <field> <value>";
-    return c("ticket_set", { id: arg(a, 0, usage), [arg(a, 1, usage)]: arg(a, 2, usage) });
-  },
-  log: (a, v) =>
-    c("log", {
+  log: (a, v) => {
+    const text = a.slice(1).join(" ");
+    return c("log", {
       id: arg(a, 0, "log <id> <text>"),
-      text: a.slice(1).join(" "),
-      kind: v.kind ?? "log",
+      ...(text === "" && v.ref !== undefined ? {} : { text }),
+      ...(v.kind === undefined ? {} : { kind: v.kind }),
       source: v.source ?? "agent",
-      ...(v.ref === undefined ? {} : { ref: v.ref }),
+      ...(v.ref === undefined ? {} : { url: v.ref }),
       ...(v.question === undefined ? {} : { question: v.question }),
-    }),
-  note: (a, v, io) => {
-    const usage = "note <id> <title> (--file <path> | --stdin)";
+    });
+  },
+  "note-save": (a, v, io) => {
+    const usage = "note-save <id> <title> (--file <path> | --stdin)";
     return c("note_save", {
       id: arg(a, 0, usage),
       title: arg(a, 1, usage),
@@ -304,74 +316,7 @@ const COMMANDS: Record<string, Handler> = {
       ...(v.internal === undefined ? {} : { internal: true }),
     });
   },
-  "note-rm": (a) =>
-    c("note_remove", { id: arg(a, 0, "note-rm <id> <title>"), title: arg(a, 1, "note-rm <id> <title>") }),
-  "note-mv": (a) => {
-    const usage = "note-mv <id> <title> <new title>";
-    return c("note_rename", { id: arg(a, 0, usage), title: arg(a, 1, usage), to: arg(a, 2, usage) });
-  },
-  "draft-rm": (a) =>
-    c("draft_remove", { id: arg(a, 0, "draft-rm <id> <label>"), label: arg(a, 1, "draft-rm <id> <label>") }),
-  "draft-drop": (a) =>
-    c("draft_drop", { id: arg(a, 0, "draft-drop <id> <label>"), label: arg(a, 1, "draft-drop <id> <label>") }),
-  "draft-restore": (a) =>
-    c("draft_restore", { id: arg(a, 0, "draft-restore <id> <label>"), label: arg(a, 1, "draft-restore <id> <label>") }),
-  "draft-mv": (a) => {
-    const usage = "draft-mv <id> <label> <new label>";
-    return c("draft_rename", { id: arg(a, 0, usage), label: arg(a, 1, usage), to: arg(a, 2, usage) });
-  },
-  "draft-later": (a, v) => {
-    const usage = "draft-later <id> <label> [--for 1h|tomorrow|tomorrow 12:00]";
-    return c("draft_later", { id: arg(a, 0, usage), label: arg(a, 1, usage), for: v.for });
-  },
-  unposted: (a) => c("unposted", { id: arg(a, 0, "unposted <id> <label>"), label: arg(a, 1, "unposted <id> <label>") }),
-  posted: (a, v, io) => {
-    const usage = "posted <id> <label>";
-    const sent = v.file !== undefined || v.stdin ? body(v, io) : undefined;
-    return c("posted", {
-      id: arg(a, 0, usage),
-      label: arg(a, 1, usage),
-      at: v.at,
-      channel: v.channel,
-      answer: v.answer,
-      sent_text: sent,
-      sent_ref: v.ref,
-    });
-  },
-  link: (a, v) => {
-    const usage = "link <id> <url>";
-    return c("link", { id: arg(a, 0, usage), url: arg(a, 1, usage), kind: v.kind, title: v.title });
-  },
-  item: (a, v, io) => {
-    const usage =
-      "item put --stdin | item close <item>... | item snooze <item> [--for 1d|tomorrow] | item reopen <item> | item attach <item> <id> | item detach <item> | item ignore <item> | item unignore <item> | item ask <item> <question> | item answer <item> (yes | no) | item unanswer <item>";
-    const sub = arg(a, 0, usage);
-    if (sub === "put") return c("item_put", { items: lines(body(v, io)) });
-    if (sub === "close") return c("item_close", { key: arg(a, 1, usage), more: a.slice(2) });
-    if (sub === "snooze") return c("item_snooze", { key: arg(a, 1, usage), for: v.for });
-    if (sub === "reopen") return c("item_reopen", { key: arg(a, 1, usage) });
-    if (sub === "attach") return c("item_attach", { key: arg(a, 1, usage), ticket: arg(a, 2, usage) });
-    if (sub === "detach") return c("item_detach", { key: arg(a, 1, usage) });
-    if (sub === "ignore") return c("item_ignore", { key: arg(a, 1, usage) });
-    if (sub === "unignore") return c("item_unignore", { key: arg(a, 1, usage) });
-    if (sub === "ask") return c("item_ask", { key: arg(a, 1, usage), question: a.slice(2).join(" ") });
-    if (sub === "answer") return c("item_answer", { key: arg(a, 1, usage), answer: arg(a, 2, usage) });
-    if (sub === "unanswer") return c("item_unanswer", { key: arg(a, 1, usage) });
-    throw new DocketError(`usage: docket ${usage}`);
-  },
   wait: (a, v) => {
-    if (a[0] === "close") return c("wait_close", { wait: arg(a, 1, "wait close <wait | url>") });
-    if (a[0] === "pinged")
-      return c("wait_pinged", { wait: arg(a, 1, "wait pinged <wait> [--for 1d|tomorrow]"), for: v.for });
-    if (a[0] === "reopen") return c("wait_reopen", { wait: arg(a, 1, "wait reopen <wait>") });
-    if (a[0] === "drop") return c("wait_drop", { wait: arg(a, 1, "wait drop <wait>") });
-    if (a[0] === "edit") {
-      return c("wait_edit", {
-        wait: arg(a, 1, "wait edit <wait> [--who <w>] [--ping-after 1d]"),
-        who: v.who,
-        ping_after: v["ping-after"],
-      });
-    }
     const usage = "wait <id> <who> <url> [--ping-after 1d]";
     return c("wait_add", {
       ticket: arg(a, 0, usage),
@@ -380,123 +325,43 @@ const COMMANDS: Record<string, Handler> = {
       ping_after: v["ping-after"],
     });
   },
-  waits: (_a, v) => c("waits", { due: v.due === true }),
+  ask: (a) => c("ask", { item: arg(a, 0, "ask <item> <question>"), question: a.slice(1).join(" ") }),
+  attach: (a) =>
+    c("attach", { item: arg(a, 0, "attach <item> [ticket]"), ...(a[1] === undefined ? {} : { ticket: a[1] }) }),
+  item: (a, v, io) => {
+    if (a[0] !== "put") throw new DocketError("usage: docket item put --stdin");
+    return c("item_put", { items: lines(body(v, io)) });
+  },
+  fetch: (a) => c("fetch", a[0] === undefined ? {} : { source: a[0] }),
   source: (a, v) =>
     c("source_status", {
       name: arg(a, 0, "source <name> [--cursor <c>] [--error <text>]"),
       cursor: v.cursor,
       error: v.error,
     }),
-  sources: () => c("sources"),
+  match: (a, v, io) => {
+    const usage = "match <id> <label> --ref <url> (--file | --stdin)";
+    if (v.ref === undefined) throw new DocketError("give the sent message's permalink with --ref <url>");
+    return c("match", { id: arg(a, 0, usage), label: arg(a, 1, usage), sent_text: body(v, io), sent_ref: v.ref });
+  },
+  backup: () => c("backup"),
+  config: (a) => {
+    if (a[0] === undefined) return c("config");
+    if (a[1] === undefined) return c("config", { key: a[0] });
+    return c("config_set", { key: a[0], value: configValue(a[1]) });
+  },
   slack: () => {
     throw new DocketError("usage: docket slack add <workspace> | docket slack remove <workspace>");
   },
-  backup: () => c("backup"),
   backups: () => c("backups"),
   restore: (a) => c("restore", { name: arg(a, 0, "restore <backup name>") }),
-  fetch: (a) => c("fetch", a[0] === undefined ? {} : { source: a[0] }),
-  moved: (_a, v) => {
-    if (v.as === undefined) throw new DocketError("usage: docket moved --as <session id> [--start]");
-    return c("moved", { agent: v.as, start: v.start === true });
-  },
-  brief: () => c("brief"),
-  steps: (a) => c("steps", { id: arg(a, 0, "steps <id>") }),
-  files: (a) => c("files", { id: arg(a, 0, "files <id>") }),
-  file: (a, v) => {
-    const usage =
-      "file add <id> <src> [--as <path>] [--move] | file rm <id> <path> | file import-refs --from <root> [--apply]";
-    const sub = arg(a, 0, usage);
-    if (sub === "import-refs") {
-      if (v.from === undefined)
-        throw new DocketError("give the folder the notes' paths are relative to with --from <root>");
-      return c("file_import_refs", { from: resolve(v.from), apply: v.apply === true });
-    }
-    if (sub === "add") {
-      return c("file_add", { id: arg(a, 1, usage), src: resolve(arg(a, 2, usage)), as: v.as, move: v.move === true });
-    }
-    if (sub === "rm") return c("file_remove", { id: arg(a, 1, usage), path: arg(a, 2, usage) });
-    throw new DocketError(`usage: docket ${usage}`);
-  },
-  step: (a, v) => {
-    const usage =
-      "step add <id> <title> [--at <n>] | step start <id> <n> | step done <id> <n> [--evidence <url>] | step edit <id> <n> <title> | step undo <id> <n> | step rm <id> <n>";
-    const sub = arg(a, 0, usage);
-    if (sub === "add") {
-      const title = a.slice(2).join(" ") || arg(a, 2, usage);
-      return c("step_add", { id: arg(a, 1, usage), title, ...(v.at === undefined ? {} : { at: Number(v.at) }) });
-    }
-    if (sub === "start") return c("step_start", { id: arg(a, 1, usage), n: arg(a, 2, usage) });
-    if (sub === "done") return c("step_done", { id: arg(a, 1, usage), n: arg(a, 2, usage), evidence: v.evidence });
-    if (sub === "edit") {
-      return c("step_edit", {
-        id: arg(a, 1, usage),
-        n: arg(a, 2, usage),
-        title: a.slice(3).join(" ") || arg(a, 3, usage),
-      });
-    }
-    if (sub === "undo") return c("step_undo", { id: arg(a, 1, usage), n: arg(a, 2, usage) });
-    if (sub === "rm") return c("step_remove", { id: arg(a, 1, usage), n: arg(a, 2, usage) });
-    throw new DocketError(`usage: docket ${usage}`);
-  },
-  plan: (a, v) => {
-    const usage =
-      "plan add <text> [--ref <refs>] [--time HH:MM] [--at <n>] | plan edit <n> [text] [--ref <refs>] [--time HH:MM] | plan move <n> <to> | plan done <n> | plan undo <n> | plan drop <n> <why>";
-    const sub = arg(a, 0, usage);
-    const date = v.date === undefined ? {} : { date: v.date };
-    const line = () => arg(a, 1, usage);
-    if (sub === "add") {
-      return c("plan_add", {
-        text: a.slice(1).join(" ") || arg(a, 1, usage),
-        ...(v.ref === undefined ? {} : { ref: v.ref }),
-        ...(v.time === undefined ? {} : { time: v.time }),
-        ...(v.at === undefined ? {} : { at: Number(v.at) }),
-        ...date,
-      });
-    }
-    if (sub === "edit") {
-      const text = a.slice(2).join(" ");
-      return c("plan_edit", {
-        line: line(),
-        ...(text === "" ? {} : { text }),
-        ...(v.ref === undefined ? {} : { ref: v.ref }),
-        ...(v.time === undefined ? {} : { time: v.time }),
-        ...date,
-      });
-    }
-    if (sub === "move") return c("plan_move", { line: line(), to: Number(arg(a, 2, usage)), ...date });
-    if (sub === "done") return c("plan_done", { line: line(), ...date });
-    if (sub === "undo") return c("plan_undo", { line: line(), ...date });
-    if (sub === "drop") return c("plan_drop", { line: line(), why: a.slice(2).join(" ") || arg(a, 2, usage), ...date });
-    throw new DocketError(`usage: docket ${usage}`);
-  },
-  match: (a, v, io) => {
-    const usage = "match <id> <label> --ref <url> (--file | --stdin) | match <id> <label> (yes | no)";
-    const [id, label, answer] = [arg(a, 0, usage), arg(a, 1, usage), a[2]];
-    if (answer !== undefined) return c("match", { id, label, answer });
-    if (v.ref === undefined) throw new DocketError("give the sent message's permalink with --ref <url>");
-    return c("match", { id, label, sent_text: body(v, io), sent_ref: v.ref });
-  },
-  "ticket-new": (a, v) => {
-    const usage = "ticket-new <id> <title>";
-    return c("ticket_new", {
-      id: arg(a, 0, usage),
-      title: a.slice(1).join(" ") || arg(a, 1, usage),
-      dir: v.dir ?? "todo",
-    });
-  },
-  gate: (a) => c("gate", { id: arg(a, 0, "gate <id> (yes | no)"), answer: arg(a, 1, "gate <id> (yes | no)") }),
-  move: (a) => c("ticket_set", { id: arg(a, 0, "move <id> <dir>"), dir: arg(a, 1, "move <id> <dir>") }),
-  rename: (a) => c("ticket_rename", { id: arg(a, 0, "rename <id> <new id>"), to: arg(a, 1, "rename <id> <new id>") }),
-  "ticket-delete": (a) => c("ticket_delete", { id: arg(a, 0, "ticket-delete <id>") }),
-  merge: (a) => c("ticket_merge", { id: arg(a, 0, "merge <id> <into id>"), into: arg(a, 1, "merge <id> <into id>") }),
-  order: (a) => {
-    const usage = "order <id> <place | -> (1 is the top of its folder, - takes it out)";
-    const value = arg(a, 1, usage);
-    const place = value === "-" ? 0 : Number(value);
-    if (value !== "-" && !(Number.isInteger(place) && place >= 1)) throw new DocketError(`usage: docket ${usage}`);
-    return c("ticket_order", { id: arg(a, 0, usage), place });
-  },
   import: (_a, v) => c("import", { root: root(v), apply: v.apply === true }),
+  file: (a, v) => {
+    if (a[0] !== "import-refs") throw new DocketError("usage: docket file import-refs --from <root> [--apply]");
+    if (v.from === undefined)
+      throw new DocketError("give the folder the notes' paths are relative to with --from <root>");
+    return c("file_import_refs", { from: resolve(v.from), apply: v.apply === true });
+  },
 };
 
 function port(values: Values): number {
@@ -678,7 +543,10 @@ async function hook(values: Values, io: Io): Promise<number> {
   try {
     const input = JSON.parse(io.readStdin()) as { session_id?: unknown; hook_event_name?: unknown };
     if (typeof input.session_id !== "string") return 0;
-    const call = c("moved", { agent: input.session_id, start: input.hook_event_name === "SessionStart" });
+    const call = c("plate", {
+      agent: input.session_id,
+      hook: input.hook_event_name === "SessionStart" ? "start" : "prompt",
+    });
     const quiet: Io = {
       ...io,
       stdout: (text) => {
@@ -745,7 +613,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
   if (command === "serve") return startServer(parsed.values, io);
   if (command === "service") return runService(args, parsed.values, io);
   if (command === "mcp-headers") return mcpHeaders(parsed.values, io);
-  if (command === "moved" && parsed.values.hook) return hook(parsed.values, io);
+  if (command === "plate" && parsed.values.hook) return hook(parsed.values, io);
   if (command === "record-gate" && parsed.values.hook) return recordGate(parsed.values, io);
   if (command === "record" && parsed.values.hook) return recordHook(parsed.values, io);
   const handler = command === undefined ? undefined : COMMANDS[command];
