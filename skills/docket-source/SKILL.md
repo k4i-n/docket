@@ -38,4 +38,4 @@ docket source add <name> --every 5m -- node ~/.docket/sources/<name>.mjs [args]
 docket fetch <name>
 ```
 
-`docket source add` works from the terminal only; the API and the dashboard cannot add or change a command docket runs. `docket source set <name> --off` pauses it, `docket source remove <name>` stops it. Report the first lines of `docket items --source <name>` and nothing else.
+`docket source add` works from the terminal only; the API and the dashboard cannot add or change a command docket runs. `docket source set <name> --off` pauses it, `docket source remove <name>` stops it. Report its line under `sources` in `docket sources` and the rows `docket plate` shows from it, and nothing else.
