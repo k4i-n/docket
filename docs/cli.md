@@ -126,11 +126,11 @@ Config lives in the database. `docket config` lists every key with its value:
 | `slackWatchChannels` | `[]` | Slack channels whose every new message from others needs you (Reply), with or without a mention; same form as `slackAlertChannels` |
 | `laterHour` | `9` | the hour "later until tomorrow" means |
 | `recordActions` | `git push`, `gh pr create\|merge\|comment\|review\|close\|edit`, `gh issue create\|comment\|close\|edit` | regular expressions for shell commands a session must record in docket before it stops, and whose printed PR the PostToolUse hook links to the ticket on the current branch; `[]` switches the Stop hook off |
-| `awayPing` | `false` | post to a webhook when new alerts or messages arrive while you are away (see Dashboard) |
+| `awayPing` | `false` | page a webhook while you are away when someone is blocked on you or an incident is happening (see Dashboard) |
 | `awayAfter` | `"10m"` | idle time that counts as away, 1m to 60m; a locked screen is away at once |
-| `awayEvery` | `"30m"` | at most one post per this long, 5m to 4h |
-| `judgeCommand` | `claude -p --model haiku --max-turns 1 --tools "" …` | the one-shot command that picks which new items are worth an away ping (terminal only); `[]` posts counts instead |
-| `judgePrompt` | ping questions, requests, blockers and alerts that match a ticket or a recent merge; skip thanks, FYI, routine alerts, bot updates | the rules the judge gets |
+| `awayEvery` | `"30m"` | at most one page per this long for blocked-on-you entries (incidents page at once), 5m to 4h |
+| `judgeCommand` | `claude -p --model haiku --max-turns 1 --tools "" …` | the one-shot command that decides which new items page you while away (terminal only); `[]` lets the rules decide |
+| `judgePrompt` | page for blocked (a person asked and waits) or incident (a real alert that is yours); never thanks, FYI, bot posts or a one-off routine alert | the rules the judge gets |
 | `watchFor` | `"3h"` | how far back the judge sees your merged PRs, 30m to 24h |
 | `autoBackup` | `true` | back up the database on a schedule |
 | `backupEvery` | `"1d"` | how often, 1h to 7d |
