@@ -13,6 +13,7 @@ import {
   type Ticket,
   type WaitRow,
 } from "./db.ts";
+import { folds } from "./items.ts";
 import { cut, DocketError, nowIso, nowTs, shiftDate, startOfDayIso, today } from "./util.ts";
 
 export type GroupKey =
@@ -89,8 +90,10 @@ function itemGroup(i: ItemRow): GroupKey | null {
 
 function itemText(ctx: Ctx, i: ItemRow, drafts: DraftRow[]): string {
   const plain = i.state === null || i.state === "open" || i.state === "mention";
+  const folded = i.kind === "alert" ? folds(ctx.db, i) : null;
   return [
     cut(i.title ?? i.url ?? i.ref, MAX_TITLE),
+    folded === null ? null : `×${folded.count}, last ${shown(ctx, folded.last)}`,
     plain ? null : i.state,
     i.ask === null ? null : `${i.ask} ${i.ask_answer ?? "(no answer yet)"}`,
     ...drafts.map((d) => `draft "${d.label}"${d.send_at === null ? "" : ` send ${shown(ctx, d.send_at)}`}`),
