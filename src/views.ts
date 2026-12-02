@@ -45,7 +45,7 @@ import { buildPlate, GROUPS as PLATE_GROUPS, type PlateRow } from "./plate.ts";
 import { byTicket, dayLines, neighbours } from "./reflect.ts";
 import { sections } from "./scripts.ts";
 import { teamOf, workspaceOf, workspacesByTeam } from "./slackteam.ts";
-import { isDoing, progress } from "./steps.ts";
+import { isDoing, listSteps, progress } from "./steps.ts";
 import { parseTable } from "./table.ts";
 import { githubRef, isDate, nowIso, nowTs, sinceDate, startOfDayIso, today } from "./util.ts";
 
@@ -1387,7 +1387,7 @@ function plateNeed(ctx: Ctx, r: PlateRow): Need {
     ok: step === null ? null : { label: "Done", data: { act: "step-done", ...step } },
     undo: null,
     later: null,
-    ...(step === null ? {} : { drop: { act: "step-remove", ...step, confirm: `Remove step ${step.n}?` } }),
+    ...(step === null ? {} : { drop: { act: "step-remove", ...step } }),
     id: { shown: null, token: r.id },
     pin: false,
   };
@@ -1618,6 +1618,11 @@ function issueItem(ctx: Ctx, t: Ticket, n: NoteRow): string[] {
 
 function stepMenu(ticket: string, s: StepRow): string {
   const step = { ticket, n: s.n };
+  if (s.dropped_at !== null)
+    return moreMenu(`menu-step-${s.n}`, [
+      copyId(`${ticket}#${s.n}`),
+      menuItem("undo", "Bring back", { act: "row-reopen", row: `${ticket}#${s.n}` }),
+    ]);
   const state =
     s.done_at !== null
       ? menuItem("undo", "Not done", { act: "step-undo", ...step })
@@ -1628,13 +1633,13 @@ function stepMenu(ticket: string, s: StepRow): string {
     copyId(`${ticket}#${s.n}`),
     menuItem("edit", "Edit", { act: "step-edit", ...step, ask: "Step", "ask-value": s.title }),
     state,
-    menuItem("trash", "Remove", { act: "step-remove", ...step, confirm: `Remove step ${s.n}?` }),
+    menuItem("ignore", "Drop", { act: "step-remove", ...step }),
   ]);
 }
 
 function stepRow(ctx: Ctx, ticket: string, s: StepRow): string {
-  const cls = s.done_at !== null ? "done" : isDoing(s) ? "doing" : "";
-  const hidden = s.done_at === null ? "" : ' data-tab-panel="all" hidden';
+  const cls = s.dropped_at !== null ? "dropped" : s.done_at !== null ? "done" : isDoing(s) ? "doing" : "";
+  const hidden = s.done_at === null && s.dropped_at === null ? "" : ' data-tab-panel="all" hidden';
   const doing = isDoing(s) ? pill("doing", "blue") : "";
   const evidence = s.evidence ? linker(ctx)(s.evidence, "↗", "e-ref") : "";
   const times = stampSpan(
@@ -1642,6 +1647,7 @@ function stepRow(ctx: Ctx, ticket: string, s: StepRow): string {
       ["added", s.created_at],
       ["started", s.started_at === s.done_at ? null : s.started_at],
       ["done", s.done_at],
+      ["dropped", s.dropped_at],
     ]),
   );
   return `<li class="${cls}" data-key="s-${s.n}"${hidden}><span class="check" data-n="${s.n}"></span><span class="s-title">${line(ctx, s.title)}</span>${doing}${evidence}${times}${stepMenu(ticket, s)}</li>`;
@@ -1751,7 +1757,7 @@ ${head}
 export function ticketBody(ctx: Ctx, id: string, live: Live): string {
   const link = linker(ctx);
   const t = getTicket(ctx.db, id);
-  const steps = all<StepRow>(ctx.db, "SELECT * FROM step WHERE ticket_id = ? ORDER BY n", id);
+  const steps = listSteps(ctx.db, id, true);
   const items = all<ItemRow>(ctx.db, "SELECT * FROM item WHERE ticket_id = ? ORDER BY needs_me DESC, id DESC", id).sort(
     (a, b) => Number(itemFinished(a)) - Number(itemFinished(b)),
   );
@@ -1796,7 +1802,7 @@ export function ticketBody(ctx: Ctx, id: string, live: Live): string {
   const head = `<div class="page-head">${priorityMark(t.tracker_priority)}${ticketLink(t.id)}<h1>${line(ctx, t.title ?? "")}</h1>${ticketMenu}${pill(DIR_LABEL[t.dir ?? ""] ?? t.dir ?? "", DIR_TONE[t.dir ?? ""] ?? "grey")}${trackerPill(t)}${t.tracker_url === null ? "" : link(t.tracker_url, "tracker ↗", "head-link")}</div>`;
   const fields = `${field(ctx, "Status", t.status)}${field(ctx, "Next", t.next, "blue")}${asks(t.gate) ? field(ctx, "Approve?", t.gate, "amber") : field(ctx, "Rule", t.gate)}${field(ctx, "Repo", [t.repo, t.branch].filter(Boolean).join(" · "))}${field(ctx, "Owner", t.owner)}`;
   const state = fields === "" ? empty() : `<dl class="state">${fields}</dl>`;
-  const openSteps = steps.filter((s) => s.done_at === null).length;
+  const openSteps = steps.filter((s) => s.done_at === null && s.dropped_at === null).length;
   const openItems = items.filter((i) => !itemFinished(i)).length;
   const openWaits = waits.filter((w) => w.closed_at === null).length;
   const { tabs: timelineTabs, work } = eventTabs("timeline", events);

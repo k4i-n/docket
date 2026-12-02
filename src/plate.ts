@@ -184,7 +184,11 @@ function ticketOrder(ctx: Ctx, tickets: Ticket[]): (id: string | null) => number
 }
 
 function firstOpenStep(ctx: Ctx, id: string): StepRow | undefined {
-  return one<StepRow>(ctx.db, "SELECT * FROM step WHERE ticket_id = ? AND done_at IS NULL ORDER BY n LIMIT 1", id);
+  return one<StepRow>(
+    ctx.db,
+    "SELECT * FROM step WHERE ticket_id = ? AND done_at IS NULL AND dropped_at IS NULL ORDER BY pos, n LIMIT 1",
+    id,
+  );
 }
 
 export function buildPlate(ctx: Ctx, options: { all?: boolean; agent?: string } = {}): Plate {
@@ -278,7 +282,7 @@ export function buildPlate(ctx: Ctx, options: { all?: boolean; agent?: string } 
 
   for (const s of all<StepRow>(
     ctx.db,
-    "SELECT * FROM step WHERE started_at IS NOT NULL AND done_at IS NULL ORDER BY ticket_id, n",
+    "SELECT * FROM step WHERE started_at IS NOT NULL AND done_at IS NULL AND dropped_at IS NULL ORDER BY ticket_id, pos",
   )) {
     if (!open.has(s.ticket_id)) continue;
     rows.push({

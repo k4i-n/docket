@@ -31,6 +31,8 @@ export type Io = {
 
 const USAGE = `usage: docket <command> [args] [--json] [--db <path>]
 read:   plate [--all] [--as <session id>] | plate --hook (reads a Claude Code hook's JSON on stdin)
+rows:   done <row id> [--file <sent text> | --stdin] [--ref <permalink>] [--channel <c>] [--at <when>] [--evidence <url>]
+        later <row id> [--for 1d] | drop <row id> [--why <text>] | reopen <row id> | start <row id>
         ticket <id> | board [regex] | next | gates | changed --since <YYYY-MM-DD|yesterday|today>
         search <query> [-n 10] | events <id> [-n 20] [--full] | notes <id> | note-show <id> <title>
         drafts [id] | draft-show <id> <label> | day [date] [--full] | lint | config [key]
@@ -56,7 +58,7 @@ write:  set <id> <field> <value> | log <id> <text> [--kind log] [--source agent]
         moved --as <session id> [--start] | moved --hook (reads a Claude Code hook's JSON on stdin)
         record-gate --hook (Stop hook: blocks a session that ran a recordActions command and wrote nothing to docket after)
         record --hook (PostToolUse hook: links the PR a recordActions command printed to the one ticket on the current branch)
-        step add <id> <title> [--at <n>] | step start <id> <n> | step done <id> <n> [--evidence <url>]
+        step add <id> <title> [--after <n>] | step start <id> <n> | step done <id> <n> [--evidence <url>]
         step edit <id> <n> <title> | step undo <id> <n> | step rm <id> <n>
         day set <date> (--file <path> | --stdin) [--rev <rev>] | ticket-new <id> <title> [--dir todo]
         plan add <text> [--ref "<kind>:<id> ..."] [--time HH:MM] [--at <n>] [--date <d>]
@@ -119,6 +121,8 @@ const OPTIONS = {
   since: { type: "string" },
   time: { type: "string" },
   date: { type: "string" },
+  after: { type: "string" },
+  why: { type: "string" },
   n: { type: "string", short: "n" },
 } as const;
 
@@ -169,6 +173,8 @@ type Values = {
   since?: string;
   time?: string;
   date?: string;
+  after?: string;
+  why?: string;
   n?: string;
 };
 
@@ -181,6 +187,12 @@ function arg(args: string[], index: number, usage: string): string {
   const value = args[index];
   if (value === undefined) throw new DocketError(`usage: docket ${usage}`);
   return value;
+}
+
+function rowArg(args: string[], usage: string): string {
+  const row = args.join(" ").trim();
+  if (row === "") throw new DocketError(`usage: docket ${usage}`);
+  return row;
 }
 
 function count(value: string | undefined, fallback: number): number {
@@ -236,6 +248,21 @@ function configValue(raw: string): unknown {
 
 const COMMANDS: Record<string, Handler> = {
   plate: (_a, v) => c("plate", { all: v.all === true, ...(v.as === undefined ? {} : { agent: v.as }) }),
+  done: (a, v, io) =>
+    c("done", {
+      row: rowArg(a, "done <row id>"),
+      ...(v.file !== undefined || v.stdin ? { sent_text: body(v, io) } : {}),
+      ...(v.ref === undefined ? {} : { sent_ref: v.ref }),
+      ...(v.channel === undefined ? {} : { channel: v.channel }),
+      ...(v.at === undefined ? {} : { at: v.at }),
+      ...(v.evidence === undefined ? {} : { evidence: v.evidence }),
+    }),
+  later: (a, v) =>
+    c("later", { row: rowArg(a, "later <row id> [--for 1d]"), ...(v.for === undefined ? {} : { for: v.for }) }),
+  drop: (a, v) =>
+    c("drop", { row: rowArg(a, "drop <row id> [--why <text>]"), ...(v.why === undefined ? {} : { why: v.why }) }),
+  reopen: (a) => c("reopen", { row: rowArg(a, "reopen <row id>") }),
+  start: (a) => c("start", { row: rowArg(a, "start <row id>") }),
   ticket: (a) => c("ticket", { id: arg(a, 0, "ticket <id>") }),
   board: (a) => c("board", a[0] === undefined ? {} : { q: a[0] }),
   next: () => c("next"),
@@ -421,11 +448,15 @@ const COMMANDS: Record<string, Handler> = {
   },
   step: (a, v) => {
     const usage =
-      "step add <id> <title> [--at <n>] | step start <id> <n> | step done <id> <n> [--evidence <url>] | step edit <id> <n> <title> | step undo <id> <n> | step rm <id> <n>";
+      "step add <id> <title> [--after <n>] | step start <id> <n> | step done <id> <n> [--evidence <url>] | step edit <id> <n> <title> | step undo <id> <n> | step rm <id> <n>";
     const sub = arg(a, 0, usage);
     if (sub === "add") {
       const title = a.slice(2).join(" ") || arg(a, 2, usage);
-      return c("step_add", { id: arg(a, 1, usage), title, ...(v.at === undefined ? {} : { at: Number(v.at) }) });
+      return c("step_add", {
+        id: arg(a, 1, usage),
+        title,
+        ...(v.after === undefined ? {} : { after: Number(v.after) }),
+      });
     }
     if (sub === "start") return c("step_start", { id: arg(a, 1, usage), n: arg(a, 2, usage) });
     if (sub === "done") return c("step_done", { id: arg(a, 1, usage), n: arg(a, 2, usage), evidence: v.evidence });

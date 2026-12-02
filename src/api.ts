@@ -21,6 +21,7 @@ import { moved } from "./moved.ts";
 import * as pins from "./pins.ts";
 import * as plan from "./plan.ts";
 import { freshText, plate } from "./plate.ts";
+import * as rows from "./rows.ts";
 import * as scripts from "./scripts.ts";
 import { workspacesByTeam } from "./slackteam.ts";
 import * as sources from "./sources.ts";
@@ -99,6 +100,10 @@ function opt(a: Args, key: string): string | null {
   return value === undefined ? null : (value as string);
 }
 
+function int(a: Args, key: string): number | null {
+  return a[key] === undefined ? null : (a[key] as number);
+}
+
 function count(a: Args, key: string, fallback: number): number {
   const value = a[key];
   if (value === undefined) return fallback;
@@ -108,6 +113,15 @@ function count(a: Args, key: string, fallback: number): number {
 }
 
 const ticket: Field = { type: "string", required: true, about: "ticket id, e.g. ENG-42" };
+const ROW: Field = {
+  type: "string",
+  required: true,
+  about: "the row id plate shows: item 1913, wait 13, ENG-42#3 (step), ENG-42/<label> (draft)",
+};
+
+function itemKeyOf(raw: string): string {
+  return raw.trim().replace(/^(?:item\s+#?|#)/i, "");
+}
 export const PATH_ABOUT: Record<string, string> = {
   id: "ticket id, e.g. ENG-42",
   title: "note title",
@@ -524,20 +538,23 @@ export const ROUTES: Route[] = [
     name: "step_add",
     method: "POST",
     path: "/tickets/{id}/steps",
-    about: "Add a step at the end, or at place at (the steps from there move down one).",
+    about: "Add a step at the end, or after step after; numbers never change.",
     body: {
       title: { type: "string", required: true, about: "the step" },
-      at: { type: "integer", about: "step number to insert at (default: after the last)" },
+      after: { type: "integer", about: "the step it comes after (0: first)" },
     },
-    run: (ctx, a) => steps.add(ctx, str(a, "id"), str(a, "title"), a.at === undefined ? null : (a.at as number)),
+    run: (ctx, a) => steps.add(ctx, str(a, "id"), str(a, "title"), int(a, "after")),
   },
   {
     name: "step_edit",
     method: "PATCH",
     path: "/tickets/{id}/steps/{n}",
-    about: "Change step n's title.",
-    body: { title: { type: "string", required: true, about: "the step" } },
-    run: (ctx, a) => steps.edit(ctx, str(a, "id"), str(a, "n"), str(a, "title")),
+    about: "Change step n's title, or move it after another step.",
+    body: {
+      title: { type: "string", about: "the step" },
+      after: { type: "integer", about: "the step it comes after (0: first)" },
+    },
+    run: (ctx, a) => steps.edit(ctx, str(a, "id"), str(a, "n"), opt(a, "title"), int(a, "after")),
   },
   {
     name: "step_start",
@@ -558,8 +575,8 @@ export const ROUTES: Route[] = [
     name: "step_remove",
     method: "POST",
     path: "/tickets/{id}/steps/{n}/remove",
-    about: "Remove step n; the steps after it move up one.",
-    run: (ctx, a) => steps.remove(ctx, str(a, "id"), str(a, "n")),
+    about: "Drop step n; it keeps its number and reopen brings it back.",
+    run: (ctx, a) => steps.drop(ctx, str(a, "id"), str(a, "n")),
   },
   {
     name: "step_done",
@@ -968,6 +985,110 @@ export const ROUTES: Route[] = [
       if (hook !== "start" && hook !== "prompt") throw new DocketError("hook is start or prompt");
       if (agent === undefined) throw new DocketError("a hook names its agent");
       return { text: freshText(ctx, agent, hook === "start"), json: null };
+    },
+  },
+  {
+    name: "done",
+    method: "POST",
+    path: "/rows/done",
+    about:
+      "Mark a row done by its plate id: a step done, an item handled, a wait answered, a draft sent (with the wording actually sent and its permalink). Done twice changes nothing.",
+    body: {
+      row: ROW,
+      sent_text: { type: "string", about: "draft: the wording actually sent" },
+      sent_ref: { type: "string", about: "draft: its permalink" },
+      channel: { type: "string", about: "draft: where it went" },
+      at: { type: "string", about: "draft: when it went (default now)" },
+      evidence: { type: "string", about: "step: url that shows it is done" },
+    },
+    run: (ctx, a) =>
+      rows.done(ctx, str(a, "row"), {
+        sentText: opt(a, "sent_text"),
+        sentRef: opt(a, "sent_ref"),
+        channel: opt(a, "channel"),
+        at: opt(a, "at"),
+        evidence: opt(a, "evidence"),
+      }),
+  },
+  {
+    name: "later",
+    method: "POST",
+    path: "/rows/later",
+    about: "Put a row off: an item snoozed, a wait pinged again, a draft sent later.",
+    body: {
+      row: ROW,
+      for: { type: "string", about: "30m, 4h, 2d, tomorrow or 12:00 (default 1d; a draft: tomorrow)" },
+    },
+    run: (ctx, a) => rows.later(ctx, str(a, "row"), opt(a, "for")),
+  },
+  {
+    name: "drop",
+    method: "POST",
+    path: "/rows/drop",
+    about: "Drop a row that will not be done: an item, a draft never sent, a wait, a step. reopen brings it back.",
+    body: { row: ROW, why: { type: "string", about: "why, short; logged on its ticket" } },
+    run: (ctx, a) => rows.drop(ctx, str(a, "row"), opt(a, "why")),
+  },
+  {
+    name: "reopen",
+    method: "POST",
+    path: "/rows/reopen",
+    about: "Undo done, later or drop on a row.",
+    body: { row: ROW },
+    run: (ctx, a) => rows.reopen(ctx, str(a, "row")),
+  },
+  {
+    name: "start",
+    method: "POST",
+    path: "/rows/start",
+    about: "Start a step (ENG-42#3) when work on it begins; a step waiting on review or merge is still started.",
+    body: { row: ROW },
+    run: (ctx, a) => rows.start(ctx, str(a, "row")),
+  },
+  {
+    name: "step",
+    method: "POST",
+    path: "/tickets/{id}/step",
+    about:
+      "Add a step (title), or change step n (title, after). A step keeps its number for life; after only changes the order.",
+    body: {
+      n: { type: "integer", about: "the step to change; absent adds one" },
+      title: { type: "string", about: "the step" },
+      after: { type: "integer", about: "the step it comes after (0: first)" },
+    },
+    run: (ctx, a) => {
+      const n = int(a, "n");
+      if (n !== null) return steps.edit(ctx, str(a, "id"), String(n), opt(a, "title"), int(a, "after"));
+      const title = opt(a, "title");
+      if (title === null) throw new DocketError("give title to add a step, or n to change one");
+      return steps.add(ctx, str(a, "id"), title, int(a, "after"));
+    },
+  },
+  {
+    name: "ask",
+    method: "POST",
+    path: "/ask",
+    about:
+      "Put a yes/no question to the human on an item; the answer shows on the plate. Review requests already ask Review this?. An empty question removes it.",
+    body: {
+      item: { type: "string", required: true, about: "item 1913, its number or its url" },
+      question: { type: "string", required: true, about: "one line, ending in ?" },
+    },
+    run: (ctx, a) => items.ask(ctx, itemKeyOf(str(a, "item")), str(a, "question")),
+  },
+  {
+    name: "attach",
+    method: "POST",
+    path: "/attach",
+    about: "Attach an item to a ticket; without ticket, take it off its ticket.",
+    body: {
+      item: { type: "string", required: true, about: "item 1913, its number or its url" },
+      ticket: { type: "string", about: "ticket id; absent detaches" },
+    },
+    run: (ctx, a) => {
+      const key = itemKeyOf(str(a, "item"));
+      const to = opt(a, "ticket");
+      return to === null ? items.detach(ctx, key) : items.attach(ctx, key, to);
     },
   },
   {

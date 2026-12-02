@@ -367,7 +367,7 @@ describe("serve", () => {
   test("settings show the database and save config through the same checks as the CLI", async () => {
     const html = await (await fetch(`${server.url}/settings`)).text();
     assert.ok(html.includes(dbFile));
-    assert.match(html, /Schema<\/span><div class="set-control">v32/);
+    assert.match(html, /Schema<\/span><div class="set-control">v33/);
     const titles = [...html.matchAll(/<h2><button type="button" class="fold" data-fold="([^"]+)"/g)].map((m) => m[1]);
     assert.deepEqual(titles, ["Sources", "Agent", "Away", "Database", "Behavior", "Dashboard", "Keyboard"]);
     assert.equal(html.match(/<div class="col">/g)?.length, 1);
@@ -2338,6 +2338,21 @@ describe("today", () => {
       assert.equal(found[0]?.title, "can you check the deploy", q);
       assert.match(found[0]?.sub ?? "", new RegExp(`^item ${id} · slack · mia`), q);
     }
+  });
+});
+
+describe("row actions on the dashboard", () => {
+  test("a dropped step keeps its number, shows under All and comes back from its menu", async () => {
+    await docket(["step", "add", "ENG-42", "write the migration"]);
+    await docket(["step", "add", "ENG-42", "ship it"]);
+    assert.equal((await call("POST", "/rows/drop", { row: "ENG-42#1" })).status, 200);
+    const page = await (await fetch(`${server.url}/t/ENG-42?part=1`)).text();
+    const dropped = /<li class="dropped" data-key="s-1"[^>]*>[\s\S]*?<\/li>/.exec(page)?.[0] ?? "";
+    assert.match(dropped, /data-tab-panel="all" hidden/);
+    assert.match(dropped, /data-act="row-reopen" data-row="ENG-42#1"/);
+    assert.match(page, /<li class="" data-key="s-2">/);
+    const back = await call("POST", "/rows/reopen", { row: "ENG-42#1" });
+    assert.match(((await back.json()) as { line: string }).line, /^ENG-42#1 {2}write the migration · open$/);
   });
 });
 

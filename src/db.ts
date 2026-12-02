@@ -4,7 +4,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { DEFAULTS, REVIEW_ASK, WORKSPACE } from "./config.ts";
 import { DocketError, nowIso, nowTs } from "./util.ts";
 
-export const SCHEMA_VERSION = "32";
+export const SCHEMA_VERSION = "33";
 
 export type Ticket = {
   id: string;
@@ -151,6 +151,8 @@ export type StepRow = {
   evidence: string | null;
   created_at: string;
   started_at: string | null;
+  pos: number;
+  dropped_at: string | null;
 };
 export type DayRow = { date: string; resume: string | null; body: string; updated_at: string | null };
 export type PlanLineRow = {
@@ -212,7 +214,8 @@ const PLAN_LINE = `CREATE TABLE plan_line(id INTEGER PRIMARY KEY, date TEXT NOT 
 CREATE INDEX plan_line_date ON plan_line(date, pos);`;
 
 const STEP = `CREATE TABLE IF NOT EXISTS step(id INTEGER PRIMARY KEY, ticket_id TEXT NOT NULL, n INTEGER NOT NULL,
-  title TEXT NOT NULL, done_at TEXT, evidence TEXT, created_at TEXT NOT NULL, started_at TEXT, UNIQUE(ticket_id, n));`;
+  title TEXT NOT NULL, done_at TEXT, evidence TEXT, created_at TEXT NOT NULL, started_at TEXT, pos INTEGER,
+  dropped_at TEXT, UNIQUE(ticket_id, n));`;
 
 const PIN = "CREATE TABLE IF NOT EXISTS pin(key TEXT PRIMARY KEY, pinned_at TEXT NOT NULL);";
 const ITEM_FOLD = `CREATE TABLE IF NOT EXISTS item_fold(ref TEXT PRIMARY KEY,
@@ -350,6 +353,15 @@ DELETE FROM config WHERE key = 'reviewAsk';`,
         "UPDATE note SET created_at = updated_at WHERE created_at IS NULL;",
         hasColumn(db, "draft", "dropped_at") ? "" : "ALTER TABLE draft ADD COLUMN dropped_at TEXT;",
         hasColumn(db, "wait", "dropped_at") ? "" : "ALTER TABLE wait ADD COLUMN dropped_at TEXT;",
+      ].join("\n"),
+  },
+  "32": {
+    to: "33",
+    sql: (db) =>
+      [
+        hasColumn(db, "step", "pos") ? "" : "ALTER TABLE step ADD COLUMN pos INTEGER;",
+        hasColumn(db, "step", "dropped_at") ? "" : "ALTER TABLE step ADD COLUMN dropped_at TEXT;",
+        "UPDATE step SET pos = n WHERE pos IS NULL;",
       ].join("\n"),
   },
 };

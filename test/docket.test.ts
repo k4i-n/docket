@@ -800,25 +800,28 @@ describe("edit notes, drafts and steps", () => {
     assert.deepEqual(sql("SELECT label FROM draft"), []);
   });
 
-  test("steps are inserted, edited, undone and removed, and stay numbered 1 to n", async () => {
+  test("a step keeps its number for life: after only orders, drop keeps the number, reopen brings it back", async () => {
     await ok("ticket-new", "ENG-42", "Sync sessions");
     await ok("step", "add", "ENG-42", "read the code");
     await ok("step", "add", "ENG-42", "ship it");
-    assert.match(await ok("step", "add", "ENG-42", "write the migration", "--at", "2"), /step 2 added/);
-    await ok("step", "add", "ENG-42", "plan", "--at", "9");
+    assert.match(await ok("step", "add", "ENG-42", "write the migration", "--after", "1"), /step 3 added/);
+    await ok("step", "add", "ENG-42", "plan", "--after", "0");
     await ok("step", "done", "ENG-42", "1", "--evidence", "https://example.com/1");
-    await ok("step", "edit", "ENG-42", "3", "ship", "behind", "a", "flag");
+    await ok("step", "edit", "ENG-42", "2", "ship", "behind", "a", "flag");
     assert.equal(
       await ok("steps", "ENG-42"),
-      "1 [x] read the code | https://example.com/1\n2 [ ] write the migration\n3 [ ] ship behind a flag\n4 [ ] plan",
+      "4 [ ] plan\n1 [x] read the code | https://example.com/1\n3 [ ] write the migration\n2 [ ] ship behind a flag",
     );
     await ok("step", "undo", "ENG-42", "1");
-    assert.match((await docket("step", "undo", "ENG-42", "1")).err, /step 1 on ENG-42 is not started/);
+    assert.equal(await ok("step", "undo", "ENG-42", "1"), "ENG-42 step 1 is already open");
     assert.match(await ok("events", "ENG-42", "-n", "1"), /step 1 not done: read the code$/);
-    await ok("step", "rm", "ENG-42", "2");
-    assert.equal(await ok("steps", "ENG-42"), "1 [ ] read the code\n2 [ ] ship behind a flag\n3 [ ] plan");
+    await ok("step", "rm", "ENG-42", "3");
+    assert.equal(await ok("steps", "ENG-42"), "4 [ ] plan\n1 [ ] read the code\n2 [ ] ship behind a flag");
+    assert.match(await ok("step", "add", "ENG-42", "tell QA"), /step 5 added/);
+    assert.match(await ok("reopen", "ENG-42#3"), /^ENG-42#3 {2}write the migration · open$/);
+    assert.equal((await ok("steps", "ENG-42")).split("\n")[2], "3 [ ] write the migration");
     assert.match((await docket("step", "rm", "ENG-42", "9")).err, /no step 9 on ENG-42/);
-    assert.match((await docket("step", "add", "ENG-42", "x", "--at", "0")).err, /--at takes a step number from 1/);
+    assert.match((await docket("step", "add", "ENG-42", "x", "--after=-1")).err, /after takes a step number/);
   });
 });
 
@@ -1080,7 +1083,7 @@ describe("steps", () => {
       `1 [x] read the export handler\n2 [ ] add the limiter\n3 [x] open the PR | ${pr}`,
     );
     assert.match(await ok("events", "ENG-7", "-n", "1"), /\[step\] step 3 done: open the PR$/);
-    assert.match((await docket("step", "done", "ENG-7", "3")).err, /already done/);
+    assert.equal(await ok("step", "done", "ENG-7", "3"), "ENG-7 step 3 was already done");
     assert.match((await docket("step", "done", "ENG-7", "9")).err, /no step 9 on ENG-7/);
     assert.match((await docket("step", "add", "ENG-7", "x".repeat(241))).err, /max 240/);
   });
@@ -1093,14 +1096,14 @@ describe("doing steps", () => {
       await ok("step", "add", "ENG-7", title);
     assert.equal(await ok("step", "start", "ENG-7", "2"), "ENG-7 step 2 started");
     await ok("step", "start", "ENG-7", "3");
-    assert.match((await docket("step", "start", "ENG-7", "2")).err, /already started/);
+    assert.equal(await ok("step", "start", "ENG-7", "2"), "ENG-7 step 2 was already started");
     assert.match(await ok("ticket", "ENG-7"), /^steps: 0\/4 \| doing: 2 world-v2 prod PRs; 3 world prod PRs$/m);
     assert.equal(
       await ok("steps", "ENG-7"),
       "1 [ ] schema\n2 [>] world-v2 prod PRs\n3 [>] world prod PRs\n4 [ ] cleanup",
     );
     assert.equal(await ok("step", "done", "ENG-7", "2"), "ENG-7 step 2 done (1/4), still doing: 3");
-    assert.match((await docket("step", "start", "ENG-7", "2")).err, /already done/);
+    assert.match((await docket("step", "start", "ENG-7", "2")).err, /step 2 on ENG-7 is done: reopen ENG-7#2 first/);
     assert.equal(await ok("step", "undo", "ENG-7", "3"), "ENG-7 step 3 not started");
     await ok("step", "done", "ENG-7", "1");
     const started = sql<{ n: number; started_at: string | null }>(
@@ -1455,7 +1458,7 @@ describe("db", () => {
     db.close();
     assert.throws(
       () => serve({ dbPath: dbFile, port: 0, now: () => now, env: {}, fetchers: [] }),
-      /has schema v1, this docket needs v32: move the file aside and re-import/,
+      /has schema v1, this docket needs v33: move the file aside and re-import/,
     );
     server = await serve({ dbPath: join(dir, "other.db"), port: 0, now: () => now, env: {}, fetchers: [] });
   });
@@ -2184,16 +2187,6 @@ describe("plan lines", () => {
 
   beforeEach(async () => {
     await imported();
-  });
-
-  test("a step line ticks on step done and keeps its step when steps renumber", async () => {
-    await ok("step", "add", "ENG-42", "write the migration");
-    await ok("plan", "add", "ENG-42 migration", "--ref", "step:ENG-42#1", "--time", "16:00");
-    await ok("step", "add", "ENG-42", "read the handler", "--at", "1");
-    assert.equal(await lines(), "- [ ] 1. 16:00 ENG-42 migration (ENG-42 step 2: open)");
-    now = new Date("2026-07-31T07:12:00Z");
-    await ok("step", "done", "ENG-42", "2");
-    assert.equal(await lines(), "- [x] 1. 16:00 ENG-42 migration (ENG-42 step 2, 16:12)");
   });
 
   test("a draft line stays open while a match is pending and ticks when posted", async () => {

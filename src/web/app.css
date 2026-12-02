@@ -1406,6 +1406,10 @@ button.busy::after {
 .steps li.done .s-title {
   color: var(--muted);
 }
+.steps li.dropped .s-title {
+  color: var(--muted);
+  text-decoration: line-through;
+}
 .steps li.doing .check {
   border-color: var(--accent);
   color: var(--accent);
