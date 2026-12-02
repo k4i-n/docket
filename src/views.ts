@@ -74,7 +74,7 @@ export type DbInfo = {
 
 type Tone = "red" | "orange" | "amber" | "green" | "teal" | "blue" | "violet" | "grey";
 type Data = Record<string, string | number>;
-type Later = { act: "item-snooze" | "wait-pinged" | "draft-later"; data: Data };
+type Later = { act: "item-snooze" | "wait-pinged" | "draft-later" | "row-later"; data: Data };
 type Need = {
   key: string;
   rank: number;
@@ -260,6 +260,13 @@ const LATER_TEXT: Record<Later["act"], Record<string, string>> = {
     tomorrow: "Pinged, remind tomorrow",
   },
   "draft-later": { "1h": "Send in 1 hour", "4h": "Send in 4 hours", tomorrow: "Send tomorrow" },
+  "row-later": { tomorrow: "Move to tomorrow", "7d": "Move a week on" },
+};
+const LATER_CHOICES: Record<Later["act"], string[]> = {
+  "item-snooze": ["1h", "4h", "tomorrow"],
+  "wait-pinged": ["1h", "4h", "tomorrow"],
+  "draft-later": ["1h", "4h", "tomorrow"],
+  "row-later": ["tomorrow", "7d"],
 };
 
 function svg(name: string): string {
@@ -315,7 +322,7 @@ function rail(n: Need, pinned: boolean, target: string | null, scope: string): s
         ]),
     ...(later === null
       ? []
-      : ["1h", "4h", "tomorrow"].map((f) =>
+      : LATER_CHOICES[later.act].map((f) =>
           menuItem("later", LATER_TEXT[later.act][f] ?? f, { act: later.act, ...later.data, for: f }),
         )),
     ...(target === null ? [] : [menuItem("open", "Open", { open: target }, "↵")]),
@@ -1361,6 +1368,8 @@ function dayNav(ctx: Ctx, shown: string, now: string): string {
 
 const PLATE_VERB: Record<string, { verb: string; tone: Tone }> = {
   doing: { verb: "Doing", tone: "blue" },
+  dated: { verb: "Dated", tone: "teal" },
+  later: { verb: "Later", tone: "grey" },
   next: { verb: "Next", tone: "grey" },
   tidy: { verb: "Fix ticket", tone: "amber" },
   todo: { verb: "To do", tone: "grey" },
@@ -1386,7 +1395,7 @@ function plateNeed(ctx: Ctx, r: PlateRow): Need {
     dim: null,
     ok: step === null ? null : { label: "Done", data: { act: "step-done", ...step } },
     undo: null,
-    later: null,
+    later: r.group === "dated" || r.group === "later" ? { act: "row-later", data: { row: r.id } } : null,
     ...(step === null ? {} : { drop: { act: "step-remove", ...step } }),
     id: { shown: null, token: r.id },
     pin: false,
@@ -1641,6 +1650,7 @@ function stepRow(ctx: Ctx, ticket: string, s: StepRow): string {
   const cls = s.dropped_at !== null ? "dropped" : s.done_at !== null ? "done" : isDoing(s) ? "doing" : "";
   const hidden = s.done_at === null && s.dropped_at === null ? "" : ' data-tab-panel="all" hidden';
   const doing = isDoing(s) ? pill("doing", "blue") : "";
+  const on = s.on_date === null || s.done_at !== null ? "" : pill(`on ${s.on_date}`, "teal");
   const evidence = s.evidence ? linker(ctx)(s.evidence, "↗", "e-ref") : "";
   const times = stampSpan(
     stamps(ctx, [
@@ -1650,7 +1660,7 @@ function stepRow(ctx: Ctx, ticket: string, s: StepRow): string {
       ["dropped", s.dropped_at],
     ]),
   );
-  return `<li class="${cls}" data-key="s-${s.n}"${hidden}><span class="check" data-n="${s.n}"></span><span class="s-title">${line(ctx, s.title)}</span>${doing}${evidence}${times}${stepMenu(ticket, s)}</li>`;
+  return `<li class="${cls}" data-key="s-${s.n}"${hidden}><span class="check" data-n="${s.n}"></span><span class="s-title">${line(ctx, s.title)}</span>${doing}${on}${evidence}${times}${stepMenu(ticket, s)}</li>`;
 }
 
 type Folder = { name: string; path: string; files: FileEntry[]; folders: Folder[] };

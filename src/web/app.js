@@ -442,6 +442,7 @@ const ROUTES = {
   "step-start": (d) => ["POST", `/tickets/${e(d.ticket)}/steps/${e(d.n)}/start`, {}],
   "step-remove": (d) => ["POST", `/tickets/${e(d.ticket)}/steps/${e(d.n)}/remove`, {}],
   "row-reopen": (d) => ["POST", "/rows/reopen", { row: d.row }],
+  "row-later": (d) => ["POST", "/rows/later", { row: d.row, ...later(d) }],
   "note-rename": (d) => ["POST", `/tickets/${e(d.ticket)}/notes/${e(d.title)}/rename`, { to: d.value }],
   "note-remove": (d) => ["POST", `/tickets/${e(d.ticket)}/notes/${e(d.title)}/remove`, {}],
   "draft-rename": (d) => ["POST", `/tickets/${e(d.ticket)}/drafts/${e(d.label)}/rename`, { to: d.value }],

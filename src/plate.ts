@@ -15,7 +15,18 @@ import {
 } from "./db.ts";
 import { cut, DocketError, nowIso, nowTs, shiftDate, startOfDayIso, today } from "./util.ts";
 
-export type GroupKey = "fix" | "review" | "reply" | "due" | "decide" | "doing" | "next" | "tidy" | "later" | "todo";
+export type GroupKey =
+  | "fix"
+  | "review"
+  | "reply"
+  | "due"
+  | "decide"
+  | "doing"
+  | "dated"
+  | "next"
+  | "tidy"
+  | "later"
+  | "todo";
 export type RowKind = "item" | "draft" | "match" | "wait" | "gate" | "step" | "ticket";
 
 export const GROUPS: { key: GroupKey; label: string }[] = [
@@ -25,6 +36,7 @@ export const GROUPS: { key: GroupKey; label: string }[] = [
   { key: "due", label: "Due" },
   { key: "decide", label: "Decide" },
   { key: "doing", label: "Doing" },
+  { key: "dated", label: "Dated" },
   { key: "next", label: "Next" },
   { key: "tidy", label: "Fix ticket" },
   { key: "later", label: "Later" },
@@ -94,6 +106,10 @@ export function shown(ctx: Ctx, iso: string): string {
       ? ""
       : `${Number(ts.slice(5, 7))}/${Number(ts.slice(8, 10))} `;
   return `${day}${ts.slice(11)}`;
+}
+
+function shortDate(date: string): string {
+  return `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
 }
 
 export function draftId(d: DraftRow): string {
@@ -198,7 +214,8 @@ export function buildPlate(ctx: Ctx, options: { all?: boolean; agent?: string } 
   const open = new Set(tickets.map((t) => t.id));
   const [doingDir, todoDir] = ctx.config.taskDirs;
   const rows: Draft[] = [];
-  const later = { items: 0, drafts: 0, waits: 0, today: 0 };
+  const later = { items: 0, drafts: 0, waits: 0, steps: 0, today: 0 };
+  const day = today(ctx.now, ctx.config.timezone);
 
   const drafts = all<DraftRow>(ctx.db, "SELECT * FROM draft WHERE status = 'draft' AND internal = 0 ORDER BY id");
   const items = openItems(ctx);
@@ -296,6 +313,27 @@ export function buildPlate(ctx: Ctx, options: { all?: boolean; agent?: string } 
     });
   }
 
+  for (const s of all<StepRow>(
+    ctx.db,
+    `SELECT * FROM step WHERE on_date IS NOT NULL AND done_at IS NULL AND dropped_at IS NULL AND started_at IS NULL
+     ORDER BY on_date, ticket_id, pos`,
+  )) {
+    if (!open.has(s.ticket_id)) continue;
+    const due = (s.on_date ?? "") <= day;
+    if (!due) later.steps++;
+    if (!due && !options.all) continue;
+    const when = s.on_date === day ? "" : ` · ${shortDate(s.on_date ?? "")}`;
+    rows.push({
+      key: `step-${s.ticket_id}-${s.n}`,
+      id: stepId(s),
+      group: due ? "dated" : "later",
+      kind: "step",
+      ticket: s.ticket_id,
+      text: `${s.title}${when}`,
+      since: s.on_date ?? s.created_at,
+    });
+  }
+
   let todoHidden = 0;
   for (const t of tickets) {
     const missing = TIDY_FIELDS.filter((f) => !has(t[f]));
@@ -356,6 +394,7 @@ export function buildPlate(ctx: Ctx, options: { all?: boolean; agent?: string } 
     later.items > 0 ? plural(later.items, "snoozed item") : null,
     later.drafts > 0 ? plural(later.drafts, "draft") : null,
     later.waits > 0 ? plural(later.waits, "wait") : null,
+    later.steps > 0 ? plural(later.steps, "dated step") : null,
   ].filter((p) => p !== null);
   const also = [
     ...(options.all || todoHidden === 0 ? [] : [`${plural(todoHidden, "To do ticket")} not listed (all: true)`]),

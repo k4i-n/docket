@@ -118,6 +118,24 @@ describe("plate", () => {
     );
   });
 
+  test("a dated step shows from its day, overdue ones with their date; later ones count under Also", () => {
+    ticket("FML-8", "inprogress");
+    steps.add(ctx(), "FML-8", "toothbrush and the print", null, "2026-12-02");
+    steps.add(ctx(), "FML-8", "art club photos", null, "2026-12-01");
+    steps.add(ctx(), "FML-8", "exam week", null, "2026-12-18");
+    steps.add(ctx(), "FML-8", "undated");
+    const rows = buildPlate(ctx()).rows.filter((r) => r.group === "dated");
+    assert.deepEqual(
+      rows.map((r) => `${r.id} ${r.text}`),
+      ["FML-8#2 art club photos · 12/1", "FML-8#1 toothbrush and the print"],
+    );
+    assert.deepEqual(buildPlate(ctx()).also, ["later: 1 dated step (all: true)"]);
+    assert.deepEqual(ids("later", { all: true }), ["FML-8#3"]);
+    steps.start(ctx(), "FML-8", "1");
+    assert.deepEqual(ids("dated"), ["FML-8#2"]);
+    assert.deepEqual(ids("doing"), ["FML-8#1"]);
+  });
+
   test("a draft on a listed item rides on that item's row", () => {
     ticket("ENG-1", "inprogress");
     item({ url: "https://acme.slack.com/archives/C1/p1", title: "can you look?", ticket: "ENG-1" });
