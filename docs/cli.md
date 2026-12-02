@@ -12,7 +12,7 @@ Each row starts with its id, the same one the dashboard copies and every row act
 
 | Row | Id |
 |---|---|
-| item | `item 1913` (also `#1913`, or `item <url>`) |
+| item | `item 1913` (also `#1913`, its url, or `owner/repo#12` for a GitHub item) |
 | wait | `wait 13` |
 | gate | `gate ENG-42` |
 | step | `ENG-42#3`; a step keeps its number for life |

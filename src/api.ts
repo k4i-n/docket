@@ -115,7 +115,8 @@ const ticket: Field = { type: "string", required: true, about: "ticket id, e.g. 
 const ROW: Field = {
   type: "string",
   required: true,
-  about: "the row id plate shows: item 1913, wait 13, ENG-42#3 (step), ENG-42/<label> (draft)",
+  about:
+    "the row id plate shows: item 1913 (or its url, or owner/repo#12), wait 13, ENG-42#3 (step), ENG-42/<label> (draft)",
 };
 
 const LINK_KINDS = ["pr", "issue", "thread", "doc", "run", "other"];

@@ -51,6 +51,9 @@ describe("row ids", () => {
     assert.equal(parseRow(ctx(), "item 1").kind, "item");
     assert.equal(parseRow(ctx(), "#1").kind, "item");
     assert.equal(parseRow(ctx(), `item ${PR}`).kind, "item");
+    assert.equal(parseRow(ctx(), PR).kind, "item");
+    assert.equal(parseRow(ctx(), "acme/web#7").kind, "item");
+    assert.equal(parseRow(ctx(), "item acme/web#7").kind, "item");
     assert.equal(parseRow(ctx(), "wait 1").kind, "wait");
     assert.equal(parseRow(ctx(), "gate ENG-1").kind, "gate");
     assert.deepEqual(parseRow(ctx(), "ENG-1#1"), { kind: "step", ticket: "ENG-1", n: 1 });
@@ -64,7 +67,7 @@ describe("row ids", () => {
 
 describe("row actions", () => {
   test("done marks each kind done, answers with the row's line, and twice changes nothing", () => {
-    assert.equal(done(ctx(), "item 1", none).text, "item 1  acme/web#7 Fix · done");
+    assert.equal(done(ctx(), "acme/web#7", none).text, "item 1  acme/web#7 Fix · done");
     assert.equal(done(ctx(), "item 1", none).text, "already done\nitem 1  acme/web#7 Fix · done");
     assert.equal(done(ctx(), "wait 1", none).text, "wait 1  ENG-1  Mai · answered");
     assert.equal(done(ctx(), "ENG-1#1", { ...none, evidence: PR }).text, "ENG-1#1  write the migration · done");

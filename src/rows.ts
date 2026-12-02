@@ -21,7 +21,8 @@ const ITEM = /^(?:item\s+#?|#)(.+)$/i;
 const WAIT = /^wait\s+#?(\d+)$/i;
 const GATE = /^gate\s+(\S+)$/i;
 const STEP = /^(\S+)#(\d+)$/;
-const IDS = "item 1913, wait 13, gate ENG-42, ENG-42#3, ENG-42/<draft label> or ENG-42";
+const IDS =
+  "item 1913 (or the item's url, or owner/repo#12), wait 13, gate ENG-42, ENG-42#3, ENG-42/<draft label> or ENG-42";
 const MAX_TEXT = 120;
 
 function ticketId(ctx: Ctx, id: string): string | null {
@@ -54,6 +55,8 @@ export function parseRow(ctx: Ctx, raw: string): Row {
   if (draft !== undefined) return { kind: "draft", draft };
   const ticket = ticketId(ctx, id);
   if (ticket !== null) return { kind: "ticket", ticket };
+  const byRef = items.itemByRef(ctx.db, id) ?? items.itemByGithubRef(ctx.db, id);
+  if (byRef !== undefined) return { kind: "item", item: byRef };
   throw new DocketError(`no row ${id}: ids look like ${IDS}, as plate shows them`);
 }
 

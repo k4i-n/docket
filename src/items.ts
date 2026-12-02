@@ -69,6 +69,7 @@ export function itemByRef(db: DatabaseSync, ref: string): ItemRow | undefined {
 }
 
 const GITHUB_URL = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/(?:pull|issues)\/(\d+)(?:[/?#]|$)/;
+const GITHUB_REF = /^([\w.-]+\/[\w.-]+)#(\d+)$/;
 
 export function githubRef(url: string | null): string | null {
   const m = GITHUB_URL.exec(url ?? "");
@@ -81,10 +82,17 @@ export function itemLabel(i: Pick<ItemRow, "title" | "url" | "ref">, max: number
   return ref === null ? title : `${ref} ${title}`;
 }
 
+export function itemByGithubRef(db: DatabaseSync, ref: string): ItemRow | undefined {
+  const m = GITHUB_REF.exec(ref);
+  if (m === null) return undefined;
+  const base = `https://github.com/${m[1]}`;
+  return itemByRef(db, `${base}/pull/${m[2]}`) ?? itemByRef(db, `${base}/issues/${m[2]}`);
+}
+
 export function findItem(db: DatabaseSync, key: string): ItemRow {
   const item = /^\d+$/.test(key)
     ? one<ItemRow>(db, "SELECT * FROM item WHERE id = ?", Number(key))
-    : itemByRef(db, key);
+    : (itemByRef(db, key) ?? itemByGithubRef(db, key));
   if (!item) throw new DocketError(`no item ${key} (plate lists open items by id)`);
   return item;
 }
