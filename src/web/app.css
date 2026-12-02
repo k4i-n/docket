@@ -428,6 +428,7 @@ h1 {
   list-style: none;
   margin: 0;
   padding: 0;
+  container-type: inline-size;
 }
 .rows > li {
   border-top: 1px solid var(--line);
@@ -608,6 +609,25 @@ a.need-title:hover {
   }
   .one-line:not(.open) .ask > span {
     max-width: 28ch;
+  }
+  @container (max-width: 760px) {
+    .need.one-line:not(.open) {
+      grid-template-columns: 24px 82px minmax(0, 1fr) 76px 30px 100px;
+      grid-template-areas:
+        "caret verb main ticket age rail"
+        ". . ask ask ask ask"
+        ". . more more more more";
+    }
+    :is(.ngroup, .plate-list) .need.one-line:not(.open) {
+      grid-template-columns: 24px minmax(0, 1fr) 76px 30px 100px;
+      grid-template-areas:
+        "caret main ticket age rail"
+        ". ask ask ask ask"
+        ". more more more more";
+    }
+    .one-line:not(.open) > .n-ask {
+      margin: 4px 0 0;
+    }
   }
 }
 .need[data-fold-key] > :is(.verb, .need-main, .need-ticket, .need-age) {
