@@ -261,7 +261,7 @@ function plateRows() {
 }
 
 function groupLabel(ul) {
-  return ul.previousElementSibling?.firstChild?.textContent ?? "";
+  return ul.closest("details")?.dataset.group ?? "";
 }
 
 function keepLeftPlateRows(before) {
@@ -293,7 +293,7 @@ function stay(key) {
 function foldToday() {
   const expanded = stored("docket.todayExpanded", false);
   for (const b of app.querySelectorAll('[data-key="today"] .more-btn')) b.remove();
-  for (const ul of app.querySelectorAll('[data-key="today"] > ul')) {
+  for (const ul of app.querySelectorAll('[data-key="today"] ul.plate-list')) {
     const items = [...ul.children];
     const shown = items.filter((li) => !li.classList.contains("done") && !li.classList.contains("leaving"));
     for (const li of items) li.hidden = !shown.includes(li) && !li.classList.contains("leaving");

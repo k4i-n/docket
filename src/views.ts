@@ -1402,6 +1402,10 @@ function plateNeed(ctx: Ctx, r: PlateRow): Need {
   };
 }
 
+function foldGroup(key: string, label: string, count: number, body: string): string {
+  return `<details class="tgroup" data-group="${esc(key)}" open><summary><span class="g-label">${esc(label)}</span><span class="count">${count}</span></summary>${body}</details>`;
+}
+
 function plateCard(ctx: Ctx, list: Need[]): string {
   const p = buildPlate(ctx, { agent: null });
   const byKey = new Map(list.map((n) => [n.key, n]));
@@ -1416,7 +1420,7 @@ function plateCard(ctx: Ctx, list: Need[]): string {
     const rows = p.rows.filter((r) => r.group === g.key);
     if (rows.length === 0) return [];
     return [
-      `<h4 class="pgroup">${esc(g.label)}<span class="count">${rows.length}</span></h4><ul class="rows plate-list">${rows.map(row).join("")}</ul>`,
+      foldGroup(`plate:${g.label}`, g.label, rows.length, `<ul class="rows plate-list">${rows.map(row).join("")}</ul>`),
     ];
   });
   const also = p.also.length === 0 ? "" : `<p class="also">${p.also.map((a) => esc(a)).join(" · ")}</p>`;
@@ -1434,7 +1438,7 @@ function dayDone(ctx: Ctx, date: string): { html: string; count: number } {
         (l) =>
           `<li class="pline" title="${esc(l.text)}"><span class="pl-text"><span class="pl-time">${esc(l.time)}</span>${ticketLink(l.ticket)}${l.ticket === null ? "" : " "}${line(ctx, cut(l.text, DAY_TEXT))}</span></li>`,
       );
-      return `<h4 class="pgroup">${esc(g.label)}<span class="count">${g.lines.length}</span></h4><ul class="rows plines">${rows.join("")}</ul>`;
+      return foldGroup(`activity:${g.label}`, g.label, g.lines.length, `<ul class="rows plines">${rows.join("")}</ul>`);
     })
     .join("");
   return { html, count: lines.length };

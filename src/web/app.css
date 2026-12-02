@@ -1137,21 +1137,6 @@ button.busy::after {
   font-weight: 520;
 }
 
-.pgroup {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  margin: 12px 0 2px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--muted);
-}
-.pgroup:first-child {
-  margin-top: 0;
-}
-.pgroup .count {
-  font-weight: 500;
-}
 .today .also {
   margin: 10px 0 0;
   font-size: 12px;

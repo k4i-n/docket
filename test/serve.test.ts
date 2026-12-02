@@ -460,7 +460,7 @@ describe("serve", () => {
 
   test("a folder tab splits into foldable ticket groups once open tickets span two groups", async () => {
     let html = await (await fetch(`${server.url}/?part=1`)).text();
-    assert.doesNotMatch(html, /class="tgroup"/);
+    assert.doesNotMatch(/<section class="tickets">[\s\S]*?<\/section>/.exec(html)?.[0] ?? "", /class="tgroup"/);
     await docket(["ticket-new", "OPS-9", "Rotate keys", "--dir", "inprogress"]);
     await docket(["ticket-new", "OPS-10", "Dependency PRs November", "--dir", "inprogress"]);
     await docket(["config", "ticketGroups", '[{"name":"Dependencies","match":"^Dependency PRs"}]']);
@@ -2280,7 +2280,10 @@ describe("today", () => {
     const html = await card();
     assert.equal(title(html), "Plate");
     assert.doesNotMatch(html, /day-nav/);
-    assert.match(html, /<h4 class="pgroup">Fix now<span class="count">1<\/span><\/h4>/);
+    assert.match(
+      html,
+      /data-group="plate:Fix now" open><summary><span class="g-label">Fix now<\/span><span class="count">1<\/span><\/summary>/,
+    );
     const alert = row(html, "today-item-\\d+");
     assert.match(alert, /API 5xx/);
     assert.match(alert, /data-act="item-done"/);
@@ -2308,11 +2311,11 @@ describe("today", () => {
     const done = /data-tab-panel="work">[\s\S]*?<\/div>/.exec(monday)?.[0] ?? "";
     assert.match(
       done,
-      /<h4 class="pgroup">Review<span class="count">1<\/span><\/h4>[\s\S]*?done: review_request Fix login/,
+      /data-group="activity:Review" open><summary><span class="g-label">Review<\/span><span class="count">1<\/span><\/summary>[\s\S]*?done: review_request Fix login/,
     );
     assert.match(
       done,
-      /<h4 class="pgroup">Steps done<span class="count">1<\/span><\/h4>[\s\S]*?<span class="pl-time">10:00<\/span>[\s\S]*?ENG-42<\/a> step 1 done: write the migration/,
+      /data-group="activity:Steps done" open><summary><span class="g-label">Steps done<\/span><span class="count">1<\/span><\/summary>[\s\S]*?<span class="pl-time">10:00<\/span>[\s\S]*?ENG-42<\/a> step 1 done: write the migration/,
     );
     assert.ok(done.indexOf(">Review<") < done.indexOf(">Steps done<"));
     assert.doesNotMatch(done, /read the code/);
