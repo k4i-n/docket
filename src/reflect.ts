@@ -85,17 +85,7 @@ function groupOf(l: DayLine): string {
   return /^(?:done|dropped): /.test(l.text) || l.kind === "sync" ? "Reply" : "Other";
 }
 
-const DAY_GROUPS = [
-  "Fix now",
-  "Review",
-  "Reply",
-  "Sent",
-  "Decided",
-  "Steps done",
-  "PRs",
-  "Tickets moved",
-  "Other",
-];
+const DAY_GROUPS = ["Fix now", "Review", "Reply", "Sent", "Decided", "Steps done", "PRs", "Tickets moved", "Other"];
 
 export function dayGroups(lines: DayLine[]): DayGroup[] {
   return DAY_GROUPS.map((label) => ({ label, lines: lines.filter((l) => groupOf(l) === label) })).filter(
