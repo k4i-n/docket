@@ -23,7 +23,7 @@ import {
 } from "./db.ts";
 import * as files from "./files.ts";
 import { span } from "./horizon.ts";
-import { prBodyTitle } from "./items.ts";
+import { itemByGithubRef, itemLabel, prBodyTitle } from "./items.ts";
 import { fileTitle } from "./parse.ts";
 import { listSteps, progress, stepLine } from "./steps.ts";
 import { cut, DocketError, nowIso, nowTs, pastTime, sendTime, startOfDayIso, today } from "./util.ts";
@@ -285,7 +285,29 @@ export function search(ctx: Ctx, query: string | undefined, limit: number): Resu
     limit,
   );
   const lines = hits.map((h) => `${h.tbl} ${h.ticket_id} ${h.label ?? ""}: ${cut(h.snip, 160)}`);
-  return { text: lines.join("\n") || "no matches", json: hits };
+  const found = itemHits(ctx, query ?? "", limit);
+  const itemLines = found.map(
+    (i) => `item ${i.id} ${i.ticket_id ?? "-"} ${itemLabel(i, 160)}${i.closed_at === null ? "" : " · closed"}`,
+  );
+  return {
+    text: [...itemLines, ...lines].join("\n") || "no matches",
+    json: [...found.map((i) => ({ tbl: "item", ...i })), ...hits],
+  };
+}
+
+function itemHits(ctx: Ctx, query: string, limit: number): ItemRow[] {
+  const q = query.trim();
+  if (q === "") return [];
+  const exact = itemByGithubRef(ctx.db, q);
+  const like = `%${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+  const rows = all<ItemRow>(
+    ctx.db,
+    `SELECT * FROM item WHERE title LIKE ?1 ESCAPE '\\' OR ref LIKE ?1 ESCAPE '\\' OR url LIKE ?1 ESCAPE '\\' OR body LIKE ?1 ESCAPE '\\'
+      ORDER BY closed_at IS NOT NULL, changed_at DESC LIMIT ?2`,
+    like,
+    limit,
+  );
+  return exact === undefined ? rows : [exact, ...rows.filter((i) => i.id !== exact.id)].slice(0, limit);
 }
 
 export type Found = {
