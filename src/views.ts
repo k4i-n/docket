@@ -47,7 +47,7 @@ import { sections } from "./scripts.ts";
 import { teamOf, workspaceOf, workspacesByTeam } from "./slackteam.ts";
 import { isDoing, listSteps, progress } from "./steps.ts";
 import { parseTable } from "./table.ts";
-import { githubRef, isDate, nowIso, nowTs, sinceDate, startOfDayIso, today } from "./util.ts";
+import { cut, githubRef, isDate, nowIso, nowTs, sinceDate, startOfDayIso, today } from "./util.ts";
 
 export const BRAND = "Docket";
 
@@ -1423,6 +1423,8 @@ function plateCard(ctx: Ctx, list: Need[]): string {
   return groups.length === 0 && also === "" ? empty() : groups.join("") + also;
 }
 
+const DAY_TEXT = 160;
+
 function dayDone(ctx: Ctx, date: string): { html: string; count: number } {
   const lines = dayLines(ctx, date);
   if (lines.length === 0) return { html: `<p class="empty">Nothing done on ${esc(date)}</p>`, count: 0 };
@@ -1430,7 +1432,7 @@ function dayDone(ctx: Ctx, date: string): { html: string; count: number } {
     .map((g) => {
       const rows = g.lines.map(
         (l) =>
-          `<li class="pline"><span class="pl-text"><span class="pl-time">${esc(l.time)}</span>${ticketLink(l.ticket)}${line(ctx, l.text)}</span></li>`,
+          `<li class="pline" title="${esc(l.text)}"><span class="pl-text"><span class="pl-time">${esc(l.time)}</span>${ticketLink(l.ticket)}${l.ticket === null ? "" : " "}${line(ctx, cut(l.text, DAY_TEXT))}</span></li>`,
       );
       return `<h4 class="pgroup">${esc(g.label)}<span class="count">${g.lines.length}</span></h4><ul class="rows plines">${rows.join("")}</ul>`;
     })

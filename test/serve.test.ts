@@ -2312,7 +2312,7 @@ describe("today", () => {
     );
     assert.match(
       done,
-      /<h4 class="pgroup">Steps done<span class="count">1<\/span><\/h4>[\s\S]*?<span class="pl-time">10:00<\/span>[\s\S]*?ENG-42<\/a>step 1 done: write the migration/,
+      /<h4 class="pgroup">Steps done<span class="count">1<\/span><\/h4>[\s\S]*?<span class="pl-time">10:00<\/span>[\s\S]*?ENG-42<\/a> step 1 done: write the migration/,
     );
     assert.ok(done.indexOf(">Review<") < done.indexOf(">Steps done<"));
     assert.doesNotMatch(done, /read the code/);
