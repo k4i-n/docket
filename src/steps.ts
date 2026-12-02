@@ -230,9 +230,3 @@ export function done(ctx: Ctx, id: string, n: string, evidence: string | null): 
     json: { ticket_id: id, n: step.n, done: p.done, total: p.total },
   };
 }
-
-export function steps(ctx: Ctx, id: string): Result {
-  getTicket(ctx.db, id);
-  const rows = listSteps(ctx.db, id);
-  return { text: rows.map(stepLine).join("\n") || "no steps", json: rows };
-}

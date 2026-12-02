@@ -4,7 +4,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { DEFAULTS, REVIEW_ASK, WORKSPACE } from "./config.ts";
 import { DocketError, nowIso, nowTs } from "./util.ts";
 
-export const SCHEMA_VERSION = "34";
+export const SCHEMA_VERSION = "35";
 
 export type Ticket = {
   id: string;
@@ -155,21 +155,6 @@ export type StepRow = {
   dropped_at: string | null;
   on_date: string | null;
 };
-export type DayRow = { date: string; resume: string | null; body: string; updated_at: string | null };
-export type PlanLineRow = {
-  id: number;
-  date: string;
-  pos: number;
-  time: string | null;
-  text: string;
-  refs: string;
-  done_at: string | null;
-  dropped_at: string | null;
-  why: string | null;
-  carried_from: string | null;
-  created_at: string;
-  updated_at: string;
-};
 
 export const LIMITED_FIELDS = ["status", "repo", "gate", "next", "owner"] as const;
 export const SETTABLE_FIELDS = [
@@ -264,8 +249,6 @@ CREATE TABLE wait(id INTEGER PRIMARY KEY, ticket_id TEXT NOT NULL, who TEXT NOT 
   asked_at TEXT NOT NULL, ping_after TEXT, pinged_at TEXT, closed_at TEXT, reopened_at TEXT, dropped_at TEXT);
 ${STEP}
 CREATE TABLE source(name TEXT PRIMARY KEY, cursor TEXT, last_sync TEXT NOT NULL, last_error TEXT, warning TEXT);
-CREATE TABLE day(date TEXT PRIMARY KEY, resume TEXT, body TEXT, updated_at TEXT);
-${PLAN_LINE}
 ${PIN}
 CREATE TABLE script_source(name TEXT PRIMARY KEY, argv TEXT NOT NULL, every TEXT NOT NULL, created_at TEXT NOT NULL,
   enabled INTEGER NOT NULL DEFAULT 1, section TEXT);
@@ -368,6 +351,11 @@ DELETE FROM config WHERE key = 'reviewAsk';`,
   "33": {
     to: "34",
     sql: (db) => (hasColumn(db, "step", "on_date") ? "" : "ALTER TABLE step ADD COLUMN on_date TEXT;"),
+  },
+  "34": {
+    to: "35",
+    sql: `DROP TABLE IF EXISTS plan_line; DROP TABLE IF EXISTS day;
+DELETE FROM meta WHERE key IN ('brief_at', 'brief_event') OR key LIKE 'look:%';`,
   },
 };
 
@@ -510,14 +498,14 @@ export function getTicket(db: DatabaseSync, id: string): Ticket {
   if (ticket) return ticket;
   const renamed = one<{ value: string }>(db, "SELECT value FROM meta WHERE key = ?", `moved-id:${id}`)?.value;
   if (renamed !== undefined) throw new DocketError(`${id} is now ${renamed}: use ${renamed}`);
-  throw new DocketError(`no ticket ${id} (docket board lists them; docket ticket-new creates one)`);
+  throw new DocketError(`no ticket ${id} (plate lists open tickets; ticket_new creates one)`);
 }
 
 export function checkLimit(field: string, value: string, limits: Record<string, number>): void {
   const limit = limits[field];
   if (limit === undefined || value.length <= limit) return;
   throw new DocketError(
-    `${field} is ${value.length} chars (max ${limit}): put the detail in a note (docket note) or the log (docket log) and keep ${field} to one line`,
+    `${field} is ${value.length} chars (max ${limit}): put the detail in a note (note_save) or the log (log) and keep ${field} to one line`,
   );
 }
 

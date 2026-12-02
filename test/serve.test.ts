@@ -9,6 +9,7 @@ import { ROUTES } from "../src/api.ts";
 import { type Io, run } from "../src/cli.ts";
 import { type Server, serve } from "../src/serve.ts";
 import { saveTeam } from "../src/slackteam.ts";
+import { draftsText, eventsText, itemsText, waitsText } from "./support.ts";
 
 const ROOT = join(import.meta.dirname, "fixtures", "root");
 
@@ -32,6 +33,22 @@ async function docket(argv: string[], stdin = ""): Promise<string> {
   };
   assert.equal(await run(argv, io), 0, `docket ${argv.join(" ")} failed: ${err}`);
   return out;
+}
+
+const itemsOf = (...flags: string[]) => itemsText(dbFile, new Date(), flags);
+const draftsOf = (owner?: string) => draftsText(dbFile, owner);
+const eventsOf = (ticket: string, ...flags: string[]) => eventsText(dbFile, ticket, flags);
+
+function query<T>(sql: string, ...args: (string | number)[]): T[] {
+  const db = new DatabaseSync(dbFile);
+  try {
+    return db
+      .prepare(sql)
+      .all(...args)
+      .map((row) => ({ ...row })) as unknown as T[];
+  } finally {
+    db.close();
+  }
 }
 
 function call(method: string, path: string, body?: unknown, token = server.token): Promise<Response> {
@@ -103,14 +120,13 @@ async function askGate(): Promise<void> {
 }
 
 describe("serve", () => {
-  test("only a gate that is a question asks and counts; a rule shows on the ticket and lint lists it", async () => {
+  test("only a gate that is a question asks and counts; a rule shows on the ticket", async () => {
     const home = async () => {
       const html = await (await fetch(`${server.url}/?part=1`)).text();
       return { html, needs: Number(/data-needs-count="(\d+)"/.exec(html)?.[1]) };
     };
     const rules = await home();
     assert.doesNotMatch(rules.html, /data-key="gate-ENG-42"/);
-    assert.match(await (await call("GET", "/lint")).text(), /ENG-42: gate is not a question/);
 
     await docket(["set", "ENG-42", "gate", "Khai go per deploy"]);
     const one = await home();
@@ -124,10 +140,6 @@ describe("serve", () => {
     const asked = await home();
     assert.match(asked.html, /data-key="gate-ENG-42"[\s\S]*?data-act="gate" data-ticket="ENG-42" data-answer="yes"/);
     assert.equal(asked.needs, rules.needs + 1);
-    assert.doesNotMatch(await (await call("GET", "/lint")).text(), /ENG-42: gate/);
-
-    await docket(["set", "ENG-42", "gate", "Cookie or header?"]);
-    assert.match(await (await call("GET", "/lint")).text(), /ENG-42: gate must be a yes\/no question/);
   });
 
   test("index and ticket pages render from the DB; a part request returns the body only", async () => {
@@ -280,7 +292,7 @@ describe("serve", () => {
       JSON.stringify({ source: "grafana", kind: "alert", ref: "alert-1", title: "API 5xx", needs_me: true }),
     );
     await docket(["step", "add", "ENG-42", "write the migration"]);
-    await docket(["step", "done", "ENG-42", "1"]);
+    await docket(["done", "ENG-42#1"]);
     await docket(["log", "ENG-42", "read the export code", "--kind", "reading"]);
     const html = await (await fetch(`${server.url}/?part=1`)).text();
     const fix = /data-group="fix"[\s\S]*?<\/section>/.exec(html)?.[0] ?? "";
@@ -300,10 +312,10 @@ describe("serve", () => {
   test("a ticket page opens Steps, Items, Waiting on and Timeline on what is still open", async () => {
     await docket(["step", "add", "ENG-7", "measure"]);
     await docket(["step", "add", "ENG-7", "fix"]);
-    await docket(["step", "done", "ENG-7", "1"]);
+    await docket(["done", "ENG-7#1"]);
     await docket(["wait", "ENG-7", "ana", "https://acme.slack.com/archives/C1/p1"]);
     await docket(["wait", "ENG-7", "bo", "https://acme.slack.com/archives/C1/p2"]);
-    await docket(["wait", "close", "https://acme.slack.com/archives/C1/p2"]);
+    await docket(["done", "wait 2"]);
     await docket(
       ["item", "put", "--stdin"],
       ["https://github.com/acme/web/pull/71", "https://github.com/acme/web/pull/72"]
@@ -311,8 +323,8 @@ describe("serve", () => {
         .join("\n"),
     );
     for (const ref of ["https://github.com/acme/web/pull/71", "https://github.com/acme/web/pull/72"])
-      await docket(["item", "attach", ref, "ENG-7"]);
-    await docket(["item", "close", "https://github.com/acme/web/pull/72"]);
+      await docket(["attach", ref, "ENG-7"]);
+    await docket(["done", "item https://github.com/acme/web/pull/72"]);
     const page = await (await fetch(`${server.url}/t/ENG-7?part=1`)).text();
     const steps = tabCounts(page, "steps");
     assert.equal((steps.all ?? 0) - (steps.open ?? 0), 1);
@@ -367,7 +379,7 @@ describe("serve", () => {
   test("settings show the database and save config through the same checks as the CLI", async () => {
     const html = await (await fetch(`${server.url}/settings`)).text();
     assert.ok(html.includes(dbFile));
-    assert.match(html, /Schema<\/span><div class="set-control">v34/);
+    assert.match(html, /Schema<\/span><div class="set-control">v35/);
     const titles = [...html.matchAll(/<h2><button type="button" class="fold" data-fold="([^"]+)"/g)].map((m) => m[1]);
     assert.deepEqual(titles, ["Sources", "Agent", "Away", "Database", "Behavior", "Dashboard", "Keyboard"]);
     assert.equal(html.match(/<div class="col">/g)?.length, 1);
@@ -386,13 +398,13 @@ describe("serve", () => {
     assert.match(await (await fetch(`${server.url}/?part=1`)).text(), /href="linear:\/\/acme\/issue\/ENG-7"/);
   });
 
-  test("ongoing ticket rows can be dragged within their folder, and a drop is a human action the brief reports", async () => {
+  test("ongoing ticket rows can be dragged within their folder, and a drop is a human action the plate reports", async () => {
     await docket(["ticket-new", "ENG-8", "Second todo", "--dir", "todo"]);
-    await docket(["move", "ENG-42", "done"]);
+    await docket(["set", "ENG-42", "dir", "done"]);
     const html = await (await fetch(`${server.url}/?part=1`)).text();
     assert.match(html, /data-key="t-ENG-7" data-id="ENG-7" data-href="\/t\/ENG-7" draggable="true" data-dir="todo"/);
     assert.doesNotMatch(html, /data-key="t-ENG-42"[^>]*draggable/);
-    await call("GET", "/brief");
+    await call("GET", "/plate");
     const drop = await fetch(`${server.url}/api/v1/tickets/ENG-7/order`, {
       method: "PUT",
       headers: {
@@ -405,12 +417,12 @@ describe("serve", () => {
     assert.equal(drop.status, 200);
     const after = await (await fetch(`${server.url}/?part=1`)).text();
     assert.ok(after.indexOf('data-key="t-ENG-8"') < after.indexOf('data-key="t-ENG-7"'));
-    const brief = await (
-      await fetch(`${server.url}/api/v1/brief`, {
+    const plate = await (
+      await fetch(`${server.url}/api/v1/plate`, {
         headers: { authorization: `Bearer ${server.token}`, accept: "text/plain" },
       })
     ).text();
-    assert.match(brief, /ENG-7 put at #2 in its folder/);
+    assert.match(plate, /^From you:\n {2}\d{2}:\d{2} ENG-7 put at #2 in its folder$/m);
     assert.equal((await call("PUT", "/tickets/ENG-7/order", { place: -1 })).status, 400);
   });
 
@@ -431,7 +443,7 @@ describe("serve", () => {
     assert.match(panel("triage")[2] ?? "", /data-key="t-ENG-9"/);
     assert.match(panel("backlog")[2] ?? "", /<li class="empty">/);
 
-    await docket(["move", "ENG-7", "done"]);
+    await docket(["set", "ENG-7", "dir", "done"]);
     html = await (await fetch(`${server.url}/?part=1`)).text();
     assert.match(
       panel("done")[2] ?? "",
@@ -452,8 +464,8 @@ describe("serve", () => {
     await docket(["ticket-new", "OPS-9", "Rotate keys", "--dir", "inprogress"]);
     await docket(["ticket-new", "OPS-10", "Dependency PRs November", "--dir", "inprogress"]);
     await docket(["config", "ticketGroups", '[{"name":"Dependencies","match":"^Dependency PRs"}]']);
-    await docket(["order", "OPS-9", "1"]);
-    await docket(["order", "ENG-42", "2"]);
+    await docket(["set", "OPS-9", "order", "1"]);
+    await docket(["set", "ENG-42", "order", "2"]);
     await askGate();
     html = await (await fetch(`${server.url}/?part=1`)).text();
     const panel = html.slice(html.indexOf('data-tab-panel="inprogress"'), html.indexOf('data-tab-panel="todo"'));
@@ -535,10 +547,8 @@ describe("serve", () => {
     await docket(["step", "add", "ENG-7", "measure webhook latency"]);
     await docket(["draft", "ENG-7", "ask ops", "--stdin"], "a body");
     await docket(["set", "ENG-7", "gate", "Ship it?"]);
-    const items = (await (await call("GET", "/items?needs_me=true")).json()) as { id: number; author: string }[];
-    const id = items.find((i) => i.author === "mia")?.id;
-    const waits = (await (await call("GET", "/waits")).json()) as { id: number; who: string }[];
-    const wait = waits.find((w) => w.who === "ana")?.id;
+    const id = query<{ id: number }>("SELECT id FROM item WHERE author = 'mia'")[0]?.id;
+    const wait = query<{ id: number }>("SELECT id FROM wait WHERE who = 'ana'")[0]?.id;
     const home = await (await fetch(`${server.url}/?part=1`)).text();
     const rowOf = (key: string) => new RegExp(`data-key="${key}"[\\s\\S]*?</li>`).exec(home)?.[0] ?? "";
     assert.match(rowOf(`item-${id}`), new RegExp(`<span class="row-id">#${id}</span>`));
@@ -569,7 +579,8 @@ describe("serve", () => {
       sent_text: string | null;
       match_ref: string | null;
     };
-    const show = async (label: string) => JSON.parse(await docket(["draft-show", "ENG-7", label, "--json"])) as Draft;
+    const show = async (label: string) =>
+      JSON.parse(await docket(["ticket", "ENG-7", "--draft", label, "--json"])) as Draft;
     const pr = (n: number, title: string) =>
       JSON.stringify({
         source: "github",
@@ -600,7 +611,7 @@ describe("serve", () => {
     }
 
     await docket(["draft", "ENG-7", "c", "--stdin"], "Title: Later title");
-    await docket(["posted", "ENG-7", "c", "--ref", "https://github.com/acme/web/pull/31"]);
+    await docket(["done", "ENG-7/c", "--ref", "https://github.com/acme/web/pull/31"]);
     assert.equal((await show("c")).sent_text, "body of 31");
   });
 
@@ -611,7 +622,7 @@ describe("serve", () => {
       /data-key="t-ENG-7"[\s\S]*?<\/li>/.exec(await (await fetch(`${server.url}/?part=1`)).text())?.[0] ?? "";
     assert.doesNotMatch(await row(), /<span class="t-next">1\. schema/);
     assert.equal((await call("POST", "/tickets/ENG-7/steps/2/start", {})).status, 200);
-    await docket(["step", "start", "ENG-7", "3"]);
+    await docket(["start", "ENG-7#3"]);
     assert.match(await row(), /<span class="t-next">2, 3: world-v2 prod PRs<\/span>/);
     const page = await (await fetch(`${server.url}/t/ENG-7?part=1`)).text();
     assert.match(page, /<li class="" data-key="s-1">[\s\S]*?data-act="step-start"/);
@@ -743,7 +754,7 @@ describe("serve", () => {
     assert.equal(drafted.needs, before.needs + 1);
     assert.equal(tabCounts(drafted.html, "needs-reply").open, (tabCounts(before.html, "needs-reply").open ?? 0) + 1);
 
-    await docket(["posted", "ENG-7", "tell qa"]);
+    await docket(["done", "ENG-7/tell qa"]);
     const sent = await home();
     assert.doesNotMatch(sent.html, /tell qa/);
     assert.equal(sent.needs, before.needs);
@@ -801,7 +812,7 @@ describe("serve", () => {
     assert.match(await (await fetch(`${server.url}/?part=1`)).text(), new RegExp(`data-key="send-${pr}-review"`));
     assert.equal((await call("POST", `/items/${id}/reopen`, {})).status, 200);
 
-    await docket(["item", "attach", pr, "ENG-7"]);
+    await docket(["attach", pr, "ENG-7"]);
     const page = await (await fetch(`${server.url}/t/ENG-7?part=1`)).text();
     assert.match(page, new RegExp(`data-key="td-${pr}-review"`));
     assert.match(page, new RegExp(`data-act="sent" data-ticket="${pr}" data-label="review"`));
@@ -813,7 +824,7 @@ describe("serve", () => {
       ["item", "put", "--stdin"],
       JSON.stringify({ source: "github", kind: "review_request", url: pr, title: "Retry webhooks", needs_me: true }),
     );
-    await docket(["item", "ask", pr, "Retry", "first?"]);
+    await docket(["ask", pr, "Retry", "first?"]);
     const row = async () => {
       const home = await (await fetch(`${server.url}/?part=1`)).text();
       return /<li[^>]*data-key="item-\d+"(?:(?!<\/li>)[\s\S])*Retry webhooks[\s\S]*?<\/li>/.exec(home)?.[0] ?? "";
@@ -830,7 +841,7 @@ describe("serve", () => {
     });
     assert.equal(answered.status, 200);
     assert.match(await row(), /<span class="ask"><span>Retry first\? Yes<\/span><\/span>/);
-    assert.match(await docket(["brief"]), /answered: #\d+ Retry first\? yes \(acme\/web#141\)/);
+    assert.match(await docket(["plate"]), /Retry webhooks · Retry first\? yes/);
     assert.equal((await call("POST", `/items/${id}/unanswer`, {})).status, 200);
     assert.match(await row(), /data-act="item-answer"/);
   });
@@ -881,14 +892,14 @@ describe("serve", () => {
     assert.equal(back.needs, before.needs);
   });
 
-  test("a human answer to a review request reaches moved once, and No closes the row until Undo", async () => {
+  test("a human answer to a review request reaches the plate once, and No closes the row until Undo", async () => {
     const pr = "https://github.com/acme/web/pull/150";
     await docket(
       ["item", "put", "--stdin"],
       JSON.stringify({ source: "github", kind: "review_request", url: pr, title: "Cache tokens", needs_me: true }),
     );
-    await docket(["moved", "--as", "agent-1"]);
-    const id = /^#(\d+)/m.exec(await docket(["items", "--needs-me"]))?.[1] ?? "";
+    await docket(["plate", "--as", "agent-1"]);
+    const id = /^#(\d+)/m.exec(await itemsOf("--needs-me"))?.[1] ?? "";
     const answer = (value: string) =>
       fetch(`${server.url}/api/v1/items/${id}/answer`, {
         method: "POST",
@@ -897,21 +908,21 @@ describe("serve", () => {
       });
     assert.equal((await answer("yes")).status, 200);
     assert.match(
-      await docket(["moved", "--as", "agent-1"]),
-      new RegExp(`you: answered: #${id} Review this\\? yes \\(acme/web#150\\)`),
+      await docket(["plate", "--as", "agent-1"]),
+      new RegExp(`^From you:\n {2}\\d{2}:\\d{2} - answered: #${id} Review this\\? yes \\(acme/web#150\\)$`, "m"),
     );
-    assert.equal(await docket(["moved", "--as", "agent-1"]), "");
+    assert.doesNotMatch(await docket(["plate", "--as", "agent-1"]), /From you:/);
 
     assert.equal((await call("POST", `/items/${id}/unanswer`, {})).status, 200);
     assert.equal((await answer("no")).status, 200);
-    assert.doesNotMatch(await docket(["items", "--needs-me"]), /pull\/150/);
+    assert.doesNotMatch(await itemsOf("--needs-me"), /pull\/150/);
     const home = await (await fetch(`${server.url}/?part=1`)).text();
     const row = new RegExp(`<li[^>]*data-key="item-${id}"[^>]*>(?:(?!<\\/li>)[\\s\\S])*<\\/li>`).exec(home)?.[0] ?? "";
     assert.match(row, /<span class="dim-label">done<\/span>/);
     assert.match(row, new RegExp(`data-act="item-unanswer" data-id="${id}"`));
     assert.match(row, /Review this\? No/);
     assert.equal((await call("POST", `/items/${id}/unanswer`, {})).status, 200);
-    assert.match(await docket(["items", "--needs-me"]), /pull\/150 \| ask: Review this\? \(no answer yet\)$/m);
+    assert.match(await itemsOf("--needs-me"), /pull\/150 \| ask: Review this\? \(no answer yet\)$/m);
   });
 
   test("a review draft shows its verdict and each file:line comment with Copy", async () => {
@@ -949,8 +960,7 @@ describe("serve", () => {
       ["item", "put", "--stdin"],
       JSON.stringify({ source: "github", kind: "review_request", url: pr, title: "Cap bursts", needs_me: true }),
     );
-    const items = (await (await call("GET", "/items?needs_me=true")).json()) as { id: number; url: string }[];
-    const id = items.find((i) => i.url === pr)?.id;
+    const id = query<{ id: number }>("SELECT id FROM item WHERE url = ?", pr)[0]?.id;
     assert.equal((await call("POST", `/items/${id}/answer`, { answer: "yes" })).status, 200);
     await docket(["draft", pr, "web-143", "--stdin", "--verdict", "comment", "--comments", file], "Two notes.");
 
@@ -1026,7 +1036,7 @@ describe("serve", () => {
 
   test("draft bodies and labels and note titles render markdown, Copy keeps the raw text", async () => {
     await docket(["draft", "ENG-7", "ask `ops`", "--stdin"], "Run:\n```\nmake db\n```");
-    await docket(["note", "ENG-7", "about **limits**", "--stdin"], "body");
+    await docket(["note-save", "ENG-7", "about **limits**", "--stdin"], "body");
     const html = await (await fetch(`${server.url}/?part=1`)).text();
     assert.match(html, /<span class="need-title">ask <code>ops<\/code><\/span>/);
     assert.match(html, /<div class="n-body md"><p>Run:<\/p><pre><code>make db<\/code><\/pre><\/div>/);
@@ -1099,7 +1109,7 @@ describe("serve", () => {
     await askGate();
     await docket(["step", "add", "ENG-42", "write the migration"]);
     await docket(["step", "add", "ENG-42", "ship it"]);
-    await docket(["step", "done", "ENG-42", "1"]);
+    await docket(["done", "ENG-42#1"]);
     const html = await (await fetch(`${server.url}/?part=1`)).text();
     const top = /data-col="top">([\s\S]*?)<\/div>\s*<div class="col" data-col="left">/.exec(html)?.[1] ?? "";
     assert.match(top, /data-block="overview"/);
@@ -1326,7 +1336,7 @@ describe("serve", () => {
         needs_me: true,
       }),
     );
-    await docket(["item", "ask", url, "Reply", "today?"]);
+    await docket(["ask", url, "Reply", "today?"]);
     const html = await (await fetch(`${server.url}/?part=1`)).text();
     const row = /<li class="need[^"]*one-line[^"]*" data-key="item-\d+"[\s\S]*?<\/li>/.exec(html)?.[0] ?? "";
     assert.match(row, /<span class="need-main" title="slack · beta · yui"><span class="need-line">/);
@@ -1366,8 +1376,8 @@ describe("serve", () => {
         .map((i) => JSON.stringify(i))
         .join("\n"),
     );
-    await docket(["link", "ENG-7", "https://acme.slack.com/archives/C01ABC"]);
-    await docket(["link", "ENG-7", "https://other.slack.com/archives/C09XYZ"]);
+    await docket(["log", "ENG-7", "--ref", "https://acme.slack.com/archives/C01ABC"]);
+    await docket(["log", "ENG-7", "--ref", "https://other.slack.com/archives/C09XYZ"]);
     const html = await (await fetch(`${server.url}/?part=1`)).text();
     assert.match(html, new RegExp(`<a class="need-title" href="${message}" target="_blank"`));
     assert.match(html, new RegExp(`data-href="${message}"[\\s\\S]*?data-open="${message}"`));
@@ -1483,7 +1493,7 @@ describe("serve", () => {
       needs_me: true,
     });
     await docket(["item", "put", "--stdin"], review);
-    const id = /^#(\d+)/.exec(await docket(["items", "--needs-me"]))?.[1] ?? "";
+    const id = /^#(\d+)/.exec(await itemsOf("--needs-me"))?.[1] ?? "";
     const page = await (await fetch(`${server.url}/`)).text();
     assert.match(page, /data-act="item-done" data-id="\d+"/);
     assert.match(
@@ -1491,7 +1501,7 @@ describe("serve", () => {
       /<details class="menu"[^>]*><summary class="ic ic-more"[^>]*>[\s\S]*?<div class="menu-pop">[\s\S]*?data-act="item-snooze" data-id="\d+" data-for="1h"/,
     );
     assert.equal((await call("POST", `/items/${id}/snooze`, { for: "1h" })).status, 200);
-    assert.equal(await docket(["items", "--needs-me"]), "no items");
+    assert.equal(await itemsOf("--needs-me"), "no items");
     const db = new DatabaseSync(dbFile);
     const row = db.prepare("SELECT snoozed_until FROM item WHERE id = ?").get(Number(id)) as { snoozed_until: string };
     db.close();
@@ -1499,14 +1509,14 @@ describe("serve", () => {
     assert.ok(minutes > 58 && minutes <= 60, `snoozed ${minutes} minutes`);
     assert.equal((await call("POST", `/items/${id}/snooze`, { for: "soon" })).status, 400);
     assert.equal((await call("POST", `/items/${id}/close`, {})).status, 200);
-    assert.match(await docket(["items", "--all"]), /pull\/9 \| ask: Review this\? \(no answer yet\) \| closed$/m);
+    assert.match(await itemsOf("--all"), /pull\/9 \| ask: Review this\? \(no answer yet\) \| closed$/m);
 
     await docket(["draft", "ENG-7", "ask product", "--stdin"], "Can we cap exports?");
     assert.equal(
       (await call("POST", `/tickets/ENG-7/drafts/${encodeURIComponent("ask product")}/posted`, {})).status,
       200,
     );
-    assert.match(await docket(["drafts", "ENG-7"]), /ask product \| posted \| .* \| wording pending/);
+    assert.match(await draftsOf("ENG-7"), /ask product \| posted \| .* \| wording pending/);
 
     const bad = await call("POST", "/waits/42/close", {});
     assert.equal(bad.status, 400);
@@ -1527,7 +1537,7 @@ describe("serve", () => {
     assert.match(home, /data-act="gate-reopen" data-ticket="ENG-42"/);
     await json(call("POST", "/tickets/ENG-42/gate/reopen", {}));
     assert.equal((await ticket("ENG-42")).gate, gate);
-    assert.doesNotMatch(await docket(["events", "ENG-42", "--full"]), /Yes: /);
+    assert.doesNotMatch(await eventsOf("ENG-42", "--full"), /Yes: /);
     assert.equal((await call("POST", "/tickets/ENG-42/gate/reopen", {})).status, 400);
 
     const wait = await json(
@@ -1540,16 +1550,16 @@ describe("serve", () => {
     );
     const pinged = await json(call("POST", `/waits/${wait.id}/pinged`, { for: "tomorrow" }));
     assert.deepEqual(pinged.before, { ping_after: wait.ping_after, pinged_at: null });
-    assert.match(await docket(["events", "ENG-7", "--full"]), /Pinged ana/);
+    assert.match(await eventsOf("ENG-7", "--full"), /Pinged ana/);
     await json(call("POST", `/waits/${wait.id}/unpinged`, { ping_after: wait.ping_after }));
-    assert.doesNotMatch(await docket(["events", "ENG-7", "--full"]), /Pinged ana/);
-    assert.match(await docket(["waits"]), /ana/);
+    assert.doesNotMatch(await eventsOf("ENG-7", "--full"), /Pinged ana/);
+    assert.match(waitsText(dbFile, new Date()), /ana/);
 
     await docket(["draft", "ENG-7", "tell qa", "--stdin"], "fix is on staging");
     const later = await json(call("POST", "/tickets/ENG-7/drafts/tell%20qa/later", { for: "4h" }));
     assert.deepEqual(later.before, { send_at: null });
     await json(call("POST", "/tickets/ENG-7/drafts/tell%20qa/send-at", {}));
-    assert.equal(await docket(["drafts", "ENG-7"]).then((t) => /tell qa \| draft(?! .*send)/.test(t)), true);
+    assert.equal(/tell qa \| draft(?! .*send)/.test(draftsOf("ENG-7")), true);
 
     const sent = { sent_text: "fix is live on staging", sent_ref: "https://acme.slack.com/archives/C1/p10" };
     await json(call("POST", "/tickets/ENG-7/drafts/tell%20qa/match", sent));
@@ -1730,11 +1740,6 @@ describe("api v1", () => {
     });
     assert.equal(text.headers.get("x-docket-exit"), "0");
     assert.equal(await text.text(), await docket(["ticket", "ENG-42"]));
-    const lint = await fetch(`${server.url}/api/v1/lint`, {
-      headers: { authorization: `Bearer ${server.token}`, accept: "text/plain" },
-    });
-    assert.equal(lint.status, 200);
-    assert.equal(lint.headers.get("x-docket-exit"), "1");
   });
 
   test("bodies are checked against the route's fields", async () => {
@@ -1743,11 +1748,11 @@ describe("api v1", () => {
     assert.match(await error(await call("POST", "/tickets/ENG-42/events", {})), /give text, url or both/);
     assert.match(await error(await call("POST", "/tickets/ENG-42/events", { text: 3 })), /text must be a string/);
     assert.match(await error(await call("POST", "/tickets/ENG-42/events?text=x", {})), /JSON body, not the query/);
-    assert.match(await error(await call("GET", "/items?needs=1")), /unknown query field needs/);
+    assert.match(await error(await call("GET", "/plate?needs=1")), /unknown query field needs/);
     assert.equal((await call("DELETE", "/tickets/ENG-42")).status, 405);
     assert.equal((await call("GET", "/nope")).status, 404);
     assert.equal((await call("POST", "/tickets/ENG-42/events", { text: "from the api" })).status, 200);
-    assert.match(await docket(["events", "ENG-42", "-n", "1"]), /from the api$/);
+    assert.match(await eventsOf("ENG-42", "-n", "1"), /from the api$/);
   });
 
   test("a ticket patch is all or nothing", async () => {
@@ -1768,11 +1773,11 @@ describe("api v1", () => {
       ],
     });
     assert.equal(put.status, 200);
-    assert.match(await docket(["items", "--needs-me"]), /pull\/1/);
+    assert.match(await itemsOf("--needs-me"), /pull\/1/);
     const url = "https://acme.slack.com/archives/C1/p1";
     assert.equal((await call("POST", "/waits", { ticket: "ENG-42", who: "ana", url, ping_after: "1d" })).status, 200);
     assert.equal((await call("POST", `/waits/${encodeURIComponent(url)}/close`, {})).status, 200);
-    assert.match(await docket(["waits"]), /no open waits|^$/);
+    assert.match(waitsText(dbFile, new Date()), /no open waits|^$/);
   });
 });
 
@@ -1811,48 +1816,46 @@ describe("mcp", () => {
     assert.equal(await note.text(), "");
   });
 
-  test("tools mirror the API without the dashboard's own routes or the human's answers", async () => {
+  test("the tools are the 25 agent tools: no dashboard routes, no human answers, no near-twins", async () => {
     const { tools } = await result<{ tools: Tool[] }>(await rpc("tools/list"));
-    const names = tools.map((t) => t.name);
-    for (const gone of [
-      "away_test",
-      "gate",
-      "pin",
-      "config_set",
-      "sync",
-      "find",
-      "ticket_delete",
-      "ticket_merge",
-      "source_set",
-      "source_remove",
-      "item_answer",
-      "item_unanswer",
-    ]) {
-      assert.ok(!names.includes(gone), gone);
-    }
-    for (const kept of [
-      "brief",
-      "ticket",
-      "ticket_set",
-      "log",
-      "item_put",
-      "wait_add",
-      "posted",
-      "match",
-      "step_done",
-      "item_ask",
-      "files",
-      "file_add",
-      "file_remove",
-    ]) {
-      assert.ok(names.includes(kept), kept);
-    }
+    assert.deepEqual(
+      tools.map((t) => t.name),
+      [
+        "plate",
+        "ticket",
+        "note",
+        "search",
+        "day",
+        "sources",
+        "done",
+        "later",
+        "drop",
+        "reopen",
+        "start",
+        "ticket_new",
+        "ticket_set",
+        "step",
+        "log",
+        "note_save",
+        "draft_save",
+        "wait_add",
+        "ask",
+        "attach",
+        "item_put",
+        "fetch",
+        "source_status",
+        "match",
+        "backup",
+      ],
+    );
     const tool = (name: string) => tools.find((t) => t.name === name) as Tool;
     assert.equal(tool("match").inputSchema.properties.answer, undefined);
-    assert.deepEqual(tool("step_done").inputSchema.required, ["id", "n"]);
-    assert.equal(tool("board").annotations.readOnlyHint, true);
+    assert.equal(tool("plate").inputSchema.properties.agent, undefined);
+    assert.deepEqual(tool("done").inputSchema.required, ["row"]);
+    assert.equal(tool("plate").annotations.readOnlyHint, true);
     assert.equal(tool("note_save").annotations.destructiveHint, true);
     assert.equal(tool("log").annotations.destructiveHint, false);
+    assert.ok(JSON.stringify(tools).length < 16_000);
   });
 
   test("a tool call writes through the same functions, and a refusal is a tool error", async () => {
@@ -1860,7 +1863,7 @@ describe("mcp", () => {
       await rpc("tools/call", { name: "log", arguments: { id: "ENG-42", text: "from mcp" } }),
     );
     assert.equal(ok.isError, false);
-    assert.match(await docket(["events", "ENG-42", "-n", "1"]), /from mcp$/);
+    assert.match(await eventsOf("ENG-42", "-n", "1"), /from mcp$/);
     const bad = await result<{ content: { text: string }[]; isError: boolean }>(
       await rpc("tools/call", { name: "ticket_set", arguments: { id: "ENG-42", next: "x".repeat(300) } }),
     );
@@ -1946,7 +1949,7 @@ describe("send later", () => {
 
   test("a ticket page hides empty parts: no tracker link, no dash rows, one line for empty sections, its only note open", async () => {
     await docket(["ticket-new", "ENG-90", "Spec the cap"]);
-    await docket(["note", "ENG-90", "Design", "--stdin"], "## Problem\nExports loop.");
+    await docket(["note-save", "ENG-90", "Design", "--stdin"], "## Problem\nExports loop.");
     const page = await (await fetch(`${server.url}/t/ENG-90?part=1`)).text();
     assert.doesNotMatch(page, /tracker ↗/);
     assert.doesNotMatch(page, /<dd><span class="muted">–<\/span><\/dd>/);
@@ -1958,7 +1961,7 @@ describe("send later", () => {
     assert.doesNotMatch(page, /Open as GitHub issue/);
 
     await docket(["step", "add", "ENG-90", "write the spec"]);
-    await docket(["note", "ENG-90", "Notes", "--stdin"], "x");
+    await docket(["note-save", "ENG-90", "Notes", "--stdin"], "x");
     const more = await (await fetch(`${server.url}/t/ENG-90?part=1`)).text();
     assert.match(more, /<p class="none-line">No items, waits, drafts or files<\/p>/);
     assert.match(more, /<details data-key="note-Design">/);
@@ -1970,14 +1973,14 @@ describe("send later", () => {
   });
 
   test("a note opens as a GitHub issue in the ticket's repo or issueRepo; a body too long for a link is copied", async () => {
-    await docket(["note", "ENG-42", "Design", "--stdin"], "Keep tokens in a cookie.");
+    await docket(["note-save", "ENG-42", "Design", "--stdin"], "Keep tokens in a cookie.");
     const page = await (await fetch(`${server.url}/t/ENG-42?part=1`)).text();
     assert.match(
       page,
       /data-open="https:\/\/github.com\/acme\/web\/issues\/new\?title=ENG-42%3A%20Design&amp;body=Keep%20tokens%20in%20a%20cookie\."><svg[^>]*>[\s\S]*?<\/svg><span>Open as GitHub issue<\/span>/,
     );
     await docket(["ticket-new", "ENG-91", "No repo"]);
-    await docket(["note", "ENG-91", "Long", "--stdin"], "word ".repeat(3000));
+    await docket(["note-save", "ENG-91", "Long", "--stdin"], "word ".repeat(3000));
     assert.equal((await setConfigKey("issueRepo", '"acme/specs"')).status, 200);
     const long = await (await fetch(`${server.url}/t/ENG-91?part=1`)).text();
     assert.match(
@@ -2037,13 +2040,13 @@ describe("send later", () => {
     assert.equal((await setConfigKey("hiddenBlocks", '["activity"]')).status, 200);
   });
 
-  test("brief lists what the human did on the dashboard since the last brief, once", async () => {
+  test("plate lists what the human did on the dashboard since the last look, once", async () => {
     await docket(
       ["item", "put", "--stdin"],
       '{"source":"github","kind":"review_request","url":"https://github.com/acme/web/pull/9","title":"Fix login","needs_me":true}',
     );
     await docket(["draft", "ENG-7", "ask product", "--stdin"], "Can we cap exports?");
-    await call("GET", "/brief");
+    await call("GET", "/plate");
     const human = (method: string, path: string, body: unknown) =>
       fetch(`${server.url}/api/v1${path}`, {
         method,
@@ -2061,21 +2064,21 @@ describe("send later", () => {
       (await human("POST", `/tickets/ENG-7/drafts/${encodeURIComponent("ask product")}/posted`, {})).status,
       200,
     );
-    const brief = await (
-      await fetch(`${server.url}/api/v1/brief`, {
+    const plate = await (
+      await fetch(`${server.url}/api/v1/plate`, {
         headers: { authorization: `Bearer ${server.token}`, accept: "text/plain" },
       })
     ).text();
-    const section = brief.slice(brief.indexOf("from you since"));
+    const section = plate.slice(plate.indexOf("From you:"));
     assert.match(section, /done: review_request Fix login/);
     assert.match(section, /ENG-7 sent draft "ask product"/);
     assert.doesNotMatch(section, /an agent wrote this/);
     const again = await (
-      await fetch(`${server.url}/api/v1/brief`, {
+      await fetch(`${server.url}/api/v1/plate`, {
         headers: { authorization: `Bearer ${server.token}`, accept: "text/plain" },
       })
     ).text();
-    assert.match(again, /from you since [\d-]+ [\d:]+: none$/);
+    assert.doesNotMatch(again, /From you:/);
   });
 
   test("ack all closes every open item of its card in one call, and only items", async () => {
@@ -2087,10 +2090,10 @@ describe("send later", () => {
         '{"source":"github","kind":"review_request","url":"https://github.com/acme/web/pull/11","title":"Later one","needs_me":true}',
       ].join("\n"),
     );
-    await docket(["item", "snooze", "https://github.com/acme/web/pull/11", "--for", "1d"]);
+    await docket(["later", "item https://github.com/acme/web/pull/11", "--for", "1d"]);
     await docket(["draft", "ENG-7", "ask product", "--stdin"], "Can we cap exports?");
     const ids = async () =>
-      ((await (await call("GET", "/items?needs_me=true")).json()) as { id: number; url: string }[])
+      query<{ id: number; url: string }>("SELECT id, url FROM item WHERE needs_me = 1 AND closed_at IS NULL")
         .filter((i) => /pull\/(9|10)$/.test(i.url))
         .map((i) => String(i.id))
         .sort();
@@ -2115,13 +2118,13 @@ describe("send later", () => {
     });
     assert.equal(res.status, 200);
     assert.deepEqual(await ids(), []);
-    const brief = await (
-      await fetch(`${server.url}/api/v1/brief`, {
+    const plate = await (
+      await fetch(`${server.url}/api/v1/plate`, {
         headers: { authorization: `Bearer ${server.token}`, accept: "text/plain" },
       })
     ).text();
-    assert.match(brief, /done: review_request Fix login/);
-    assert.match(brief, /done: review_request Fix logout/);
+    assert.match(plate, /done: review_request Fix login/);
+    assert.match(plate, /done: review_request Fix logout/);
   });
 });
 
@@ -2254,7 +2257,7 @@ describe("today", () => {
     );
     await askGate();
     await docket(["step", "add", "ENG-42", "write the migration"]);
-    await docket(["step", "start", "ENG-42", "1"]);
+    await docket(["start", "ENG-42#1"]);
     const html = await card();
     assert.equal(title(html), "Today");
     assert.match(html, /<h4 class="pgroup">Fix now<span class="count">1<\/span><\/h4>/);
@@ -2328,8 +2331,7 @@ describe("today", () => {
         needs_me: true,
       }),
     );
-    const items = (await (await call("GET", "/items?needs_me=true")).json()) as { id: number; author: string }[];
-    const id = items.find((i) => i.author === "mia")?.id;
+    const id = query<{ id: number }>("SELECT id FROM item WHERE author = 'mia'")[0]?.id;
     for (const q of [`${id}`, `#${id}`, `item ${id}`, `item:${id}`, `item #${id}`]) {
       const found = (await (await call("GET", `/find?q=${encodeURIComponent(q)}`)).json()) as {
         title: string;
@@ -2384,7 +2386,7 @@ describe("ticket items open and all", () => {
     const onlyAll = (title: string) => /^[^>]*data-tab-panel="all"/.test(rows.find((r) => r.includes(title)) ?? "");
     for (const title of ["merged pr", "closed pr", "reviewed", "handled"]) assert.ok(onlyAll(title), title);
     for (const title of ["open pr", "asks", "spec doc"]) assert.ok(!onlyAll(title), title);
-    assert.match(await docket(["ticket", "ENG-7"]), /items: 3 open, 1 need you/);
+    assert.match(await docket(["ticket", "ENG-7"]), /^open rows: 3$/m);
   });
 });
 
@@ -2514,7 +2516,7 @@ describe("drop and times", () => {
     await docket(["draft", "ENG-7", "tell qa", "--stdin"], "fix is on staging");
     await docket(["wait", "ENG-7", "Ana", thread]);
     const home = await (await fetch(`${server.url}/?part=1`)).text();
-    const ids = JSON.parse(await docket(["items", "--json"])) as { id: number; title: string }[];
+    const ids = query<{ id: number; title: string }>("SELECT id, title FROM item");
     const idOf = (title: string) => ids.find((i) => i.title === title)?.id;
     const reply = idOf("can you look");
     for (const key of [`item-${reply}`, `item-${idOf("rev")}`, "send-ENG-7-tell qa"])
@@ -2544,7 +2546,7 @@ describe("drop and times", () => {
       );
 
     await docket(["step", "add", "ENG-7", "read the handler"]);
-    await docket(["step", "done", "ENG-7", "1"]);
+    await docket(["done", "ENG-7#1"]);
     const page = await (await fetch(`${server.url}/t/ENG-7?part=1`)).text();
     assert.match(page, /read the handler<\/span><span class="stamps">added [^<·]+ · done [^<]+<\/span>/);
     assert.match(

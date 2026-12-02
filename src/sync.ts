@@ -1,21 +1,11 @@
 import type { Ctx, Result } from "./commands.ts";
-import {
-  all,
-  type DraftRow,
-  draftOwner,
-  type EventRow,
-  type ItemRow,
-  one,
-  type SourceRow,
-  type Ticket,
-  type WaitRow,
-} from "./db.ts";
+import { all, type DraftRow, draftOwner, type ItemRow, one, type Ticket, type WaitRow } from "./db.ts";
 import { itemLine } from "./items.ts";
-import { cut, nowIso, nowTs } from "./util.ts";
+import { sources as sourceList } from "./sources.ts";
+import { cut, nowTs } from "./util.ts";
 
 const MAX_ROWS = 40;
 const MAX_LINE = 160;
-const FIRST_LOOK_MS = 86_400_000;
 
 function section(title: string, lines: string[], whole = false): string[] {
   if (lines.length === 0) return [`${title}: none`];
@@ -36,10 +26,10 @@ function firstLine(text: string): string {
   return text.split("\n").find((l) => l.trim() !== "") ?? "";
 }
 
-export function brief(ctx: Ctx): Result {
+export function syncContext(ctx: Ctx): Result {
   const shown = (iso: string) => nowTs(new Date(iso), ctx.config.timezone);
   const dirs = ctx.config.openDirs;
-  const sources = all<SourceRow>(ctx.db, "SELECT * FROM source ORDER BY name");
+  const sources = sourceList(ctx);
   const tickets = all<Pick<Ticket, "id" | "title">>(
     ctx.db,
     `SELECT id, title FROM ticket WHERE dir IN (${dirs.map(() => "?").join(", ")}) ORDER BY id`,
@@ -51,20 +41,11 @@ export function brief(ctx: Ctx): Result {
     "SELECT * FROM draft WHERE status NOT IN ('draft', 'dropped') AND sent_text IS NULL ORDER BY ticket_id, label",
   );
   const waits = all<WaitRow>(ctx.db, "SELECT * FROM wait WHERE closed_at IS NULL ORDER BY asked_at, id");
-  const items = all<ItemRow>(ctx.db, "SELECT * FROM item WHERE closed_at IS NULL ORDER BY changed_at DESC, id DESC");
-  const meta = (key: string) => one<{ value: string }>(ctx.db, "SELECT value FROM meta WHERE key = ?", key)?.value;
-  const lastLook = meta("brief_at") ?? new Date(ctx.now.getTime() - FIRST_LOOK_MS).toISOString();
-  const lastEvent = meta("brief_event");
-  const fromYou =
-    lastEvent === undefined
-      ? all<EventRow>(ctx.db, "SELECT * FROM event WHERE source = 'human' AND created_at > ? ORDER BY id", lastLook)
-      : all<EventRow>(ctx.db, "SELECT * FROM event WHERE source = 'human' AND id > ? ORDER BY id", Number(lastEvent));
-  const top = one<{ id: number | null }>(ctx.db, "SELECT max(id) AS id FROM event")?.id ?? 0;
-  const mark = ctx.db.prepare(
-    "INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+  const loose = all<ItemRow>(
+    ctx.db,
+    `SELECT * FROM item WHERE closed_at IS NULL AND ignored IS NULL AND ticket_id IS NULL AND detached = 0
+       AND coalesce(state, '') <> 'sent' ORDER BY changed_at DESC, id DESC`,
   );
-  mark.run("brief_at", nowIso(ctx.now));
-  mark.run("brief_event", String(top));
 
   const scripts = all<{ name: string }>(ctx.db, "SELECT name FROM script_source ORDER BY name").map((r) => r.name);
   const on = Object.keys(ctx.config.fetch).filter((k) => ctx.config.fetch[k] === true);
@@ -90,10 +71,7 @@ export function brief(ctx: Ctx): Result {
     ].join(" | ");
   const lines = [
     `docket fetches itself, do not read: ${fetched.join(", ") || "none"}`,
-    ...section(
-      "sources",
-      sources.map((s) => `${s.name} | since ${shown(s.last_sync)} | cursor ${s.cursor ?? "-"}`),
-    ),
+    ...section("sources", sources.text === "no sources synced yet" ? [] : sources.text.split("\n"), true),
     ...section(
       "tickets",
       tickets.map((t) => `${t.id} ${t.title ?? ""}`),
@@ -112,25 +90,19 @@ export function brief(ctx: Ctx): Result {
       toJudge.map((i) => `${cut(`#${i.id} | ${i.title ?? ""} | ${i.url ?? i.ref}`, MAX_LINE)}${quoted(i.body)}`),
       true,
     ),
-    ...section("tracked", items.filter((i) => i.state !== "sent").map(itemLine)),
-    ...section(
-      `from you since ${shown(lastLook)}`,
-      fromYou.map((e) => `${e.ts} ${e.ticket_id ?? "-"} ${e.text}`),
-    ),
+    ...section("items with no ticket", loose.map(itemLine)),
   ];
   return {
     text: lines.join("\n"),
     json: {
       fetched,
       to_judge: toJudge,
-      sources,
+      sources: sources.json,
       tickets,
       drafts,
       pending,
       waits,
-      items: items.slice(0, MAX_ROWS),
-      from_you: fromYou,
-      since: lastLook,
+      loose: loose.slice(0, MAX_ROWS),
     },
   };
 }

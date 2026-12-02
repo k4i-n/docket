@@ -3,7 +3,7 @@ import { basename, join, relative, sep } from "node:path";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import type { Config } from "./config.ts";
 import { LIMITED_FIELDS, one, type Ticket, transaction } from "./db.ts";
-import { fileTitle, type ParsedDraft, type ParsedNote, parseTicket, splitResume, type Tracker } from "./parse.ts";
+import { fileTitle, type ParsedDraft, type ParsedNote, parseTicket, type Tracker } from "./parse.ts";
 import { DocketError, linkKind, linkSource, nowIso, today } from "./util.ts";
 
 const TICKET_COLUMNS = [
@@ -32,7 +32,6 @@ type EventRec = { ticket_id: string; ts: string; kind: string; text: string; sou
 type NoteRec = { ticket_id: string } & ParsedNote;
 type DraftRec = { ticket_id: string } & ParsedDraft;
 type LinkRec = { ticket_id: string; url: string; source: string; kind: string };
-type DayRec = { date: string; resume: string | null; body: string };
 
 export type ImportReport = {
   oversize: { id: string; field: string; length: number }[];
@@ -50,7 +49,6 @@ export type ImportPlan = {
   notes: NoteRec[];
   drafts: DraftRec[];
   links: LinkRec[];
-  days: DayRec[];
   report: ImportReport;
 };
 
@@ -209,18 +207,6 @@ function collectTickets(db: DatabaseSync, root: string, config: Config, now: Dat
   }
 }
 
-function collectDays(root: string, config: Config, plan: ImportPlan): void {
-  if (!config.planDir) return;
-  const dir = join(root, config.planDir);
-  if (!existsSync(dir)) return;
-  for (const name of readdirSync(dir).sort()) {
-    const date = name.match(/^plan-(\d{4}-\d{2}-\d{2})\.md$/)?.[1];
-    if (!date) continue;
-    const body = readFileSync(join(dir, name), "utf8");
-    plan.days.push({ date, resume: splitResume(body, config.resumeHeading), body });
-  }
-}
-
 function emptyPlan(root: string): ImportPlan {
   return {
     root,
@@ -229,7 +215,6 @@ function emptyPlan(root: string): ImportPlan {
     notes: [],
     drafts: [],
     links: [],
-    days: [],
     report: { oversize: [], unclassified: [], folded: [], noTicket: [], noState: [], fileTitles: [] },
   };
 }
@@ -242,7 +227,6 @@ export function collectImport(db: DatabaseSync, root: string, config: Config, no
   requireRoot(root);
   const plan = emptyPlan(root);
   collectTickets(db, root, config, now, plan);
-  collectDays(root, config, plan);
   return plan;
 }
 
@@ -337,19 +321,6 @@ export function applyImport(db: DatabaseSync, plan: ImportPlan, now: Date): numb
       changes += Number(result.changes);
     }
 
-    for (const day of plan.days) {
-      const existing = one<{ resume: string | null; body: string }>(
-        db,
-        "SELECT resume, body FROM day WHERE date = ?",
-        day.date,
-      );
-      if (existing && existing.resume === day.resume && existing.body === day.body) continue;
-      db.prepare(
-        `INSERT INTO day(date, resume, body, updated_at) VALUES (?, ?, ?, ?)
-         ON CONFLICT(date) DO UPDATE SET resume = excluded.resume, body = excluded.body, updated_at = excluded.updated_at`,
-      ).run(day.date, day.resume, day.body, at);
-      changes++;
-    }
     return changes;
   });
 }
@@ -360,7 +331,6 @@ export type ImportCounts = {
   notes: number;
   drafts: number;
   links: number;
-  days: number;
 };
 
 export function countPlan(plan: ImportPlan): ImportCounts {
@@ -370,7 +340,6 @@ export function countPlan(plan: ImportPlan): ImportCounts {
     notes: plan.notes.length,
     drafts: plan.drafts.length,
     links: plan.links.length,
-    days: plan.days.length,
   };
 }
 
@@ -379,7 +348,7 @@ export function formatSummary(plan: ImportPlan, changes: number | null): string 
   const r = plan.report;
   const lines = [
     `import from ${plan.root} (${changes === null ? "dry run; --apply writes" : "applied"})`,
-    `tickets ${c.tickets}, events ${c.events}, notes ${c.notes}, drafts ${c.drafts}, links ${c.links}, days ${c.days}`,
+    `tickets ${c.tickets}, events ${c.events}, notes ${c.notes}, drafts ${c.drafts}, links ${c.links}`,
   ];
   if (r.oversize.length > 0) {
     lines.push(

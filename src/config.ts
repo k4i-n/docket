@@ -18,8 +18,6 @@ export type Config = {
   sections: Record<string, string>;
   trackerSyncMarkers: string[];
   trackerHosts: string[];
-  planDir: string;
-  resumeHeading: string;
   syncCommand: string[];
   openSlackIn: string;
   openLinearIn: string;
@@ -204,8 +202,6 @@ export const DEFAULTS: Config = {
   sections: { body: "Ticket body as filed", detail: "Detail", log: "Log", messages: "Messages" },
   trackerSyncMarkers: ["<!-- linear-sync:start", "<!-- linear-sync:end"],
   trackerHosts: ["linear.app"],
-  planDir: "plan",
-  resumeHeading: "RESUME",
   syncCommand: [
     "claude",
     "-p",

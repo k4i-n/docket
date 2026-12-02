@@ -129,6 +129,7 @@ export type DoneOptions = {
   channel: string | null;
   at: string | null;
   evidence: string | null;
+  answer: string | null;
 };
 
 export function done(ctx: Ctx, raw: string, o: DoneOptions): Result {
@@ -152,11 +153,12 @@ export function done(ctx: Ctx, raw: string, o: DoneOptions): Result {
   const d = row.draft;
   if (d.status === "dropped") throw new DocketError(`draft "${d.label}" is dropped: reopen ${raw} first`);
   const filled = d.sent_text !== null || o.sentText === null;
-  if (d.status !== "draft" && filled && o.sentRef === null) return answer(ctx, raw, "already sent");
+  if (d.status !== "draft" && filled && o.sentRef === null && o.answer === null)
+    return answer(ctx, raw, "already sent");
   commands.posted(ctx, draftOwner(d), d.label, {
     at: o.at,
     channel: o.channel,
-    answer: null,
+    answer: o.answer,
     sentText: o.sentText,
     sentRef: o.sentRef,
   });

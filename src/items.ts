@@ -72,7 +72,7 @@ export function findItem(db: DatabaseSync, key: string): ItemRow {
   const item = /^\d+$/.test(key)
     ? one<ItemRow>(db, "SELECT * FROM item WHERE id = ?", Number(key))
     : itemByRef(db, key);
-  if (!item) throw new DocketError(`no item ${key} (docket items --all lists them)`);
+  if (!item) throw new DocketError(`no item ${key} (plate lists open items by id)`);
   return item;
 }
 
@@ -563,29 +563,3 @@ export function link(ctx: Ctx, id: string, url: string, options: LinkOptions): R
 }
 
 export type ItemsFilter = { needsMe: boolean; source: string | null; ticket: string | null; all: boolean };
-
-export function items(ctx: Ctx, filter: ItemsFilter): Result {
-  if (filter.ticket !== null) getTicket(ctx.db, filter.ticket);
-  const where: string[] = [];
-  const params: SQLInputValue[] = [];
-  if (!filter.all) {
-    where.push("closed_at IS NULL", "(snoozed_until IS NULL OR snoozed_until <= ?)");
-    params.push(nowIso(ctx.now));
-  }
-  if (filter.needsMe) where.push("needs_me = 1");
-  if (filter.source !== null) {
-    where.push("source = ?");
-    params.push(filter.source);
-  }
-  if (filter.ticket !== null) {
-    where.push("ticket_id = ?");
-    params.push(filter.ticket);
-  }
-  const rows = all<ItemRow>(
-    ctx.db,
-    `SELECT * FROM item ${where.length > 0 ? `WHERE ${where.join(" AND ")}` : ""}
-     ORDER BY needs_me DESC, changed_at DESC, id DESC`,
-    ...params,
-  );
-  return { text: rows.map(itemLine).join("\n") || "no items", json: rows };
-}

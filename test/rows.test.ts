@@ -22,7 +22,7 @@ let db: DatabaseSync;
 
 const plain = (sql: string) => all<Record<string, unknown>>(db, sql).map((r) => ({ ...r }));
 const ctx = (): commands.Ctx => ({ db, config: loadConfig(db), now: NOW, files: join(dir, "files") });
-const none = { sentText: null, sentRef: null, channel: null, at: null, evidence: null };
+const none = { sentText: null, sentRef: null, channel: null, at: null, evidence: null, answer: null };
 
 function route(name: string, args: Record<string, unknown>) {
   const r = ROUTES.find((x) => x.name === name);
@@ -128,7 +128,10 @@ describe("writes", () => {
     route("step", { id: "ENG-1", title: "read the code", after: 0 });
     route("step", { id: "ENG-1", n: 1, title: "write the sessions migration" });
     route("step", { id: "ENG-1", n: 2, after: 1 });
-    assert.equal(steps.steps(ctx(), "ENG-1").text, "1 [ ] write the sessions migration\n2 [ ] read the code");
+    assert.equal(
+      steps.listSteps(db, "ENG-1").map(steps.stepLine).join("\n"),
+      "1 [ ] write the sessions migration\n2 [ ] read the code",
+    );
     assert.throws(() => route("step", { id: "ENG-1" }), /give title to add a step, or n to change one/);
   });
 

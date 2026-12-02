@@ -1,4 +1,3 @@
-import { brief } from "./brief.ts";
 import type { Ctx, Result } from "./commands.ts";
 import * as commands from "./commands.ts";
 import {
@@ -17,15 +16,15 @@ import type { Resolved } from "./fetchers/slack.ts";
 import { importRefs } from "./filerefs.ts";
 import { applyImport, collectImport, countPlan, formatSummary } from "./importer.ts";
 import * as items from "./items.ts";
-import { moved } from "./moved.ts";
 import * as pins from "./pins.ts";
-import * as plan from "./plan.ts";
 import { freshText, plate } from "./plate.ts";
+import * as reflect from "./reflect.ts";
 import * as rows from "./rows.ts";
 import * as scripts from "./scripts.ts";
 import { workspacesByTeam } from "./slackteam.ts";
 import * as sources from "./sources.ts";
 import * as steps from "./steps.ts";
+import { syncContext } from "./sync.ts";
 import { cut, DocketError, githubRef, nowIso, nowTs } from "./util.ts";
 import * as waits from "./waits.ts";
 import { addWorkspace, removeWorkspace } from "./workspaces.ts";
@@ -126,6 +125,8 @@ function logLine(ctx: Ctx, id: string, a: Args): Result {
   const text = opt(a, "text");
   const kind = opt(a, "kind");
   if (url === null && text === null) throw new DocketError("give text, url or both");
+  if (text === null && kind !== null && !LINK_KINDS.includes(kind))
+    throw new DocketError(`with url alone, kind must be one of ${LINK_KINDS.join(", ")}, not ${kind}`);
   const linkKind = kind !== null && LINK_KINDS.includes(kind) ? kind : null;
   const lineKind = kind !== null && linkKind === null ? kind : kind === "pr" ? "pr" : "log";
   return transaction(ctx.db, () => {
@@ -152,11 +153,8 @@ export const PATH_ABOUT: Record<string, string> = {
   key: "item number or ref (url)",
   wait: "wait number, or the thread url to close every open wait on it",
   name: "source name",
-  date: "YYYY-MM-DD",
   row: "dashboard row key",
-  line: "plan line number in the day's order, as day lists it",
 };
-const planDay: Field = { type: "string", about: "YYYY-MM-DD (default today)" };
 const later: Field = { type: "string", about: "30m, 4h, 2d or tomorrow (default 1d)" };
 
 const FIELD_ABOUT: Partial<Record<(typeof SETTABLE_FIELDS)[number], string>> = {
@@ -179,19 +177,25 @@ const TICKET_FIELDS: Fields = Object.fromEntries([
 
 export const ROUTES: Route[] = [
   {
-    name: "board",
-    method: "GET",
-    path: "/tickets",
-    about: "Open tickets by folder, then by ticket group.",
-    query: { q: { type: "string", about: "regex on id, title and path" } },
-    run: (ctx, a) => commands.board(ctx, opt(a, "q") ?? undefined),
-  },
-  {
     name: "ticket",
     method: "GET",
     path: "/tickets/{id}",
-    about: "One ticket: state, last events, drafts, links, notes, and its files folder.",
-    run: (ctx, a) => commands.ticket(ctx, str(a, "id")),
+    about:
+      "One ticket: state, steps, open rows (items, waits, drafts) with their ids, notes, files folder and the last log lines; draft gives one draft in full.",
+    query: {
+      log: { type: "integer", about: "how many log lines (default 5)" },
+      full: { type: "boolean", about: "log lines in full" },
+      draft: {
+        type: "string",
+        about: "a draft label: that draft's text, review comments and sent wording (id may be the item url it answers)",
+      },
+    },
+    run: (ctx, a) =>
+      commands.ticket(ctx, str(a, "id"), {
+        ...(a.log === undefined ? {} : { log: count(a, "log", 5) }),
+        full: a.full === true,
+        ...(a.draft === undefined ? {} : { draft: str(a, "draft") }),
+      }),
   },
   {
     name: "ticket_new",
@@ -294,14 +298,6 @@ export const ROUTES: Route[] = [
     run: (ctx, a) => commands.reopenGate(ctx, str(a, "id")),
   },
   {
-    name: "events",
-    method: "GET",
-    path: "/tickets/{id}/events",
-    about: "A ticket's log, newest first.",
-    query: { n: { type: "integer", about: "how many (default 20)" }, full: { type: "boolean", about: "whole text" } },
-    run: (ctx, a) => commands.events(ctx, str(a, "id"), count(a, "n", 20), a.full === true),
-  },
-  {
     name: "log",
     method: "POST",
     path: "/tickets/{id}/events",
@@ -319,13 +315,6 @@ export const ROUTES: Route[] = [
       url: { type: "string", about: "the PR, issue, thread or doc this line is about" },
     },
     run: (ctx, a) => logLine(ctx, str(a, "id"), a),
-  },
-  {
-    name: "notes",
-    method: "GET",
-    path: "/tickets/{id}/notes",
-    about: "Note titles with kind and size.",
-    run: (ctx, a) => commands.notes(ctx, str(a, "id")),
   },
   {
     name: "note",
@@ -361,34 +350,6 @@ export const ROUTES: Route[] = [
     run: (ctx, a) => commands.noteRename(ctx, str(a, "id"), str(a, "title"), str(a, "to")),
   },
   {
-    name: "files",
-    method: "GET",
-    path: "/tickets/{id}/files",
-    about:
-      "The ticket's folder and its files (path, size, modified). Read and edit them at that path with your own file tools; docket never takes file content.",
-    run: (ctx, a) => commands.fileList(ctx, str(a, "id")),
-  },
-  {
-    name: "file_add",
-    method: "POST",
-    path: "/tickets/{id}/files",
-    about: "Copy, or move, a file or folder on this machine into the ticket's folder.",
-    body: {
-      src: { type: "string", required: true, about: "absolute path of the file or folder" },
-      as: { type: "string", about: "path inside the ticket's folder (default: its name)" },
-      move: { type: "boolean", about: "move instead of copy" },
-    },
-    run: (ctx, a) => commands.fileAdd(ctx, str(a, "id"), str(a, "src"), opt(a, "as"), a.move === true),
-  },
-  {
-    name: "file_remove",
-    method: "POST",
-    path: "/tickets/{id}/files/remove",
-    about: "Delete a file or folder from the ticket's folder.",
-    body: { path: { type: "string", required: true, about: "path inside the ticket's folder" } },
-    run: (ctx, a) => commands.fileRemove(ctx, str(a, "id"), str(a, "path")),
-  },
-  {
     name: "file_import_refs",
     method: "POST",
     path: "/files/import-refs",
@@ -403,21 +364,6 @@ export const ROUTES: Route[] = [
       if (a.apply !== true) return importRefs(ctx, from, false);
       return transaction(ctx.db, () => importRefs(ctx, from, true));
     },
-  },
-  {
-    name: "drafts",
-    method: "GET",
-    path: "/drafts",
-    about: "Open drafts, or every draft of one ticket or item.",
-    query: { ticket: { type: "string", about: "ticket id, or an item's url or ref" } },
-    run: (ctx, a) => commands.drafts(ctx, opt(a, "ticket") ?? undefined),
-  },
-  {
-    name: "draft",
-    method: "GET",
-    path: "/tickets/{id}/drafts/{label}",
-    about: "One draft with the wording actually sent.",
-    run: (ctx, a) => commands.draftShow(ctx, str(a, "id"), str(a, "label")),
   },
   {
     name: "draft_save",
@@ -549,36 +495,6 @@ export const ROUTES: Route[] = [
     },
   },
   {
-    name: "link",
-    method: "POST",
-    path: "/tickets/{id}/links",
-    about: "Link a PR, run, thread or doc to the ticket.",
-    body: {
-      url: { type: "string", required: true, about: "url" },
-      kind: { type: "string", about: "pr, issue, thread, doc, run, other" },
-      title: { type: "string", about: "title" },
-    },
-    run: (ctx, a) => items.link(ctx, str(a, "id"), str(a, "url"), { kind: opt(a, "kind"), title: opt(a, "title") }),
-  },
-  {
-    name: "steps",
-    method: "GET",
-    path: "/tickets/{id}/steps",
-    about: "A ticket's steps, done and next.",
-    run: (ctx, a) => steps.steps(ctx, str(a, "id")),
-  },
-  {
-    name: "step_add",
-    method: "POST",
-    path: "/tickets/{id}/steps",
-    about: "Add a step at the end, or after step after; numbers never change.",
-    body: {
-      title: { type: "string", required: true, about: "the step" },
-      after: { type: "integer", about: "the step it comes after (0: first)" },
-    },
-    run: (ctx, a) => steps.add(ctx, str(a, "id"), str(a, "title"), int(a, "after")),
-  },
-  {
     name: "step_edit",
     method: "PATCH",
     path: "/tickets/{id}/steps/{n}",
@@ -620,28 +536,6 @@ export const ROUTES: Route[] = [
     run: (ctx, a) => steps.done(ctx, str(a, "id"), str(a, "n"), opt(a, "evidence")),
   },
   {
-    name: "next",
-    method: "GET",
-    path: "/next",
-    about: "Next action of every in-progress and todo ticket.",
-    run: (ctx) => commands.next(ctx),
-  },
-  {
-    name: "gates",
-    method: "GET",
-    path: "/gates",
-    about: "Tickets waiting on an approve? (gate).",
-    run: (ctx) => commands.gates(ctx),
-  },
-  {
-    name: "changed",
-    method: "GET",
-    path: "/changes",
-    about: "Tickets with events or edits since a date.",
-    query: { since: { type: "string", about: "YYYY-MM-DD, yesterday or today" } },
-    run: (ctx, a) => commands.changed(ctx, opt(a, "since") ?? undefined),
-  },
-  {
     name: "search",
     method: "GET",
     path: "/search",
@@ -661,126 +555,13 @@ export const ROUTES: Route[] = [
     run: (ctx, a) => ({ text: "", json: commands.searchAll(ctx, str(a, "q"), 30) }),
   },
   {
-    name: "lint",
-    method: "GET",
-    path: "/lint",
-    about: "Open tickets missing Status, Next or Owner, or over a limit.",
-    run: (ctx) => commands.lint(ctx),
-  },
-  {
     name: "day",
     method: "GET",
     path: "/day",
-    about: "A day's plan resume, Today lines with live state, and rev (default today, else the latest).",
-    query: {
-      date: { type: "string", about: "YYYY-MM-DD" },
-      full: { type: "boolean", about: "the whole plan, not only the resume" },
-    },
-    run: (ctx, a) => commands.day(ctx, opt(a, "date") ?? undefined, a.full === true),
-  },
-  {
-    name: "day_set",
-    method: "PUT",
-    path: "/day/{date}",
     about:
-      "Write the day's plan: RESUME, notes, decisions. Today's lines are not part of the body (plan_add). Replacing an existing plan needs the rev day returned. The first write of a date carries the open lines of the latest earlier plan.",
-    body: {
-      body: { type: "string", required: true, about: "markdown" },
-      rev: { type: "string", about: "rev from day; required once the date has a plan" },
-    },
-    run: (ctx, a) => commands.daySet(ctx, str(a, "date"), str(a, "body"), opt(a, "rev")),
-  },
-  {
-    name: "plan_add",
-    method: "POST",
-    path: "/plan",
-    about:
-      "Add a line to the day's plan. Give a ref so it ticks itself when that row is done: step:<ticket>#<n>, draft:<ticket or item url>/<label>, item:<n or url>, wait:<n>, gate:<ticket>, ticket:<ticket>; several, space-separated, tick when all are done.",
-    body: {
-      text: { type: "string", required: true, about: "the line, short" },
-      ref: { type: "string", about: "refs, space-separated" },
-      time: { type: "string", about: "HH:MM" },
-      at: { type: "integer", about: "line number to insert at (default: after the last)" },
-      date: { type: "string", about: "YYYY-MM-DD (default today)" },
-    },
-    run: (ctx, a) =>
-      plan.add(ctx, {
-        text: str(a, "text"),
-        ref: opt(a, "ref"),
-        time: opt(a, "time"),
-        at: a.at === undefined ? null : (a.at as number),
-        date: opt(a, "date"),
-      }),
-  },
-  {
-    name: "plan_edit",
-    method: "PATCH",
-    path: "/plan/{line}",
-    about: "Change a plan line's text, refs (replaces them; empty for none) or time (empty for none).",
-    body: {
-      text: { type: "string", about: "the line" },
-      ref: { type: "string", about: "refs, space-separated" },
-      time: { type: "string", about: "HH:MM" },
-      date: planDay,
-    },
-    run: (ctx, a) =>
-      plan.edit(ctx, str(a, "line"), {
-        text: opt(a, "text"),
-        ref: opt(a, "ref"),
-        time: opt(a, "time"),
-        date: opt(a, "date"),
-      }),
-  },
-  {
-    name: "plan_move",
-    method: "POST",
-    path: "/plan/{line}/move",
-    about: "Move a plan line to another place in the day's order.",
-    body: { to: { type: "integer", required: true, about: "new line number" }, date: planDay },
-    run: (ctx, a) => plan.move(ctx, str(a, "line"), a.to as number, opt(a, "date")),
-  },
-  {
-    name: "plan_done",
-    method: "POST",
-    path: "/plan/{line}/done",
-    about: "Tick a plan line that has no refs; a line with refs ticks itself when its rows are done.",
-    body: { date: planDay },
-    run: (ctx, a) => plan.done(ctx, str(a, "line"), opt(a, "date")),
-  },
-  {
-    name: "plan_undo",
-    method: "POST",
-    path: "/plan/{line}/undo",
-    about: "Untick a plan line that has no refs, or bring back a dropped line.",
-    body: { date: planDay },
-    run: (ctx, a) => plan.undo(ctx, str(a, "line"), opt(a, "date")),
-  },
-  {
-    name: "plan_drop",
-    method: "POST",
-    path: "/plan/{line}/drop",
-    about: "Drop a plan line that slipped or was cancelled; it stays struck through and is not carried over.",
-    body: { why: { type: "string", required: true, about: "why, short" }, date: planDay },
-    run: (ctx, a) => plan.drop(ctx, str(a, "line"), str(a, "why"), opt(a, "date")),
-  },
-  {
-    name: "items",
-    method: "GET",
-    path: "/items",
-    about: "Items from sources.",
-    query: {
-      needs_me: { type: "boolean", about: "only what needs the user" },
-      source: { type: "string", about: "source name" },
-      ticket: { type: "string", about: "ticket id" },
-      all: { type: "boolean", about: "closed ones too" },
-    },
-    run: (ctx, a) =>
-      items.items(ctx, {
-        needsMe: a.needs_me === true,
-        source: opt(a, "source"),
-        ticket: opt(a, "ticket"),
-        all: a.all === true,
-      }),
+      "What happened on a day, by ticket: steps done, decisions, PRs, drafts sent, items handled, tickets moved (default today).",
+    query: { date: { type: "string", about: "YYYY-MM-DD, today or yesterday" } },
+    run: (ctx, a) => reflect.day(ctx, opt(a, "date") ?? undefined),
   },
   {
     name: "item_put",
@@ -849,15 +630,6 @@ export const ROUTES: Route[] = [
     run: (ctx, a) => items.detach(ctx, str(a, "key")),
   },
   {
-    name: "item_ask",
-    method: "POST",
-    path: "/items/{key}/ask",
-    about:
-      "Put a yes/no question to the human on an item; the answer shows on the item, in brief and in moved. Review requests already ask Review this? by themselves. An empty question removes it.",
-    body: { question: { type: "string", required: true, about: "one line, ending in ?" } },
-    run: (ctx, a) => items.ask(ctx, str(a, "key"), str(a, "question")),
-  },
-  {
     name: "item_answer",
     method: "POST",
     path: "/items/{key}/answer",
@@ -871,14 +643,6 @@ export const ROUTES: Route[] = [
     path: "/items/{key}/unanswer",
     about: "Take back the answer to an item's question.",
     run: (ctx, a) => items.unanswer(ctx, str(a, "key")),
-  },
-  {
-    name: "waits",
-    method: "GET",
-    path: "/waits",
-    about: "Open waits on other people.",
-    query: { due: { type: "boolean", about: "only those past their ping time" } },
-    run: (ctx, a) => waits.waits(ctx, a.due === true),
   },
   {
     name: "wait_add",
@@ -927,17 +691,6 @@ export const ROUTES: Route[] = [
     run: (ctx, a) => waits.unpinged(ctx, str(a, "wait"), opt(a, "ping_after"), opt(a, "pinged_at")),
   },
   {
-    name: "wait_edit",
-    method: "PATCH",
-    path: "/waits/{wait}",
-    about: "Change who an open wait is on, or when to ping.",
-    body: {
-      who: { type: "string", about: "who was asked" },
-      ping_after: { type: "string", about: "ping after 30m, 4h or 2d from now" },
-    },
-    run: (ctx, a) => waits.edit(ctx, str(a, "wait"), opt(a, "who"), opt(a, "ping_after")),
-  },
-  {
     name: "wait_reopen",
     method: "POST",
     path: "/waits/{wait}/reopen",
@@ -948,8 +701,9 @@ export const ROUTES: Route[] = [
     name: "sources",
     method: "GET",
     path: "/sources",
-    about: "Each source's cursor, last sync and error.",
-    run: (ctx) => sources.sources(ctx),
+    about:
+      "What a sync needs: the sources docket fetches itself (never read those), each source's cursor and error, open tickets, drafts to match, the user's sent messages to judge, and items with no ticket.",
+    run: (ctx) => syncContext(ctx),
   },
   {
     name: "source_status",
@@ -1033,6 +787,7 @@ export const ROUTES: Route[] = [
       channel: { type: "string", about: "draft: where it went" },
       at: { type: "string", about: "draft: when it went (default now)" },
       evidence: { type: "string", about: "step: url that shows it is done" },
+      answer: { type: "string", about: "draft: the reply it got; marks it answered" },
     },
     run: (ctx, a) =>
       rows.done(ctx, str(a, "row"), {
@@ -1041,6 +796,7 @@ export const ROUTES: Route[] = [
         channel: opt(a, "channel"),
         at: opt(a, "at"),
         evidence: opt(a, "evidence"),
+        answer: opt(a, "answer"),
       }),
   },
   {
@@ -1128,14 +884,6 @@ export const ROUTES: Route[] = [
     },
   },
   {
-    name: "brief",
-    method: "GET",
-    path: "/brief",
-    about:
-      "The small context a sync needs: open drafts, waits, tracked threads, cursors, and what the human did on the dashboard since the last brief (which this call moves on).",
-    run: (ctx) => brief(ctx),
-  },
-  {
     name: "config",
     method: "GET",
     path: "/config",
@@ -1202,18 +950,6 @@ export const ROUTES: Route[] = [
     about: "Fetch the sources that are on (or one) now, without waiting for the timer.",
     body: { source: { type: "string", about: "a source name: github, linear, slack or a script source" } },
     run: (_ctx, a, hooks) => hooks.fetchNow(opt(a, "source")),
-  },
-  {
-    name: "moved",
-    method: "POST",
-    path: "/moved",
-    about:
-      "What moved since this agent's last look (new or changed items that need the human, answered waits, pings due, the human's clicks), and move the look on. start gives a short count instead.",
-    body: {
-      agent: { type: "string", required: true, about: "the agent's session id" },
-      start: { type: "boolean", about: "session start: counts only" },
-    },
-    run: (ctx, a) => moved(ctx, str(a, "agent"), a.start === true),
   },
   {
     name: "sync_status",
