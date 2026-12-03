@@ -219,7 +219,7 @@ export function day(ctx: Ctx, asked: string | undefined, show: string = "work"):
     throw new DocketError(`show is ${DAY_SHOWS.join(", ")}, not ${show}`);
   const every = dayLines(ctx, date);
   const auto = autoItems(ctx, date);
-  if (show === "auto") return autoDay(ctx, date, auto);
+  if (show === "auto") return autoDay(date, auto);
   const lines = shownLines(every, show as DayShow);
   const groups = byTicket(ctx, lines);
   const weekday = new Date(`${date}T00:00:00Z`).toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" });
@@ -248,7 +248,7 @@ export function day(ctx: Ctx, asked: string | undefined, show: string = "work"):
   };
 }
 
-function autoDay(ctx: Ctx, date: string, auto: ItemRow[]): Result {
+function autoDay(date: string, auto: ItemRow[]): Result {
   const head = `${date} · ${auto.length === 0 ? "nothing handled automatically" : `${auto.length} handled automatically`}`;
   const rows = auto.map(
     (i) => `  item ${i.id} ${i.ticket_id ?? "-"} ${cut(itemLabel(i, MAX_TEXT), MAX_TEXT)} · ${i.auto}`,

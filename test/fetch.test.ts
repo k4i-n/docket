@@ -2335,7 +2335,7 @@ describe("script sources", () => {
     const page = async () => (await fetch(`${server.url}/?part=1`)).text();
     const card = (html: string, id: string) =>
       html.match(new RegExp(`data-block="${id}" id="b-${id}">([\\s\\S]*?)</section></div>`))?.[1] ?? "";
-    assert.match(card(await page(), "today"), /pager fired/);
+    assert.match(card(await page(), "activity"), /pager fired/);
 
     assert.match(
       await docket("source", "set", "oncall", "--section", "On call"),
@@ -2343,7 +2343,7 @@ describe("script sources", () => {
     );
     const html = await page();
     assert.match(card(html, "section-on-call"), /g-label">On call<[\s\S]*pager fired/);
-    assert.doesNotMatch(card(html, "today"), /pager fired/);
+    assert.doesNotMatch(card(html, "activity"), /pager fired/);
     assert.match(html, /href="#b-section-on-call"/);
     assert.match(await docket("plate"), /pager fired/);
     assert.match(await docket("sources"), /script oncall: oncall-items \| every 5m \| section On call/);
@@ -2367,7 +2367,7 @@ describe("script sources", () => {
     assert.equal(r.status, 200);
     assert.match(card(await page(), "section-当番"), /pager fired/);
     await docket("source", "set", "oncall", "--section", "");
-    assert.match(card(await page(), "today"), /pager fired/);
+    assert.match(card(await page(), "activity"), /pager fired/);
     await docket("source", "remove", "oncall");
   });
 

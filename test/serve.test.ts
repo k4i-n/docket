@@ -93,7 +93,7 @@ function tabCounts(html: string, group: string): Record<string, number> {
 }
 
 function plate(html: string): string {
-  return /<section class="today">[\s\S]*?<\/section>/.exec(html)?.[0] ?? "";
+  return /<div data-keep-scroll data-key="today">[\s\S]*?<div class="activity-log">/.exec(html)?.[0] ?? "";
 }
 
 function plateGroup(html: string, label: string): string {
@@ -164,7 +164,7 @@ describe("serve", () => {
     assert.match(html, /^<!doctype html>/);
     assert.match(
       html,
-      /<div class="col" data-col="left"><div class="block" data-block="today"[^>]*>[\s\S]*?<div class="block" data-block="tickets"[^>]*>[\s\S]*?<div class="block" data-block="activity"[^>]*>[\s\S]*?<div class="col" data-col="right">/,
+      /<div class="col" data-col="left"><div class="block" data-block="activity"[^>]*>[\s\S]*?<div class="block" data-block="tickets"[^>]*>[\s\S]*?<div class="col" data-col="right">/,
     );
     assert.match(
       html,
@@ -766,7 +766,7 @@ describe("serve", () => {
     const before = await home();
     const page = await counts("/t/ENG-7?part=1");
     assert.doesNotMatch(before.html, /data-block="drafts"|data-fold="Drafts"/);
-    for (const key of ["Overview", "Tickets", "Plate", "Activity"])
+    for (const key of ["Overview", "Tickets", "Activity"])
       assert.match(before.html, new RegExp(`<h2><button type="button" class="fold" data-fold="${key}"`));
 
     await docket(["draft", "ENG-7", "tell qa", "--stdin", "--channel", "#qa"], "fix is on staging");
@@ -1097,7 +1097,7 @@ describe("serve", () => {
         needs_me: true,
       }),
     );
-    const layout = { left: ["today", "activity"], right: ["tickets"] };
+    const layout = { left: ["waiting", "activity"], right: ["tickets"] };
     assert.equal((await setConfigKey("layout", JSON.stringify(layout))).status, 200);
     const html = await (await fetch(`${server.url}/?part=1`)).text();
     const order = (col: string) =>
@@ -1106,7 +1106,7 @@ describe("serve", () => {
           new RegExp(`data-col="${col}">([\\s\\S]*?)</div>\\s*(<div class="col"|</main>)`).exec(html)?.[1] ?? ""
         ).matchAll(/<div class="block" data-block="([a-z]+)"(?! hidden)/g),
       ].map((m) => m[1]);
-    assert.deepEqual(order("left").slice(0, 2), ["today", "activity"]);
+    assert.deepEqual(order("left").slice(0, 2), ["waiting", "activity"]);
     assert.equal(order("right")[0], "tickets");
     assert.match(
       html,
@@ -1114,7 +1114,7 @@ describe("serve", () => {
     );
     const ticket = await (await fetch(`${server.url}/t/ENG-42?part=1`)).text();
     assert.match(ticket, /data-fold="Needs you" aria-expanded="true">Needs you<\/button><\/h2>[\s\S]*?pull\/9/);
-    const bad = await setConfigKey("layout", '{"left":["today","today"],"right":[]}');
+    const bad = await setConfigKey("layout", '{"left":["activity","activity"],"right":[]}');
     assert.equal(bad.status, 400);
     assert.match(await bad.text(), /layout lists a block twice/);
     assert.equal((await setConfigKey("layout", '{"left":["nope"],"right":[]}')).status, 400);
@@ -2062,8 +2062,8 @@ describe("send later", () => {
     db.prepare("INSERT OR REPLACE INTO config(key, value) VALUES (?, ?)").run("hiddenBlocks", '["drafts"]');
     db.close();
     const html = await (await fetch(`${server.url}/?part=1`)).text();
-    assert.match(html, /data-block="today"/);
-    assert.doesNotMatch(html, /data-block="drafts"/);
+    assert.match(html, /data-col="left"><div class="block" data-block="activity"/);
+    assert.doesNotMatch(html, /data-block="(drafts|today)"/);
     const settings = await (await fetch(`${server.url}/settings?part=1`)).text();
     assert.doesNotMatch(settings, /drafts/i);
     assert.equal((await setConfigKey("hiddenBlocks", '["activity"]')).status, 200);
@@ -2241,14 +2241,14 @@ describe("backups", () => {
 });
 
 describe("today", () => {
-  async function card(query = "", cls = "today"): Promise<string> {
+  async function card(query = "", cls = "activity"): Promise<string> {
     const html = await (await fetch(`${server.url}/?part=1${query}`)).text();
     return new RegExp(`<section class="${cls}">[\\s\\S]*?<\\/section>`).exec(html)?.[0] ?? "";
   }
 
   const activity = (query = "") => card(query, "activity");
 
-  function title(html: string, key = "Plate"): string {
+  function title(html: string, key = "Activity"): string {
     return new RegExp(`data-fold="${key}" aria-expanded="true">([^<]+)<`).exec(html)?.[1] ?? "";
   }
 
@@ -2290,7 +2290,7 @@ describe("today", () => {
     db.close();
   });
 
-  test("Today lists the plate by group, and each row keeps its own controls", async () => {
+  test("Activity opens on the plate by group, each row with its own controls, above what was done", async () => {
     await docket(
       ["item", "put", "--stdin"],
       JSON.stringify({ source: "grafana", kind: "alert", ref: "alert-1", title: "API 5xx", needs_me: true }),
@@ -2299,8 +2299,8 @@ describe("today", () => {
     await docket(["step", "add", "ENG-42", "write the migration"]);
     await docket(["start", "ENG-42#1"]);
     const html = await card();
-    assert.equal(title(html), "Plate");
-    assert.doesNotMatch(html, /day-nav/);
+    assert.equal(title(html), "Activity");
+    assert.ok(html.indexOf('data-key="today"') < html.indexOf('class="activity-log"'));
     assert.match(
       html,
       /data-group="plate:Alerts" open><summary><span class="g-label">Alerts<\/span><span class="count">1<\/span><\/summary>/,
@@ -2354,7 +2354,51 @@ describe("today", () => {
     assert.equal(step(now, "Next day"), null);
     assert.equal(step(now, "Previous day"), "2026-08-05");
     assert.equal(step(await activity("&day=2026-08-05"), "Next day"), "");
-    assert.equal(title(await card("&day=2026-08-03")), "Plate");
+    assert.doesNotMatch(await card("&day=2026-08-03"), /data-key="today"/);
+  });
+
+  test("Activity keeps what was answered or sent today under Handled, and what needed no one under Automatic", async () => {
+    const thread = "https://acme.slack.com/archives/C1/p1700000000000100";
+    await docket(
+      ["item", "put", "--stdin"],
+      [
+        JSON.stringify({ source: "slack", kind: "thread", url: thread, title: "Shoma answered: yes", needs_me: true }),
+        JSON.stringify({
+          source: "linear",
+          kind: "message",
+          url: "https://linear.app/acme/issue/PLF-1#comment-1",
+          title: "PLF-1 Bo commented: restarted",
+          handled: "comment on someone else's issue",
+        }),
+      ].join("\n"),
+    );
+    await docket(
+      ["item", "put", "--stdin"],
+      JSON.stringify({ source: "slack", kind: "thread", url: thread, state: "replied", needs_me: false }),
+    );
+    await docket(["draft", "ENG-7", "tell qa", "--stdin"], "fix is on staging");
+    await docket(
+      ["done", "ENG-7/tell qa", "--ref", "https://acme.slack.com/archives/C2/p1700000000000200", "--stdin"],
+      "fix is on staging now",
+    );
+    const html = await activity();
+    const counts = tabCounts(html, "activity");
+    assert.equal(counts.handled, 2);
+    assert.equal(counts.auto, 1);
+    const handled = /data-tab-panel="handled" hidden>[\s\S]*?<\/div>/.exec(html)?.[0] ?? "";
+    assert.match(
+      handled,
+      /<span class="verb verb-inline">Answered<\/span><a[^>]*href="https:\/\/acme\.slack\.com[^"]*p1700000000000100"[^>]*>Shoma answered: yes<\/a>/,
+    );
+    assert.match(
+      handled,
+      /<span class="verb verb-inline">Sent<\/span><a[^>]*p1700000000000200[^>]*>sent &quot;tell qa&quot;<\/a><span class="pl-said">fix is on staging now<\/span>/,
+    );
+    const auto = /data-tab-panel="auto" hidden>[\s\S]*?<\/div>/.exec(html)?.[0] ?? "";
+    assert.match(
+      auto,
+      /PLF-1 Bo commented: restarted<\/a> <span class="pill tone-grey">comment on someone else&#39;s issue<\/span>/,
+    );
   });
 
   test("the picked day survives a write and live refresh", async () => {

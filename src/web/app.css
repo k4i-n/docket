@@ -1023,7 +1023,7 @@ button.busy::after {
 .md {
   overflow-wrap: anywhere;
 }
-.today .md {
+[data-key="today"] .md {
   max-height: 30em;
   overflow: auto;
 }
@@ -1136,10 +1136,28 @@ button.busy::after {
   font-weight: 520;
 }
 
-.today .also {
+[data-key="today"] .also {
   margin: 10px 0 0;
   font-size: 12px;
   color: var(--muted);
+}
+[data-key="today"] + .activity-log {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.plines .verb-inline {
+  margin-right: 6px;
+  font-size: 11px;
+}
+.pl-said {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .plines > li {
   padding: 5px 0;

@@ -161,16 +161,18 @@ export function sectionId(title: string): string {
     .replace(/^-|-$/g, "")}`;
 }
 
+export const RETIRED_BLOCKS = ["today", "triage"];
+
 function knownBlock(id: string): boolean {
-  return BLOCKS.includes(id) || SECTION_ID.test(id);
+  return BLOCKS.includes(id) || RETIRED_BLOCKS.includes(id) || SECTION_ID.test(id);
 }
 
-export const BLOCKS = ["overview", "pinned", "prs", "triage", "waiting", "other", "tickets", "today", "activity"];
+export const BLOCKS = ["overview", "pinned", "prs", "waiting", "other", "tickets", "activity"];
 
 export const DEFAULT_LAYOUT: Layout = {
   top: ["overview"],
-  left: ["today", "tickets", "activity"],
-  right: ["pinned", "prs", "triage", "waiting", "other"],
+  left: ["activity", "tickets"],
+  right: ["pinned", "prs", "waiting", "other"],
 };
 
 export const MAX_ASK = 200;
