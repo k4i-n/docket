@@ -15,6 +15,7 @@ import {
   type WaitRow,
 } from "./db.ts";
 import { folds, itemLabel, queued } from "./items.ts";
+import { firstLine, places } from "./steps.ts";
 import { cut, DocketError, nowIso, nowTs, shiftDate, startOfDayIso, today } from "./util.ts";
 
 export type GroupKey =
@@ -74,6 +75,7 @@ export type PlateRow = {
   text: string;
   since: string;
   fresh: boolean;
+  more?: string;
 };
 
 export type Plate = {
@@ -222,6 +224,11 @@ function ticketOrder(ctx: Ctx, tickets: Ticket[]): (id: string | null) => number
   return (id) => (id === null ? sorted.length : (place.get(id) ?? sorted.length));
 }
 
+function about(s: StepRow): { more?: string } {
+  const first = firstLine(s.description);
+  return first === null ? {} : { more: first };
+}
+
 function firstOpenStep(ctx: Ctx, id: string): StepRow | undefined {
   return one<StepRow>(
     ctx.db,
@@ -326,6 +333,13 @@ export function buildPlate(ctx: Ctx, options: { all?: boolean; agent?: string | 
     });
   }
 
+  const placeCache = new Map<string, ReturnType<typeof places>>();
+  const placed = (s: StepRow): string => {
+    const known = placeCache.get(s.ticket_id) ?? places(ctx.db, s.ticket_id);
+    placeCache.set(s.ticket_id, known);
+    return `(${known.at.get(s.n) ?? "-"}/${known.total}) ${s.title}`;
+  };
+
   for (const s of all<StepRow>(
     ctx.db,
     "SELECT * FROM step WHERE started_at IS NOT NULL AND done_at IS NULL AND dropped_at IS NULL ORDER BY ticket_id, pos",
@@ -337,7 +351,8 @@ export function buildPlate(ctx: Ctx, options: { all?: boolean; agent?: string | 
       group: "doing",
       kind: "step",
       ticket: s.ticket_id,
-      text: s.title,
+      text: placed(s),
+      ...about(s),
       since: s.started_at ?? now,
     });
   }
@@ -358,7 +373,8 @@ export function buildPlate(ctx: Ctx, options: { all?: boolean; agent?: string | 
       group: due ? "dated" : "later",
       kind: "step",
       ticket: s.ticket_id,
-      text: `${s.title}${when}`,
+      text: `${placed(s)}${when}`,
+      ...about(s),
       since: s.on_date ?? s.created_at,
     });
   }
@@ -384,7 +400,7 @@ export function buildPlate(ctx: Ctx, options: { all?: boolean; agent?: string | 
     if (t.dir === todoDir && !listed && !options.all) continue;
     if (t.dir !== doingDir && t.dir !== todoDir) continue;
     const step = has(t.next) ? undefined : firstOpenStep(ctx, t.id);
-    const text = has(t.next) ? t.next : step === undefined ? null : `step ${step.n}: ${step.title}`;
+    const text = has(t.next) ? t.next : step === undefined ? null : `step #${step.n} ${placed(step)}`;
     if (text === null) continue;
     rows.push({
       key: `next-${t.id}`,

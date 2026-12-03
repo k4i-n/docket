@@ -124,7 +124,13 @@ export function eventsText(dbFile: string, ticket: string, flags: string[] = [])
 }
 
 export function stepsText(dbFile: string, ticket: string): string {
-  return read(dbFile, (db) => listSteps(db, ticket).map(stepLine).join("\n") || "no steps");
+  return read(
+    dbFile,
+    (db) =>
+      listSteps(db, ticket)
+        .map((s, i) => stepLine(s, i + 1))
+        .join("\n") || "no steps",
+  );
 }
 
 export function waitsText(dbFile: string, now: Date): string {

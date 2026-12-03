@@ -574,7 +574,8 @@ export const ROUTES: Route[] = [
       items: {
         type: "array",
         required: true,
-        about: "item objects: source, kind, url or ref, title, body, state, author, avatar, ticket, needs_me, handled (why it needs no one)",
+        about:
+          "item objects: source, kind, url or ref, title, body, state, author, avatar, ticket, needs_me, handled (why it needs no one)",
       },
     },
     run: (ctx, a) => items.put(ctx, (a.items as unknown[]).map((i) => JSON.stringify(i)).join("\n")),
@@ -849,20 +850,23 @@ export const ROUTES: Route[] = [
     method: "POST",
     path: "/tickets/{id}/step",
     about:
-      "Add a step (title), or change step n (title, after, on). A step keeps its number for life; after only changes the order. A step with on shows on the plate from that day: a meeting, a reminder, anything with no other row.",
+      "Add a step (title), or change step n (title, description, after, on). A step keeps its number for life; after only changes the order. A step with on shows on the plate from that day: a meeting, a reminder, anything with no other row.",
     body: {
       n: { type: "integer", about: "the step to change; absent adds one" },
-      title: { type: "string", about: "the step" },
+      title: { type: "string", about: "a short name, at most 80 characters" },
+      description: { type: "string", about: "the details, shown on expand and by ticket; empty clears it" },
       after: { type: "integer", about: "the step it comes after (0: first)" },
       on: { type: "string", about: "the day it is for: YYYY-MM-DD, today, tomorrow or 2d; empty clears it" },
     },
     run: (ctx, a) => {
       const n = int(a, "n");
       const on = opt(a, "on");
-      if (n !== null) return steps.edit(ctx, str(a, "id"), String(n), opt(a, "title"), int(a, "after"), on);
+      const description = opt(a, "description");
+      if (n !== null)
+        return steps.edit(ctx, str(a, "id"), String(n), opt(a, "title"), int(a, "after"), on, description);
       const title = opt(a, "title");
       if (title === null) throw new DocketError("give title to add a step, or n to change one");
-      return steps.add(ctx, str(a, "id"), title, int(a, "after"), on);
+      return steps.add(ctx, str(a, "id"), title, int(a, "after"), on, description);
     },
   },
   {

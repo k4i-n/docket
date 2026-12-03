@@ -37,7 +37,7 @@ rows:   done <row id> [--file <sent text> | --stdin] [--ref <permalink>] [--chan
         (row ids as plate shows them: item 1913, wait 13, ENG-42#3, ENG-42/<draft label>)
 write:  ticket-new <id> <title> [--dir todo] | set <id> <field> <value> [<field> <value> ...]
         (fields: title status repo worktree branch gate next owner priority updated dir order rename)
-        step add <id> <title> [--after <n>] [--date <day>] | step edit <id> <n> [title] [--after <n>] [--date <day>]
+        step add <id> <title> [--after <n>] [--date <day>] [--description <text>] | step edit <id> <n> [title] [...]
         log <id> [text] [--kind log] [--ref <url>] [--question <q>] | note-save <id> <title> (--file <path> | --stdin)
         draft <id | item url> <label> (--file <path> | --stdin) [--channel <c>] [--send-at <when>] [--item <url>]
         [--verdict approve|request_changes|comment] [--comments <json file of [{path, line, body}]>] [--internal]
@@ -87,6 +87,7 @@ const OPTIONS = {
   dir: { type: "string" },
   date: { type: "string" },
   after: { type: "string" },
+  description: { type: "string" },
   why: { type: "string" },
   answer: { type: "string" },
   draft: { type: "string" },
@@ -130,6 +131,7 @@ type Values = {
   dir?: string;
   date?: string;
   after?: string;
+  description?: string;
   why?: string;
   answer?: string;
   draft?: string;
@@ -265,11 +267,12 @@ const COMMANDS: Record<string, Handler> = {
   set: (a) => c("ticket_set", setArgs(a, "set <id> <field> <value> [<field> <value> ...]")),
   step: (a, v) => {
     const usage =
-      "step add <id> <title> [--after <n>] [--date <day>] | step edit <id> <n> [title] [--after <n>] [--date <day>]";
+      "step add <id> <title> [--after <n>] [--date <day>] [--description <text>] | step edit <id> <n> [title] [--after <n>] [--date <day>] [--description <text>]";
     const sub = arg(a, 0, usage);
     const extra = {
       ...(v.after === undefined ? {} : { after: Number(v.after) }),
       ...(v.date === undefined ? {} : { on: v.date }),
+      ...(v.description === undefined ? {} : { description: v.description }),
     };
     if (sub === "add")
       return c("step", { id: arg(a, 1, usage), title: a.slice(2).join(" ") || arg(a, 2, usage), ...extra });

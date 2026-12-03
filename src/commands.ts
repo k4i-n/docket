@@ -25,7 +25,7 @@ import * as files from "./files.ts";
 import { span } from "./horizon.ts";
 import { itemByGithubRef, itemLabel, prBodyTitle } from "./items.ts";
 import { fileTitle } from "./parse.ts";
-import { listSteps, progress, stepLine } from "./steps.ts";
+import { listSteps, places, progress, stepLine } from "./steps.ts";
 import { cut, DocketError, nowIso, nowTs, pastTime, sendTime, startOfDayIso, today } from "./util.ts";
 
 export type Ctx = { db: DatabaseSync; config: Config; now: Date; files: string };
@@ -210,6 +210,7 @@ export function ticket(ctx: Ctx, id: string, options: TicketOptions = {}): Resul
   );
   const waits = all<WaitRow>(ctx.db, "SELECT * FROM wait WHERE ticket_id = ? AND closed_at IS NULL ORDER BY id", t.id);
   const stepRows = listSteps(ctx.db, t.id);
+  const place = places(ctx.db, t.id);
   const steps = progress(ctx.db, t.id);
   const notes = all<{ title: string }>(
     ctx.db,
@@ -235,7 +236,10 @@ export function ticket(ctx: Ctx, id: string, options: TicketOptions = {}): Resul
     `tracker: ${v(t.tracker_state)} | ${v(t.tracker_priority)} | ${v(t.tracker_url)}`,
     `path: ${v(t.path)}`,
     `steps: ${steps.done}/${steps.total}`,
-    ...stepRows.map((s) => `  ${stepLine(s)}`),
+    ...stepRows.flatMap((s) => [
+      `  ${stepLine(s, place.at.get(s.n) ?? null)}`,
+      ...(s.description === null ? [] : s.description.split("\n").map((l) => `      ${l}`)),
+    ]),
     `open rows: ${rows.length}`,
     ...rows.map((r) => `  ${r}`),
     `notes: ${cut(notes.map((n) => n.title).join("; "), 200)}`,

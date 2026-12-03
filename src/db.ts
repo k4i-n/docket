@@ -4,7 +4,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { DEFAULTS, REVIEW_ASK, WORKSPACE } from "./config.ts";
 import { DocketError, nowIso, nowTs } from "./util.ts";
 
-export const SCHEMA_VERSION = "37";
+export const SCHEMA_VERSION = "38";
 
 export type Ticket = {
   id: string;
@@ -160,6 +160,7 @@ export type StepRow = {
   pos: number;
   dropped_at: string | null;
   on_date: string | null;
+  description: string | null;
 };
 
 export const LIMITED_FIELDS = ["status", "repo", "gate", "next", "owner"] as const;
@@ -207,7 +208,7 @@ CREATE INDEX plan_line_date ON plan_line(date, pos);`;
 
 const STEP = `CREATE TABLE IF NOT EXISTS step(id INTEGER PRIMARY KEY, ticket_id TEXT NOT NULL, n INTEGER NOT NULL,
   title TEXT NOT NULL, done_at TEXT, evidence TEXT, created_at TEXT NOT NULL, started_at TEXT, pos INTEGER,
-  dropped_at TEXT, on_date TEXT, UNIQUE(ticket_id, n));`;
+  dropped_at TEXT, on_date TEXT, description TEXT, UNIQUE(ticket_id, n));`;
 
 const PIN = "CREATE TABLE IF NOT EXISTS pin(key TEXT PRIMARY KEY, pinned_at TEXT NOT NULL);";
 const ITEM_FOLD = `CREATE TABLE IF NOT EXISTS item_fold(ref TEXT PRIMARY KEY,
@@ -375,6 +376,10 @@ DELETE FROM meta WHERE key IN ('brief_at', 'brief_event') OR key LIKE 'look:%';`
   "36": {
     to: "37",
     sql: (db) => (hasColumn(db, "item", "auto") ? "" : "ALTER TABLE item ADD COLUMN auto TEXT;"),
+  },
+  "37": {
+    to: "38",
+    sql: (db) => (hasColumn(db, "step", "description") ? "" : "ALTER TABLE step ADD COLUMN description TEXT;"),
   },
 };
 

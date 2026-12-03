@@ -150,8 +150,11 @@ describe("writes", () => {
     route("step", { id: "ENG-1", n: 1, title: "write the sessions migration" });
     route("step", { id: "ENG-1", n: 2, after: 1 });
     assert.equal(
-      steps.listSteps(db, "ENG-1").map(steps.stepLine).join("\n"),
-      "1 [ ] write the sessions migration\n2 [ ] read the code",
+      steps
+        .listSteps(db, "ENG-1")
+        .map((s, i) => steps.stepLine(s, i + 1))
+        .join("\n"),
+      "1. #1 [ ] write the sessions migration\n2. #2 [ ] read the code",
     );
     assert.throws(() => route("step", { id: "ENG-1" }), /give title to add a step, or n to change one/);
   });

@@ -212,7 +212,7 @@ describe("plate", () => {
     commands.ticketNew(ctx(), "ENG-2", "bare", "todo");
 
     const rows = buildPlate(ctx()).rows;
-    assert.equal(rows.find((r) => r.key === "next-ENG-1")?.text, "step 2: second");
+    assert.equal(rows.find((r) => r.key === "next-ENG-1")?.text, "step #2 (2/2) second");
     assert.deepEqual(
       rows.filter((r) => r.group === "tidy").map((r) => `${r.id} ${r.text}`),
       ["ENG-1 missing next · ENG-1 title", "ENG-2 missing status, next, owner · bare"],
@@ -228,7 +228,7 @@ describe("plate", () => {
     const rows = buildPlate(ctx()).rows.filter((r) => r.group === "dated");
     assert.deepEqual(
       rows.map((r) => `${r.id} ${r.text}`),
-      ["FML-8#2 art club photos · 12/1", "FML-8#1 toothbrush and the print"],
+      ["FML-8#2 (2/4) art club photos · 12/1", "FML-8#1 (1/4) toothbrush and the print"],
     );
     assert.deepEqual(buildPlate(ctx()).also, ["later: 1 dated step (all: true)"]);
     assert.deepEqual(ids("later", { all: true }), ["FML-8#3"]);

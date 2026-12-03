@@ -46,7 +46,7 @@ import { buildPlate, NEED_GROUPS, GROUPS as PLATE_GROUPS, type PlateRow } from "
 import { dayGroups, dayLines, neighbours } from "./reflect.ts";
 import { sections } from "./scripts.ts";
 import { teamOf, workspaceOf, workspacesByTeam } from "./slackteam.ts";
-import { isDoing, listSteps, progress } from "./steps.ts";
+import { firstLine, isDoing, listSteps, places, progress } from "./steps.ts";
 import { parseTable } from "./table.ts";
 import { cut, githubRef, isDate, nowIso, nowTs, shiftDate, sinceDate, startOfDayIso, today } from "./util.ts";
 
@@ -1420,8 +1420,8 @@ function plateNeed(ctx: Ctx, r: PlateRow): Need {
     verb: look.verb,
     tone: look.tone,
     title: `<span class="need-title">${line(ctx, r.text)}</span>`,
-    sub: "",
-    oneLine: r.text,
+    sub: r.more === undefined ? "" : line(ctx, r.more),
+    ...(r.more === undefined ? { oneLine: r.text } : {}),
     ask: "",
     ticket: r.ticket,
     href: page,
@@ -1701,7 +1701,7 @@ function stepMenu(ticket: string, s: StepRow): string {
   ]);
 }
 
-function stepRow(ctx: Ctx, ticket: string, s: StepRow): string {
+function stepRow(ctx: Ctx, ticket: string, s: StepRow, place: number | undefined): string {
   const cls = s.dropped_at !== null ? "dropped" : s.done_at !== null ? "done" : isDoing(s) ? "doing" : "";
   const hidden = s.done_at === null && s.dropped_at === null ? "" : ' data-tab-panel="all" hidden';
   const doing = isDoing(s) ? pill("doing", "blue") : "";
@@ -1715,7 +1715,10 @@ function stepRow(ctx: Ctx, ticket: string, s: StepRow): string {
       ["dropped", s.dropped_at],
     ]),
   );
-  return `<li class="${cls}" data-key="s-${s.n}"${hidden}><span class="check" data-n="${s.n}"></span><span class="s-title">${line(ctx, s.title)}</span>${doing}${on}${evidence}${times}${stepMenu(ticket, s)}</li>`;
+  const about = firstLine(s.description);
+  const desc = about === null ? "" : `<span class="s-desc">${line(ctx, about)}</span>`;
+  const hover = s.description === null ? "" : ` title="${esc(s.description)}"`;
+  return `<li class="${cls}" data-key="s-${s.n}"${hidden}><span class="check" data-n="${place ?? "–"}"></span><span class="s-title"${hover}><span class="s-name">${line(ctx, s.title)} <span class="s-id">#${s.n}</span></span>${desc}</span>${doing}${on}${evidence}${times}${stepMenu(ticket, s)}</li>`;
 }
 
 type Folder = { name: string; path: string; files: FileEntry[]; folders: Folder[] };
@@ -1823,6 +1826,7 @@ export function ticketBody(ctx: Ctx, id: string, live: Live): string {
   const link = linker(ctx);
   const t = getTicket(ctx.db, id);
   const steps = listSteps(ctx.db, id, true);
+  const place = places(ctx.db, id);
   const items = all<ItemRow>(ctx.db, "SELECT * FROM item WHERE ticket_id = ? ORDER BY needs_me DESC, id DESC", id).sort(
     (a, b) => Number(itemFinished(a)) - Number(itemFinished(b)),
   );
@@ -1879,7 +1883,7 @@ export function ticketBody(ctx: Ctx, id: string, live: Live): string {
     steps.length === 0
       ? empty()
       : `${progressView(ctx.config.progressStyle, p.done, p.total, true)}<ol class="steps">${steps
-          .map((s) => stepRow(ctx, t.id, s))
+          .map((s) => stepRow(ctx, t.id, s, place.at.get(s.n)))
           .join("")}${openRows(openSteps)}</ol>`;
   const pinned = pins(ctx.db);
   const itemRows = items.map((i) => {

@@ -782,16 +782,16 @@ describe("edit notes, drafts and steps", () => {
     await ok("step", "edit", "ENG-42", "2", "ship", "behind", "a", "flag");
     assert.equal(
       await stepsOf("ENG-42"),
-      "4 [ ] plan\n1 [x] read the code | https://example.com/1\n3 [ ] write the migration\n2 [ ] ship behind a flag",
+      "1. #4 [ ] plan\n2. #1 [x] read the code | https://example.com/1\n3. #3 [ ] write the migration\n4. #2 [ ] ship behind a flag",
     );
     await ok("reopen", "ENG-42#1");
     assert.equal(await ok("reopen", "ENG-42#1"), "already open\nENG-42#1  read the code · open");
     assert.match(await eventsOf("ENG-42", "-n", "1"), /step 1 not done: read the code$/);
     await ok("drop", "ENG-42#3");
-    assert.equal(await stepsOf("ENG-42"), "4 [ ] plan\n1 [ ] read the code\n2 [ ] ship behind a flag");
+    assert.equal(await stepsOf("ENG-42"), "1. #4 [ ] plan\n2. #1 [ ] read the code\n3. #2 [ ] ship behind a flag");
     assert.match(await ok("step", "add", "ENG-42", "tell QA"), /step 5 added/);
     assert.match(await ok("reopen", "ENG-42#3"), /^ENG-42#3 {2}write the migration · open$/);
-    assert.equal((await stepsOf("ENG-42")).split("\n")[2], "3 [ ] write the migration");
+    assert.equal((await stepsOf("ENG-42")).split("\n")[2], "3. #3 [ ] write the migration");
     assert.match((await docket("drop", "ENG-42#9")).err, /no step 9 on ENG-42/);
     assert.match((await docket("step", "add", "ENG-42", "x", "--after=-1")).err, /after takes a step number/);
   });
@@ -1049,12 +1049,19 @@ describe("steps", () => {
     await ok("done", "ENG-7#3", "--evidence", pr);
     assert.equal(
       await stepsOf("ENG-7"),
-      `1 [x] read the export handler\n2 [ ] add the limiter\n3 [x] open the PR | ${pr}`,
+      `1. #1 [x] read the export handler\n2. #2 [ ] add the limiter\n3. #3 [x] open the PR | ${pr}`,
     );
     assert.match(await eventsOf("ENG-7", "-n", "1"), /\[step\] step 3 done: open the PR$/);
     assert.equal(await ok("done", "ENG-7#3"), "already done\nENG-7#3  open the PR · done");
     assert.match((await docket("done", "ENG-7#9")).err, /no step 9 on ENG-7/);
-    assert.match((await docket("step", "add", "ENG-7", "x".repeat(241))).err, /max 240/);
+    assert.match((await docket("step", "add", "ENG-7", "x".repeat(81))).err, /max 80\); put the rest in description/);
+    await ok("step", "edit", "ENG-7", "2", "--description", "limit per token\nreturn 429 with Retry-After");
+    assert.match(
+      await ok("ticket", "ENG-7"),
+      /^ {2}2\. #2 \[ \] add the limiter\n {6}limit per token\n {6}return 429 with Retry-After$/m,
+    );
+    await ok("step", "edit", "ENG-7", "2", "--description", "");
+    assert.doesNotMatch(await ok("ticket", "ENG-7"), /limit per token/);
   });
 });
 
@@ -1066,8 +1073,14 @@ describe("doing steps", () => {
     assert.equal(await ok("start", "ENG-7#2"), "ENG-7#2  world-v2 prod PRs · doing");
     await ok("start", "ENG-7#3");
     assert.equal(await ok("start", "ENG-7#2"), "already started\nENG-7#2  world-v2 prod PRs · doing");
-    assert.match(await ok("ticket", "ENG-7"), /^steps: 0\/4\n {2}1 \[ \] schema\n {2}2 \[>\] world-v2 prod PRs\n/m);
-    assert.equal(await stepsOf("ENG-7"), "1 [ ] schema\n2 [>] world-v2 prod PRs\n3 [>] world prod PRs\n4 [ ] cleanup");
+    assert.match(
+      await ok("ticket", "ENG-7"),
+      /^steps: 0\/4\n {2}1\. #1 \[ \] schema\n {2}2\. #2 \[>\] world-v2 prod PRs\n/m,
+    );
+    assert.equal(
+      await stepsOf("ENG-7"),
+      "1. #1 [ ] schema\n2. #2 [>] world-v2 prod PRs\n3. #3 [>] world prod PRs\n4. #4 [ ] cleanup",
+    );
     assert.equal(await ok("done", "ENG-7#2"), "ENG-7#2  world-v2 prod PRs · done");
     assert.match((await docket("start", "ENG-7#2")).err, /step 2 on ENG-7 is done: reopen ENG-7#2 first/);
     assert.equal(await ok("reopen", "ENG-7#3"), "ENG-7#3  world prod PRs · open");
@@ -1080,7 +1093,7 @@ describe("doing steps", () => {
       [true, true, false, false],
     );
     assert.equal(await ok("reopen", "ENG-7#1"), "ENG-7#1  schema · open");
-    assert.equal(stepsOf("ENG-7").split("\n")[0], "1 [ ] schema");
+    assert.equal(stepsOf("ENG-7").split("\n")[0], "1. #1 [ ] schema");
     assert.match(await eventsOf("ENG-7", "-n", "6"), /\[step\] step 2 started: world-v2 prod PRs/);
   });
 });
@@ -1096,7 +1109,7 @@ describe("schema upgrade to v27", () => {
     db.exec("ALTER TABLE step DROP COLUMN started_at; UPDATE meta SET value = '26' WHERE key = 'schema_version'");
     db.close();
     server = await serve({ dbPath: dbFile, port: 0, now: () => now, env: {}, fetchers: [] });
-    assert.equal(await stepsOf("ENG-7"), "1 [x] one\n2 [ ] two");
+    assert.equal(await stepsOf("ENG-7"), "1. #1 [x] one\n2. #2 [ ] two");
     assert.equal(sql<{ n: number }>("SELECT count(*) AS n FROM step WHERE started_at IS NOT NULL")[0]?.n, 0);
   });
 });
@@ -1109,7 +1122,7 @@ describe("reads", () => {
     const lines = text.split("\n");
     assert.ok(lines.length < 30);
     assert.equal(lines[0], "ENG-42 | inprogress | Sync login sessions across devices");
-    assert.match(text, /^steps: 0\/1\n {2}1 \[ \] write the migration$/m);
+    assert.match(text, /^steps: 0\/1\n {2}1\. #1 \[ \] write the migration$/m);
     assert.match(text, /^open rows: \d+\n(?: {2}.*\n)* {2}ENG-42\/D24 - ask design about the banner/m);
     assert.match(
       text,
@@ -1268,7 +1281,7 @@ describe("db", () => {
     db.close();
     assert.throws(
       () => serve({ dbPath: dbFile, port: 0, now: () => now, env: {}, fetchers: [] }),
-      /has schema v1, this docket needs v37: move the file aside and re-import/,
+      /has schema v1, this docket needs v38: move the file aside and re-import/,
     );
     server = await serve({ dbPath: join(dir, "other.db"), port: 0, now: () => now, env: {}, fetchers: [] });
   });

@@ -353,7 +353,7 @@ describe("serve", () => {
     assert.equal((steps.all ?? 0) - (steps.open ?? 0), 1);
     assert.match(
       page,
-      /<li class="done" data-key="s-\d+" data-tab-panel="all" hidden><span class="check" data-n="\d+"><\/span><span class="s-title">measure/,
+      /<li class="done" data-key="s-\d+" data-tab-panel="all" hidden><span class="check" data-n="\d+"><\/span><span class="s-title"><span class="s-name">measure/,
     );
     assert.deepEqual(tabCounts(page, "waits"), { open: 1, all: 2 });
     assert.match(page, /data-tab-panel="all" hidden>[\s\S]*?>bo</);
@@ -404,7 +404,7 @@ describe("serve", () => {
   test("settings show the database and save config through the same checks as the CLI", async () => {
     const html = await (await fetch(`${server.url}/settings`)).text();
     assert.ok(html.includes(dbFile));
-    assert.match(html, /Schema<\/span><div class="set-control">v37/);
+    assert.match(html, /Schema<\/span><div class="set-control">v38/);
     const titles = [...html.matchAll(/<h2><button type="button" class="fold" data-fold="([^"]+)"/g)].map((m) => m[1]);
     assert.deepEqual(titles, ["Sources", "Agent", "Away", "Database", "Behavior", "Dashboard", "Keyboard"]);
     assert.equal(html.match(/<div class="col">/g)?.length, 1);
@@ -2595,7 +2595,7 @@ describe("drop and times", () => {
     await docket(["step", "add", "ENG-7", "read the handler"]);
     await docket(["done", "ENG-7#1"]);
     const page = await (await fetch(`${server.url}/t/ENG-7?part=1`)).text();
-    assert.match(page, /read the handler<\/span><span class="stamps">added [^<·]+ · done [^<]+<\/span>/);
+    assert.match(page, /read the handler <span class="s-id">#1<\/span><\/span><\/span><span class="stamps">added [^<·]+ · done [^<]+<\/span>/);
     assert.match(
       page,
       /<span class="dim-label">dropped<\/span> · [\s\S]*?<span class="stamps">seen [^<·]+ · dropped [^<]+<\/span>/,

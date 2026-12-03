@@ -3,7 +3,8 @@ import type { Ctx, Result } from "./commands.ts";
 import { all, getTicket, one, type StepRow, transaction } from "./db.ts";
 import { DocketError, isDate, nowIso, nowTs, shiftDate, today } from "./util.ts";
 
-const MAX_TITLE = 240;
+const MAX_NAME = 80;
+const MAX_DESCRIPTION = 4000;
 const MAX_EVIDENCE = 2048;
 
 export type Progress = { done: number; total: number; doing: StepRow[] };
@@ -28,9 +29,22 @@ export function stepState(s: StepRow): string {
   return isDoing(s) ? "doing" : "open";
 }
 
-export function stepLine(s: StepRow): string {
+export function places(db: DatabaseSync, id: string): { at: Map<number, number>; total: number } {
+  const open = listSteps(db, id);
+  return { at: new Map(open.map((s, i) => [s.n, i + 1])), total: open.length };
+}
+
+export function stepLine(s: StepRow, place: number | null): string {
   const box = s.dropped_at !== null ? "-" : s.done_at !== null ? "x" : isDoing(s) ? ">" : " ";
-  return `${s.n} [${box}] ${s.title}${s.on_date ? ` · on ${s.on_date}` : ""}${s.evidence ? ` | ${s.evidence}` : ""}`;
+  return `${place ?? "-"}. #${s.n} [${box}] ${s.title}${s.on_date ? ` · on ${s.on_date}` : ""}${s.evidence ? ` | ${s.evidence}` : ""}`;
+}
+
+export function firstLine(text: string | null): string | null {
+  const first = (text ?? "")
+    .split("\n")
+    .find((l) => l.trim() !== "")
+    ?.trim();
+  return first === undefined ? null : first;
 }
 
 export function onDate(ctx: Ctx, value: string): string | null {
@@ -53,7 +67,18 @@ function stepEvent(ctx: Ctx, id: string, text: string): void {
 
 function checkTitle(title: string): void {
   if (!title.trim()) throw new DocketError("step title is empty");
-  if (title.length > MAX_TITLE) throw new DocketError(`step title is ${title.length} chars (max ${MAX_TITLE})`);
+  if (title.length > MAX_NAME)
+    throw new DocketError(
+      `a step title is a short name: ${title.length} chars (max ${MAX_NAME}); put the rest in description`,
+    );
+}
+
+function descriptionOf(given: string | null): string | null {
+  if (given === null) return null;
+  const text = given.trim();
+  if (text.length > MAX_DESCRIPTION)
+    throw new DocketError(`description is ${text.length} chars (max ${MAX_DESCRIPTION})`);
+  return text;
 }
 
 export function getStep(ctx: Ctx, id: string, n: string | number): StepRow {
@@ -95,22 +120,26 @@ export function add(
   title: string,
   after: number | null = null,
   on: string | null = null,
+  description: string | null = null,
 ): Result {
   checkTitle(title);
   checkAfter(after);
   getTicket(ctx.db, id);
   const date = on === null ? null : onDate(ctx, on);
+  const about = descriptionOf(description) || null;
   const n = (one<{ n: number | null }>(ctx.db, "SELECT max(n) AS n FROM step WHERE ticket_id = ?", id)?.n ?? 0) + 1;
   transaction(ctx.db, () => {
     const pos = placeAfter(ctx, id, after, null);
     ctx.db
-      .prepare("INSERT INTO step(ticket_id, n, title, created_at, pos, on_date) VALUES (?, ?, ?, ?, ?, ?)")
-      .run(id, n, title, nowIso(ctx.now), pos, date);
+      .prepare(
+        "INSERT INTO step(ticket_id, n, title, created_at, pos, on_date, description) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      )
+      .run(id, n, title, nowIso(ctx.now), pos, date, about);
     touch(ctx, id);
   });
   return {
     text: `${id} step ${n} added${date === null ? "" : ` on ${date}`}`,
-    json: { ticket_id: id, n, title, on: date },
+    json: { ticket_id: id, n, title, on: date, description: about },
   };
 }
 
@@ -121,14 +150,18 @@ export function edit(
   title: string | null,
   after: number | null = null,
   on: string | null = null,
+  description: string | null = null,
 ): Result {
   if (title !== null) checkTitle(title);
   checkAfter(after);
-  if (title === null && after === null && on === null) throw new DocketError("give title, after or on");
+  if (title === null && after === null && on === null && description === null)
+    throw new DocketError("give title, description, after or on");
   const step = getStep(ctx, id, n);
   const date = on === null ? step.on_date : onDate(ctx, on);
+  const about = description === null ? step.description : descriptionOf(description) || null;
   transaction(ctx.db, () => {
     if (title !== null) ctx.db.prepare("UPDATE step SET title = ? WHERE id = ?").run(title, step.id);
+    if (description !== null) ctx.db.prepare("UPDATE step SET description = ? WHERE id = ?").run(about, step.id);
     if (after !== null) {
       const pos = placeAfter(ctx, id, after, step.id);
       ctx.db.prepare("UPDATE step SET pos = ? WHERE id = ?").run(pos, step.id);
@@ -138,7 +171,7 @@ export function edit(
   });
   return {
     text: `${id} step ${step.n} changed${on === null ? "" : date === null ? ", no date" : ` to ${date}`}`,
-    json: { ticket_id: id, n: step.n, title: title ?? step.title, on: date },
+    json: { ticket_id: id, n: step.n, title: title ?? step.title, on: date, description: about },
   };
 }
 
