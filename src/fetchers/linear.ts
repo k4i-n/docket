@@ -68,6 +68,14 @@ function body(text: string | null | undefined): string | undefined {
   return trimmed === "" ? undefined : clip(trimmed, MAX_BODY);
 }
 
+function issueDetail(i: Issue): string {
+  const parts = [
+    i.assignee == null ? "unassigned" : `assigned to ${i.assignee.name}`,
+    i.priorityLabel === undefined || i.priorityLabel === "No priority" ? null : i.priorityLabel,
+  ].filter((p) => p !== null);
+  return parts.join(" · ");
+}
+
 function hasTicket(ctx: Ctx, id: string): boolean {
   return one(ctx.db, "SELECT 1 FROM ticket WHERE id = ?", id) !== undefined;
 }
@@ -137,6 +145,7 @@ async function fetchLinear(sys: System, ctx: Ctx, cursor: string | null): Promis
       url: i.url,
       title: `${i.identifier} ${i.title}`,
       body: body(i.description),
+      detail: issueDetail(i),
       state: i.state?.name,
       needs_me: !closed && !hasTicket(ctx, i.identifier),
     };

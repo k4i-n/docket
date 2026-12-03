@@ -1,6 +1,6 @@
 import type { Ctx, Result } from "./commands.ts";
 import { all, type DraftRow, draftOwner, type ItemRow, one, type Ticket, type WaitRow } from "./db.ts";
-import { itemLine } from "./items.ts";
+import { itemLine, KIND_NAME } from "./items.ts";
 import { sources as sourceList } from "./sources.ts";
 import { cut, nowTs } from "./util.ts";
 
@@ -44,8 +44,14 @@ export function syncContext(ctx: Ctx): Result {
   const loose = all<ItemRow>(
     ctx.db,
     `SELECT * FROM item WHERE closed_at IS NULL AND ignored IS NULL AND ticket_id IS NULL AND detached = 0
-       AND coalesce(state, '') <> 'sent' ORDER BY changed_at DESC, id DESC`,
+       AND coalesce(state, '') <> 'sent' ORDER BY needs_me DESC, changed_at DESC, id DESC`,
   );
+  const kinds = [...new Set(loose.map((i) => i.kind))]
+    .map((kind) => {
+      const mine = loose.filter((i) => i.kind === kind);
+      return { kind, items: mine, need: mine.filter((i) => i.needs_me === 1).length };
+    })
+    .sort((a, b) => b.need - a.need || b.items.length - a.items.length || a.kind.localeCompare(b.kind));
 
   const scripts = all<{ name: string }>(ctx.db, "SELECT name FROM script_source ORDER BY name").map((r) => r.name);
   const on = Object.keys(ctx.config.fetch).filter((k) => ctx.config.fetch[k] === true);
@@ -90,7 +96,13 @@ export function syncContext(ctx: Ctx): Result {
       toJudge.map((i) => `${cut(`#${i.id} | ${i.title ?? ""} | ${i.url ?? i.ref}`, MAX_LINE)}${quoted(i.body)}`),
       true,
     ),
-    ...section("items with no ticket", loose.map(itemLine)),
+    ...(kinds.length === 0 ? section("items with no ticket", []) : []),
+    ...kinds.flatMap((k) =>
+      section(
+        `items with no ticket, ${KIND_NAME[k.kind] ?? k.kind} (${k.items.length}, ${k.need} need you)`,
+        k.items.map(itemLine),
+      ),
+    ),
   ];
   return {
     text: lines.join("\n"),

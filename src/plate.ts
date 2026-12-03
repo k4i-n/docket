@@ -21,6 +21,7 @@ export type GroupKey =
   | "fix"
   | "review"
   | "reply"
+  | "triage"
   | "due"
   | "decide"
   | "doing"
@@ -35,6 +36,7 @@ export const GROUPS: { key: GroupKey; label: string }[] = [
   { key: "fix", label: "Fix now" },
   { key: "review", label: "Review" },
   { key: "reply", label: "Reply" },
+  { key: "triage", label: "Triage" },
   { key: "due", label: "Due" },
   { key: "decide", label: "Decide" },
   { key: "doing", label: "Doing" },
@@ -44,7 +46,8 @@ export const GROUPS: { key: GroupKey; label: string }[] = [
   { key: "later", label: "Later" },
   { key: "todo", label: "To do" },
 ];
-export const NEED_GROUPS: GroupKey[] = ["fix", "review", "reply", "due", "decide"];
+export const NEED_GROUPS: GroupKey[] = ["fix", "review", "reply", "triage", "due", "decide"];
+const GROUP_HINT: Partial<Record<GroupKey, string>> = { triage: "ticket_new + attach makes one a ticket" };
 const NEXT_PRIORITIES = ["urgent", "high"];
 const TIDY_FIELDS = ["status", "next", "owner"] as const;
 const FINISHED_PR = ["merged", "closed"];
@@ -86,7 +89,8 @@ function itemGroup(i: ItemRow): GroupKey | null {
   if (i.kind === "alert") return "fix";
   if (i.kind === "pr") return FIX_PR.test(i.state ?? "") || i.needs_me === 1 ? "fix" : null;
   if (i.kind === "review_request") return "review";
-  return i.needs_me === 1 ? "reply" : null;
+  if (i.needs_me !== 1) return null;
+  return i.kind === "issue" && i.ticket_id === null ? "triage" : "reply";
 }
 
 function itemText(ctx: Ctx, i: ItemRow, drafts: DraftRow[]): string {
@@ -97,6 +101,7 @@ function itemText(ctx: Ctx, i: ItemRow, drafts: DraftRow[]): string {
     i.paged_at === null ? null : `paged ${shown(ctx, i.paged_at)}`,
     folded === null ? null : `×${folded.count}, last ${shown(ctx, folded.last)}`,
     plain ? null : i.state,
+    i.kind === "issue" ? i.detail : null,
     i.ask === null ? null : `${i.ask} ${i.ask_answer ?? "(no answer yet)"}`,
     ...drafts.map((d) => `draft "${d.label}"${d.send_at === null ? "" : ` send ${shown(ctx, d.send_at)}`}`),
   ]
@@ -454,7 +459,11 @@ export function plateText(ctx: Ctx, p: Plate): string {
   for (const g of GROUPS) {
     const mine = p.rows.filter((r) => r.group === g.key);
     if (mine.length === 0) continue;
-    lines.push(`${g.label} ${mine.length}`, ...mine.map((r) => `  ${rowLine(r)}`));
+    const hint = GROUP_HINT[g.key];
+    lines.push(
+      `${g.label} ${mine.length}${hint === undefined ? "" : ` · ${hint}`}`,
+      ...mine.map((r) => `  ${rowLine(r)}`),
+    );
   }
   if (p.rows.length === 0) lines.push("Nothing open.");
   if (p.also.length > 0) lines.push(`Also: ${p.also.join(" · ")}`);

@@ -81,6 +81,31 @@ describe("item", () => {
 });
 
 describe("plate", () => {
+  test("an issue that needs you and has no ticket is Triage, with its state, assignee and the next step", () => {
+    ticket("ENG-1", "inprogress");
+    item({
+      source: "linear",
+      kind: "issue",
+      url: "https://linear.app/acme/issue/PLF-3897",
+      title: "PLF-3897 Export fails",
+      state: "Todo",
+      detail: "assigned to Khai · High",
+    });
+    item({
+      source: "linear",
+      kind: "issue",
+      url: "https://linear.app/acme/issue/ENG-1",
+      title: "ENG-1 Ship",
+      state: "In Progress",
+    });
+    assert.deepEqual(ids("triage"), ["item 1"]);
+    assert.deepEqual(ids("reply"), ["item 2"]);
+    assert.match(
+      plate(ctx()).text,
+      /\nTriage 1 · ticket_new \+ attach makes one a ticket\n {2}item 1 {2}PLF-3897 Export fails · Todo · assigned to Khai · High\n/,
+    );
+  });
+
   test("puts each open row in its group, with the id the row actions take", () => {
     ticket("ENG-1", "inprogress", { gate: "Ship it?" });
     ticket("ENG-2", "todo", { priority: "High" });

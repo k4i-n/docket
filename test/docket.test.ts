@@ -1732,7 +1732,9 @@ describe("sources for judging", () => {
       brief,
       /to judge, the user's sent messages:\n {2}#\d+ \| #web khai: shipped it \| https:\/\/acme\.slack\.com\/archives\/C1\/p1763350000000100\n {4}> shipped it\n {4}> staging is on 1\.4\n/,
     );
-    const tracked = brief.slice(brief.indexOf("items with no ticket:"));
+    const head = "items with no ticket, Message (1, 1 need you):";
+    assert.ok(brief.includes(head));
+    const tracked = brief.slice(brief.indexOf(head));
     assert.doesNotMatch(tracked, /shipped it/);
     assert.match(tracked, /on call\?/);
     stdin = "shipped it";
