@@ -1685,10 +1685,14 @@ function plateCard(ctx: Ctx, list: Need[], date: string, past: boolean): { html:
     past || p.also.length === 0
       ? ""
       : `<p class="also"${panelAttr(["open", "all"], shown)}>${p.also.map((a) => esc(a)).join(" · ")}</p>`;
-  const html =
-    groups.length === 0 && also === ""
-      ? `<p class="empty">${past ? `Nothing done on ${esc(date)}` : "—"}</p>`
-      : groups.join("") + also;
+  const none = (view: string, text: string) => `<p class="empty"${panelAttr([view], shown)}>${esc(text)}</p>`;
+  const html = [
+    past || openCount > 0 ? "" : none("open", "Nothing open"),
+    doneCount > 0 ? "" : none("done", past ? `Nothing done on ${date}` : "Nothing done yet today"),
+    openCount + doneCount > 0 ? "" : none("all", past ? `Nothing done on ${date}` : "Nothing open or done today"),
+    groups.join(""),
+    also,
+  ].join("");
   return { html, open: openCount, done: doneCount };
 }
 
