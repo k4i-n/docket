@@ -331,6 +331,8 @@ function foldToday() {
     b.type = "button";
     b.className = "more-btn";
     b.dataset.todayToggle = "";
+    if (ul.dataset.tabPanel) b.dataset.tabPanel = ul.dataset.tabPanel;
+    b.hidden = ul.hidden;
     b.textContent = expanded ? "Show less" : `${shown.length - TODAY_SHOWN} more`;
     ul.after(b);
   }
@@ -668,7 +670,7 @@ function tick() {
 setInterval(tick, 1000);
 
 function currentTab(bar) {
-  const buttons = [...bar.querySelectorAll("[data-tab]")];
+  const buttons = [...bar.querySelectorAll("[data-tab]")].filter((b) => !b.disabled);
   const saved = stored(`docket.tab.${bar.dataset.tabs}`, null);
   return buttons.some((b) => b.dataset.tab === saved) ? saved : buttons[0]?.dataset.tab;
 }

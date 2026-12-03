@@ -105,6 +105,13 @@ function prGroup(i: ItemRow): GroupKey | null {
   return COMMENTED_PR.test(state) || i.needs_me === 1 ? "fixpr" : null;
 }
 
+export function doneGroup(i: ItemRow): GroupKey {
+  if (i.kind === "alert") return "alerts";
+  if (i.kind === "pr") return i.state === "closed" ? "fixpr" : (prGroup(i) ?? "ship");
+  if (i.kind === "review_request") return "review";
+  return i.kind === "issue" && i.ticket_id === null ? "triage" : "reply";
+}
+
 function itemGroup(i: ItemRow): GroupKey | null {
   if (i.kind === "alert") return i.needs_me === 1 ? "alerts" : null;
   if (i.kind === "pr") return prGroup(i);

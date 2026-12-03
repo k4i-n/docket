@@ -85,7 +85,7 @@ async function waitFor<T>(check: () => Promise<T | undefined>, ms = 3000): Promi
 function tabCounts(html: string, group: string): Record<string, number> {
   const bar = new RegExp(`data-tabs="${group}">[\\s\\S]*?</span>`).exec(html)?.[0] ?? "";
   return Object.fromEntries(
-    [...bar.matchAll(/data-tab="([a-z]+)" aria-selected="[a-z]+">[^<]+<b>(\d+)<\/b>/g)].map((m) => [
+    [...bar.matchAll(/data-tab="([a-z]+)" aria-selected="[a-z]+"(?: disabled)?>[^<]+<b>(\d+)<\/b>/g)].map((m) => [
       m[1],
       Number(m[2]),
     ]),
@@ -93,7 +93,7 @@ function tabCounts(html: string, group: string): Record<string, number> {
 }
 
 function plate(html: string): string {
-  return /<div data-keep-scroll data-key="today">[\s\S]*?<div class="activity-log">/.exec(html)?.[0] ?? "";
+  return /<div data-keep-scroll data-key="today">[\s\S]*?<\/section>/.exec(html)?.[0] ?? "";
 }
 
 function plateGroup(html: string, label: string): string {
@@ -105,7 +105,7 @@ function plateGroup(html: string, label: string): string {
 }
 
 function plateCount(html: string, label: string): number {
-  return Number(/<span class="count">(\d+)<\/span>/.exec(plateGroup(html, label))?.[1] ?? 0);
+  return Number(/<span class="count" data-tab-panel="open">(\d+)<\/span>/.exec(plateGroup(html, label))?.[1] ?? 0);
 }
 
 type SyncState = { status: string; at: string | null; detail: string | null };
@@ -230,10 +230,13 @@ describe("serve", () => {
     const answered = await (await fetch(`${server.url}/?part=1`)).text();
     assert.doesNotMatch(answered, /data-key="today-gate-ENG-42"/);
     const decide = /data-group="plate:Decide"[\s\S]*?<\/details>/.exec(answered)?.[0] ?? "";
-    assert.match(decide, /<span class="count">0<\/span>/);
     assert.match(
       decide,
-      /<li class="need[^"]* is-dim[^"]*"[^>]*data-key="today-answered-\d+"[\s\S]*?data-act="gate-reopen" data-ticket="ENG-42"/,
+      /<span class="count" data-tab-panel="open">0<\/span><span class="count" data-tab-panel="done" hidden>1<\/span>/,
+    );
+    assert.match(
+      decide,
+      /<li class="need[^"]* is-dim[^"]*"[^>]*data-key="today-done-answered-\d+"[\s\S]*?data-act="gate-reopen" data-ticket="ENG-42"/,
     );
     assert.equal((await call("POST", "/tickets/ENG-42/gate/reopen", {})).status, 200);
     assert.match(await (await fetch(`${server.url}/?part=1`)).text(), /data-key="today-gate-ENG-42"/);
@@ -330,26 +333,26 @@ describe("serve", () => {
     assert.ok(card.indexOf(">pr 401<") > 0);
   });
 
-  test("the plate and Activity open on what is still to do, with Activity's rest under All", async () => {
+  test("Activity opens each group on what is open; Done shows what closed today in the group it sat in, All both", async () => {
     await docket(
       ["item", "put", "--stdin"],
       JSON.stringify({ source: "grafana", kind: "alert", ref: "alert-1", title: "API 5xx", needs_me: true }),
     );
     await docket(["step", "add", "ENG-42", "write the migration"]);
+    await docket(["step", "add", "ENG-42", "ship it"]);
     await docket(["done", "ENG-42#1"]);
     await docket(["log", "ENG-42", "read the export code", "--kind", "reading"]);
     const html = await (await fetch(`${server.url}/?part=1`)).text();
-    assert.match(plateGroup(html, "Alerts"), /<span class="count">1<\/span>/);
-    const activity = tabCounts(html, "activity");
-    assert.equal((activity.all ?? 0) - (activity.work ?? 0) >= 1, true);
+    const counts = tabCounts(html, "activity");
+    assert.equal(counts.all, (counts.open ?? 0) + (counts.done ?? 0));
+    assert.match(plateGroup(html, "Alerts"), /^plate:Alerts" data-tab-panel="open all" open>/);
+    const next = plateGroup(html, "Next");
+    assert.match(next, /<ul class="rows plate-list" data-tab-panel="open all">/);
     assert.match(
-      html,
-      /<div data-tab-panel="work">[\s\S]*?step 1 done[\s\S]*?<div data-tab-panel="all" hidden>[\s\S]*?read the export code/,
+      next,
+      /<ul class="rows plate-done" data-tab-panel="done all" hidden>[\s\S]*?\(1\/2\) write the migration[\s\S]*?data-act="step-undo"/,
     );
-    assert.doesNotMatch(
-      /<div data-tab-panel="work">[\s\S]*?<div data-tab-panel="all"/.exec(html)?.[0] ?? "",
-      /read the export code/,
-    );
+    assert.doesNotMatch(plate(html), /read the export code/);
   });
 
   test("a ticket page opens Steps, Items, Waiting on and Timeline on what is still open", async () => {
@@ -773,7 +776,7 @@ describe("serve", () => {
     );
   });
 
-  test("an unsent ticket draft is a Send row under Due on the plate; once sent it stays on the ticket page only", async () => {
+  test("an unsent ticket draft is a Send row under Due on the plate; once sent it moves to Due's Done with its wording", async () => {
     const home = async () => {
       const html = await (await fetch(`${server.url}/?part=1`)).text();
       return {
@@ -800,7 +803,11 @@ describe("serve", () => {
 
     await docket(["done", "ENG-7/tell qa"]);
     const sent = await home();
-    assert.doesNotMatch(sent.reply, /tell qa/);
+    assert.doesNotMatch(/<ul class="rows plate-list"[\s\S]*?<\/ul>/.exec(sent.reply)?.[0] ?? "", /tell qa/);
+    assert.match(
+      /<ul class="rows plate-done"[\s\S]*?<\/ul>/.exec(sent.reply)?.[0] ?? "",
+      /data-key="today-done-sent-ENG-7-tell qa"[\s\S]*?fix is on staging/,
+    );
     assert.equal(sent.needs, before.needs);
     const pageAfter = await (await fetch(`${server.url}/t/ENG-7?part=1`)).text();
     assert.deepEqual(tabCounts(pageAfter, "drafts"), { open: page.open ?? 0, all: (page.all ?? 0) + 1 });
@@ -2310,7 +2317,7 @@ describe("today", () => {
     db.close();
   });
 
-  test("Activity opens on the plate by group, each row with its own controls, above what was done", async () => {
+  test("Activity opens on the plate by group, each row with its own controls", async () => {
     await docket(
       ["item", "put", "--stdin"],
       JSON.stringify({ source: "grafana", kind: "alert", ref: "alert-1", title: "API 5xx", needs_me: true }),
@@ -2320,10 +2327,13 @@ describe("today", () => {
     await docket(["start", "ENG-42#1"]);
     const html = await card();
     assert.equal(title(html), "Activity");
-    assert.ok(html.indexOf('data-key="today"') < html.indexOf('class="activity-log"'));
     assert.match(
       html,
-      /data-group="plate:Alerts" open><summary><span class="g-label">Alerts<\/span><span class="count">1<\/span><\/summary>/,
+      /data-tabs="activity"><button type="button" role="tab" class="tab on" data-tab="open" aria-selected="true">Open/,
+    );
+    assert.match(
+      html,
+      /data-group="plate:Alerts" data-tab-panel="open all" open><summary><span class="g-label">Alerts<\/span><span class="count" data-tab-panel="open">1<\/span>/,
     );
     const alert = row(html, "today-item-\\d+");
     assert.match(alert, /API 5xx/);
@@ -2341,27 +2351,35 @@ describe("today", () => {
     assert.equal([...page.matchAll(new RegExp(`data-key="(today-)?item-${id}"`, "g"))].length, 1);
   });
 
-  test("Activity shows a day: Done groups what happened like the plate, All the whole log; arrows step over empty days", async () => {
+  test("a past day shows what closed that day in the group it sat in; Open is off; arrows step over empty days", async () => {
     event("2026-08-03 10:00", "ENG-42", "step", "step 1 done: write the migration");
     event("2026-08-03 11:00", "ENG-42", "log", "read the code");
-    event("2026-08-03 12:00", "ENG-42", "action", "done: review_request Fix login", "human");
     event("2026-08-05 09:00", "ENG-7", "decision", "cap exports at 10 a minute");
+    await docket(["step", "add", "ENG-42", "write the migration"]);
+    await docket(["done", "ENG-42#1"]);
+    await docket(
+      ["item", "put", "--stdin"],
+      JSON.stringify({
+        source: "github",
+        kind: "review_request",
+        url: "https://github.com/acme/web/pull/88",
+        title: "Fix login",
+        needs_me: true,
+      }),
+    );
+    const db = new DatabaseSync(dbFile);
+    db.prepare("UPDATE step SET done_at = '2026-08-03T01:00:00.000Z' WHERE ticket_id = 'ENG-42' AND n = 1").run();
+    db.prepare("UPDATE item SET closed_at = '2026-08-03T03:00:00.000Z' WHERE url LIKE '%/pull/88'").run();
+    db.close();
     const monday = await activity("&day=2026-08-03");
     assert.equal(title(monday, "Activity"), "Mon 2026-08-03");
     assert.match(monday, /<a class="day-back" href="\/" data-day="">Back to today<\/a>/);
-    const done = /data-tab-panel="work">[\s\S]*?<\/div>/.exec(monday)?.[0] ?? "";
-    assert.match(
-      done,
-      /data-group="activity:Review" open><summary><span class="g-label">Review<\/span><span class="count">1<\/span><\/summary>[\s\S]*?done: review_request Fix login/,
-    );
-    assert.match(
-      done,
-      /data-group="activity:Steps done" open><summary><span class="g-label">Steps done<\/span><span class="count">1<\/span><\/summary>[\s\S]*?<span class="pl-time">10:00<\/span>[\s\S]*?ENG-42<\/a> step 1 done: write the migration/,
-    );
-    assert.ok(done.indexOf(">Review<") < done.indexOf(">Steps done<"));
-    assert.doesNotMatch(done, /read the code/);
-    assert.match(monday, /data-tab-panel="all"[\s\S]*read the code/);
-    assert.doesNotMatch(monday, /data-act=/);
+    assert.match(monday, /data-tab="open" aria-selected="false" disabled>Open <b>0<\/b>/);
+    assert.match(monday, /class="tab on" data-tab="done" aria-selected="true">Done <b>2<\/b>/);
+    assert.match(plateGroup(monday, "Review"), /plate-done" data-tab-panel="done all">[\s\S]*?Fix login/);
+    assert.match(plateGroup(monday, "Next"), /plate-done" data-tab-panel="done all">[\s\S]*?write the migration/);
+    assert.ok(monday.indexOf("plate:Review") < monday.indexOf("plate:Next"));
+    assert.doesNotMatch(monday, /read the code/);
     assert.equal(step(monday, "Next day"), "2026-08-05");
 
     const tuesday = await activity("&day=2026-08-04");
@@ -2374,10 +2392,9 @@ describe("today", () => {
     assert.equal(step(now, "Next day"), null);
     assert.equal(step(now, "Previous day"), "2026-08-05");
     assert.equal(step(await activity("&day=2026-08-05"), "Next day"), "");
-    assert.doesNotMatch(await card("&day=2026-08-03"), /data-key="today"/);
   });
 
-  test("Activity keeps what was answered or sent today under Handled, and what needed no one under Automatic", async () => {
+  test("Done shows each thing once: an answered reply with what you sent inside it, an own draft under Due, auto rows tagged", async () => {
     const thread = "https://acme.slack.com/archives/C1/p1700000000000100";
     await docket(
       ["item", "put", "--stdin"],
@@ -2392,6 +2409,8 @@ describe("today", () => {
         }),
       ].join("\n"),
     );
+    await docket(["draft", "ENG-7", "rotate", "--stdin", "--item", thread], "rotating now");
+    await docket(["done", "ENG-7/rotate", "--ref", `${thread}?reply=1`, "--stdin"], "rotating now, done by 3pm");
     await docket(
       ["item", "put", "--stdin"],
       JSON.stringify({ source: "slack", kind: "thread", url: thread, state: "replied", needs_me: false }),
@@ -2402,23 +2421,20 @@ describe("today", () => {
       "fix is on staging now",
     );
     const html = await activity();
-    const counts = tabCounts(html, "activity");
-    assert.equal(counts.handled, 2);
-    assert.equal(counts.auto, 1);
-    const handled = /data-tab-panel="handled" hidden>[\s\S]*?<\/div>/.exec(html)?.[0] ?? "";
+    const reply = plateGroup(html, "Reply");
+    const done = /<ul class="rows plate-done"[\s\S]*?<\/ul>/.exec(reply)?.[0] ?? "";
     assert.match(
-      handled,
-      /<span class="verb verb-inline">Answered<\/span><a[^>]*href="https:\/\/acme\.slack\.com[^"]*p1700000000000100"[^>]*>Shoma answered: yes<\/a>/,
+      done,
+      /Shoma answered: yes[\s\S]*?<span class="dim-label">answered<\/span>[\s\S]*?Sent &quot;rotate&quot;[\s\S]*?rotating now, done by 3pm/,
     );
     assert.match(
-      handled,
-      /<span class="verb verb-inline">Sent<\/span><a[^>]*p1700000000000200[^>]*>sent &quot;tell qa&quot;<\/a><span class="pl-said">fix is on staging now<\/span>/,
+      done,
+      /PLF-1 Bo commented[\s\S]*?<span class="chip tone-grey" title="comment on someone else&#39;s issue">auto<\/span>/,
     );
-    const auto = /data-tab-panel="auto" hidden>[\s\S]*?<\/div>/.exec(html)?.[0] ?? "";
-    assert.match(
-      auto,
-      /PLF-1 Bo commented: restarted<\/a> <span class="pill tone-grey">comment on someone else&#39;s issue<\/span>/,
-    );
+    const due = plateGroup(html, "Due");
+    assert.match(due, /data-key="today-done-sent-ENG-7-tell qa"[\s\S]*?fix is on staging now/);
+    assert.doesNotMatch(due, /rotate/);
+    assert.equal([...html.matchAll(/rotating now, done by 3pm/g)].length, 1);
   });
 
   test("a thread row unfolds to every reply it got, not only the newest", async () => {
@@ -2438,7 +2454,7 @@ describe("today", () => {
   });
 
   test("the picked day survives a write and live refresh", async () => {
-    event("2026-07-31 09:00", "ENG-42", "decision", "cookie, not header");
+    event("2026-07-31 09:00", "ENG-42", "decision", "Yes: cookie, not header?", "human");
     await docket(["log", "ENG-42", "started the migration"]);
     const after = await activity("&day=2026-07-31");
     assert.equal(title(after, "Activity"), "Fri 2026-07-31");
