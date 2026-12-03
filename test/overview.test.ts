@@ -55,7 +55,7 @@ describe("handled", () => {
       days.map((d) => [d.day, d.counts]),
       [
         ["2026-11-30", { "Steps done": 1, Reply: 1, Review: 1, PRs: 1 }],
-        ["2026-12-01", { "Fix now": 1 }],
+        ["2026-12-01", { Alerts: 1 }],
       ],
     );
     assert.equal(handledCount(ctx(), "2026-11-30", "2026-11-30"), 4);

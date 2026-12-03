@@ -787,7 +787,7 @@ ${ask}${more}
 type Group = { key: string; label: string; tone: Tone; verbs: string[] };
 
 const GROUPS: Group[] = [
-  { key: "fix", label: "Fix now", tone: "red", verbs: ["Alert"] },
+  { key: "alerts", label: "Alerts", tone: "red", verbs: ["Alert"] },
   { key: "review", label: "Review", tone: "violet", verbs: ["Review", "Reviewed?"] },
   { key: "reply", label: "Reply", tone: "teal", verbs: ["Reply", "Send", "Sent?"] },
   {
@@ -800,7 +800,7 @@ const GROUPS: Group[] = [
   { key: "waiting", label: "Waiting on", tone: "orange", verbs: ["Ping"] },
   { key: "decide", label: "Decide", tone: "amber", verbs: ["Approve?"] },
 ];
-const ON_PLATE = new Set(["fix", "review", "reply", "decide"]);
+const ON_PLATE = new Set(["alerts", "review", "reply", "decide"]);
 const PINNED_GROUP: Group = { key: "pinned", label: "Pinned", tone: "violet", verbs: [] };
 const OTHER_GROUP: Group = { key: "other", label: "Other", tone: "grey", verbs: [] };
 
@@ -835,7 +835,7 @@ function needTabs(g: Group, rows: Need[]): Tab[] {
   return [...tabs, { name: "all", label: "All", count: rows.length }];
 }
 
-const ACK_ALL_GROUPS = ["fix", "review", "reply"];
+const ACK_ALL_GROUPS = ["alerts", "review", "reply"];
 
 function ackAll(g: Group, rows: Need[]): string {
   if (!ACK_ALL_GROUPS.includes(g.key)) return "";
@@ -1002,7 +1002,10 @@ function rangeControl(c: Config): string {
 }
 
 const NEED_TONE: Record<string, string> = {
-  fix: "red",
+  alerts: "red",
+  ship: "green",
+  fixpr: "orange",
+  triage: "blue",
   review: "violet",
   reply: "teal",
   due: "green",

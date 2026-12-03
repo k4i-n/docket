@@ -768,7 +768,7 @@ export const ROUTES: Route[] = [
     method: "GET",
     path: "/plate",
     about:
-      "Everything on the plate now, in one read: Fix now, Review, Reply, Due (drafts to send, pings), Decide (gates), Doing (started steps), Next (In progress, and To do marked Urgent or High), Fix ticket; an Also line counts the rest. Each row starts with the id that done, later, drop and reopen take. Rows new since the last look say new.",
+      "Everything on the plate now, in one read: Alerts, Ready to ship (your approved PRs), Fix PR, Review, Reply, Triage (issues with no ticket), Due (drafts to send, pings), Decide (gates), Doing (started steps), Next (In progress, and To do marked Urgent or High), Fix ticket; an Also line counts the rest. Each row starts with the id that done, later, drop and reopen take. Rows new since the last look say new.",
     query: {
       all: { type: "boolean", about: "also every To do ticket and what waits for later" },
       agent: { type: "string", about: "session id whose last look marks rows new" },

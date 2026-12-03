@@ -44,7 +44,7 @@ const unflashed = new Set();
 let selected = null;
 let lastUndo = null;
 
-const NEED_GROUPS = ["Fix now", "Review", "Reply", "Due", "Decide"];
+const NEED_GROUPS = ["Alerts", "Ready to ship", "Fix PR", "Review", "Reply", "Triage", "Due", "Decide"];
 const NEED_ROWS = [
   ".needs-list > li[data-key]:not(.is-dim)",
   ...NEED_GROUPS.map((g) => `details[data-group="plate:${g}"] .plate-list > li[data-key]:not(.leaving):not(.is-dim)`),

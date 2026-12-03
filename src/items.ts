@@ -242,10 +242,42 @@ function foldInto(ctx: Ctx, input: ItemInput, at: string): ItemRow | undefined {
   );
 }
 
-function writeItem(ctx: Ctx, input: ItemInput, withEvents: boolean): Upsert {
+const RECOVERY =
+  /\b(?:resolved|recovered|recovery|works again|back to normal|cancell?ed)\b|\[ok\]|^ok\b|:white_check_mark:/i;
+const ALERT_WORDS =
+  /\[[^\]]*\]|:[a-z0-9_+-]+:|\b(?:resolved|recovered|recovery|works again|back to normal|cancell?ed|ok|firing|triggered|alerting|alert|problem)\b/gi;
+
+export function recovers(title: string | null): boolean {
+  return RECOVERY.test(title ?? "");
+}
+
+export function alertSubject(title: string | null): string {
+  return (title ?? "")
+    .replace(ALERT_WORDS, " ")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}
+
+function closeRecovered(ctx: Ctx, input: ItemInput, at: string): void {
+  const subject = alertSubject(input.title);
+  if (subject === "") return;
+  const open = all<ItemRow>(
+    ctx.db,
+    "SELECT * FROM item WHERE source = ? AND kind = 'alert' AND needs_me = 1 AND closed_at IS NULL AND ignored IS NULL",
+    input.source,
+  ).filter((i) => alertSubject(i.title) === subject);
+  const close = ctx.db.prepare("UPDATE item SET needs_me = 0, closed_at = ?, changed_at = ? WHERE id = ?");
+  for (const i of open) close.run(at, at, i.id);
+}
+
+function writeItem(ctx: Ctx, given: ItemInput, withEvents: boolean): Upsert {
   const { db } = ctx;
   const at = nowIso(ctx.now);
-  const existing = itemByRef(db, input.ref);
+  const existing = itemByRef(db, given.ref);
+  const recovered = given.kind === "alert" && recovers(given.title);
+  if (recovered) closeRecovered(ctx, given, at);
+  const input = recovered && existing === undefined ? { ...given, needs_me: false } : given;
   const ref = input.url ?? input.ref;
   if (!existing && one(db, "SELECT 1 FROM item_fold WHERE ref = ?", input.ref) !== undefined) return "unchanged";
   const head = existing ? undefined : foldInto(ctx, input, at);

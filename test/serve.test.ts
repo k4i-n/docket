@@ -215,7 +215,7 @@ describe("serve", () => {
       [...plate(html).matchAll(/data-key="today-(item-\d+|wait-\d+|gate-[^"]+)"/g)].map((m) => m[1]);
     const groups = (html: string) => [...plate(html).matchAll(/data-group="plate:([^"]+)"/g)].map((m) => m[1]);
     const before = await (await fetch(`${server.url}/?part=1`)).text();
-    assert.deepEqual(groups(before).slice(0, 2), ["Fix now", "Review"]);
+    assert.deepEqual(groups(before).slice(0, 2), ["Alerts", "Review"]);
     assert.doesNotMatch(before, /class="stat /);
     assert.match(before, /data-needs-count="4"/);
     const id = /data-act="item-done" data-id="(\d+)"/.exec(plate(before))?.[1] ?? "";
@@ -319,7 +319,7 @@ describe("serve", () => {
     await docket(["done", "ENG-42#1"]);
     await docket(["log", "ENG-42", "read the export code", "--kind", "reading"]);
     const html = await (await fetch(`${server.url}/?part=1`)).text();
-    assert.match(plateGroup(html, "Fix now"), /<span class="count">1<\/span>/);
+    assert.match(plateGroup(html, "Alerts"), /<span class="count">1<\/span>/);
     const activity = tabCounts(html, "activity");
     assert.equal((activity.all ?? 0) - (activity.work ?? 0) >= 1, true);
     assert.match(
@@ -2300,7 +2300,7 @@ describe("today", () => {
     assert.doesNotMatch(html, /day-nav/);
     assert.match(
       html,
-      /data-group="plate:Fix now" open><summary><span class="g-label">Fix now<\/span><span class="count">1<\/span><\/summary>/,
+      /data-group="plate:Alerts" open><summary><span class="g-label">Alerts<\/span><span class="count">1<\/span><\/summary>/,
     );
     const alert = row(html, "today-item-\\d+");
     assert.match(alert, /API 5xx/);

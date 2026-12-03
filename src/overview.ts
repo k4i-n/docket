@@ -12,10 +12,10 @@ export const HANDLED: Kind[] = [
   { key: "Sent", label: "Sent", tone: "green" },
   { key: "Reply", label: "Replies", tone: "teal" },
   { key: "Review", label: "Reviews", tone: "violet" },
-  { key: "Fix now", label: "Fixes", tone: "red" },
+  { key: "Alerts", label: "Alerts", tone: "red" },
 ];
 
-const OUT_KINDS = new Set(["Fix now", "Review", "Reply", "Sent"]);
+const OUT_KINDS = new Set(["Alerts", "Review", "Reply", "Sent"]);
 const IN_ITEMS = "('alert', 'message', 'thread', 'mail', 'review_request')";
 const DRAFT_DAYS = 1;
 const DOING_DAYS = 3;

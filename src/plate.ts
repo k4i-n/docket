@@ -18,7 +18,9 @@ import { folds, itemLabel, queued } from "./items.ts";
 import { cut, DocketError, nowIso, nowTs, shiftDate, startOfDayIso, today } from "./util.ts";
 
 export type GroupKey =
-  | "fix"
+  | "alerts"
+  | "ship"
+  | "fixpr"
   | "review"
   | "reply"
   | "triage"
@@ -33,7 +35,9 @@ export type GroupKey =
 export type RowKind = "item" | "draft" | "match" | "wait" | "gate" | "step" | "ticket";
 
 export const GROUPS: { key: GroupKey; label: string }[] = [
-  { key: "fix", label: "Fix now" },
+  { key: "alerts", label: "Alerts" },
+  { key: "ship", label: "Ready to ship" },
+  { key: "fixpr", label: "Fix PR" },
   { key: "review", label: "Review" },
   { key: "reply", label: "Reply" },
   { key: "triage", label: "Triage" },
@@ -46,12 +50,14 @@ export const GROUPS: { key: GroupKey; label: string }[] = [
   { key: "later", label: "Later" },
   { key: "todo", label: "To do" },
 ];
-export const NEED_GROUPS: GroupKey[] = ["fix", "review", "reply", "triage", "due", "decide"];
+export const NEED_GROUPS: GroupKey[] = ["alerts", "ship", "fixpr", "review", "reply", "triage", "due", "decide"];
 const GROUP_HINT: Partial<Record<GroupKey, string>> = { triage: "ticket_new + attach makes one a ticket" };
 const NEXT_PRIORITIES = ["urgent", "high"];
 const TIDY_FIELDS = ["status", "next", "owner"] as const;
 const FINISHED_PR = ["merged", "closed"];
-const FIX_PR = /change|fail|approved|comment/i;
+const BROKEN_PR = /change|fail/i;
+const APPROVED_PR = /approved/i;
+const COMMENTED_PR = /comment/i;
 const STALE_MS = 6 * 3_600_000;
 const MAX_TITLE = 120;
 const MAX_FROM_YOU = 8;
@@ -85,9 +91,16 @@ function plural(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? "" : "s"}`;
 }
 
+function prGroup(i: ItemRow): GroupKey | null {
+  const state = i.state ?? "";
+  if (BROKEN_PR.test(state)) return "fixpr";
+  if (APPROVED_PR.test(state)) return "ship";
+  return COMMENTED_PR.test(state) || i.needs_me === 1 ? "fixpr" : null;
+}
+
 function itemGroup(i: ItemRow): GroupKey | null {
-  if (i.kind === "alert") return "fix";
-  if (i.kind === "pr") return FIX_PR.test(i.state ?? "") || i.needs_me === 1 ? "fix" : null;
+  if (i.kind === "alert") return i.needs_me === 1 ? "alerts" : null;
+  if (i.kind === "pr") return prGroup(i);
   if (i.kind === "review_request") return "review";
   if (i.needs_me !== 1) return null;
   return i.kind === "issue" && i.ticket_id === null ? "triage" : "reply";

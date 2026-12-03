@@ -1675,7 +1675,7 @@ describe("slack", () => {
     );
     assert.doesNotMatch(await itemsOf("--source", "slack"), /slack\/alert[^\n]*looking/);
     const page = await (await fetch(server.url)).text();
-    assert.match(group(page, "plate:Fix now"), /API 5xx above 2%/);
+    assert.match(group(page, "plate:Alerts"), /API 5xx above 2%/);
     assert.match(page, /<div class="n-body md"><p>API 5xx above 2%<\/p><p>rate 2\.4%<br>service api<\/p><\/div>/);
     const settings = await (await fetch(`${server.url}/settings`)).text();
     assert.ok(settings.includes('data-config-input="slackAlertChannels" data-list value="#alerts-prod, #oncall"'));

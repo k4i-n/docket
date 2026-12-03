@@ -87,7 +87,7 @@ export function neighbours(ctx: Ctx, date: string): { prev: string | undefined; 
 export type DayGroup = { label: string; lines: DayLine[] };
 
 const ITEM_GROUP: [RegExp, string][] = [
-  [/^(?:done|dropped): alert |^Alert /, "Fix now"],
+  [/^(?:done|dropped): alert |^Alert /, "Alerts"],
   [/^(?:done|dropped): review_request |^answered: .*Review this\?|^Review request /, "Review"],
 ];
 
@@ -103,7 +103,7 @@ export function groupOf(l: Pick<DayLine, "kind" | "text">): string {
   return /^(?:done|dropped): /.test(l.text) || l.kind === "sync" ? "Reply" : "Other";
 }
 
-const DAY_GROUPS = ["Fix now", "Review", "Reply", "Sent", "Decided", "Steps done", "PRs", "Tickets moved", "Other"];
+const DAY_GROUPS = ["Alerts", "Review", "Reply", "Sent", "Decided", "Steps done", "PRs", "Tickets moved", "Other"];
 
 export function dayGroups(lines: DayLine[]): DayGroup[] {
   return DAY_GROUPS.map((label) => ({ label, lines: lines.filter((l) => groupOf(l) === label) })).filter(

@@ -113,7 +113,7 @@ describe("day groups", () => {
     assert.deepEqual(
       groups.map((g) => [g.label, g.lines.length]),
       [
-        ["Fix now", 2],
+        ["Alerts", 2],
         ["Review", 3],
         ["Reply", 2],
         ["Sent", 2],

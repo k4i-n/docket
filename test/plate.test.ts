@@ -81,6 +81,35 @@ describe("item", () => {
 });
 
 describe("plate", () => {
+  test("my approved PRs are Ready to ship; changes requested or failing ones are Fix PR", () => {
+    const pr = (n: number, state: string) =>
+      item({ kind: "pr", source: "github", url: `https://github.com/acme/web/pull/${n}`, state, needs_me: false });
+    pr(1, "approved");
+    pr(2, "changes requested");
+    pr(3, "checks failing, approved");
+    pr(4, "in review");
+    assert.deepEqual(ids("ship"), ["item 1"]);
+    assert.deepEqual(ids("fixpr"), ["item 2", "item 3"]);
+  });
+
+  test("an alert that reports recovery clears the open alerts with its subject and needs nobody", () => {
+    const alert = (n: number, title: string) =>
+      item({ kind: "alert", url: `https://acme.slack.com/archives/C1/p${n}`, title });
+    alert(1, "#alerts · Grafana: [FIRING:1] API 5xx above 2%");
+    alert(2, "#alerts · Grafana: disk full on db-1");
+    alert(3, "#alerts · Grafana: [RESOLVED] API 5xx above 2%");
+    assert.deepEqual(ids("alerts"), ["item 2"]);
+    item({
+      kind: "alert",
+      url: "https://acme.slack.com/archives/C1/p4",
+      title: "incident.io: page cancelled, the alert resolved",
+    });
+    assert.deepEqual(ids("alerts"), ["item 2"]);
+    assert.equal(
+      items.alertSubject("Recovered: CPU high on web-1"),
+      items.alertSubject("Triggered: CPU high on web-1"),
+    );
+  });
   test("an issue that needs you and has no ticket is Triage, with its state, assignee and the next step", () => {
     ticket("ENG-1", "inprogress");
     item({
@@ -128,7 +157,8 @@ describe("plate", () => {
     steps.start(ctx(), "ENG-1", "1");
     later(61);
 
-    assert.deepEqual(ids("fix"), ["item 1", "item 5"]);
+    assert.deepEqual(ids("alerts"), ["item 1"]);
+    assert.deepEqual(ids("fixpr"), ["item 5"]);
     assert.deepEqual(ids("review"), ["item 2"]);
     assert.deepEqual(ids("reply"), ["item 3"]);
     assert.deepEqual(ids("due"), ["ENG-1/ask", "wait 1"]);
