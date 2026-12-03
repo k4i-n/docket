@@ -171,8 +171,8 @@ export const BLOCKS = ["overview", "pinned", "prs", "waiting", "other", "tickets
 
 export const DEFAULT_LAYOUT: Layout = {
   top: ["overview"],
-  left: ["activity", "tickets"],
-  right: ["pinned", "prs", "waiting", "other"],
+  left: ["activity"],
+  right: ["pinned", "prs", "waiting", "other", "tickets"],
 };
 
 export const MAX_ASK = 200;

@@ -164,7 +164,7 @@ describe("serve", () => {
     assert.match(html, /^<!doctype html>/);
     assert.match(
       html,
-      /<div class="col" data-col="left"><div class="block" data-block="activity"[^>]*>[\s\S]*?<div class="block" data-block="tickets"[^>]*>[\s\S]*?<div class="col" data-col="right">/,
+      /<div class="col" data-col="left"><div class="block" data-block="activity"[^>]*>(?:(?!data-block=)[\s\S])*?<div class="col" data-col="right">[\s\S]*?data-block="prs"[\s\S]*?data-block="tickets"/,
     );
     assert.match(
       html,
