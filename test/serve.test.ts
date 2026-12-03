@@ -2330,6 +2330,7 @@ describe("today", () => {
     await docket(["start", "ENG-42#1"]);
     const html = await card();
     assert.equal(title(html), "Activity");
+    assert.match(html, /<p class="empty" data-tab-panel="done" hidden>Nothing done yet today<\/p>/);
     assert.match(
       html,
       /data-tabs="activity"><button type="button" role="tab" class="tab on" data-tab="open" aria-selected="true">Open/,
