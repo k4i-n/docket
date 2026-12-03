@@ -4,7 +4,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { DEFAULTS, REVIEW_ASK, WORKSPACE } from "./config.ts";
 import { DocketError, nowIso, nowTs } from "./util.ts";
 
-export const SCHEMA_VERSION = "39";
+export const SCHEMA_VERSION = "40";
 
 export type Ticket = {
   id: string;
@@ -16,7 +16,6 @@ export type Ticket = {
   worktree: string | null;
   branch: string | null;
   gate: string | null;
-  next: string | null;
   owner: string | null;
   updated: string | null;
   tracker_state: string | null;
@@ -164,7 +163,7 @@ export type StepRow = {
   description: string | null;
 };
 
-export const LIMITED_FIELDS = ["status", "repo", "gate", "next", "owner"] as const;
+export const LIMITED_FIELDS = ["status", "repo", "gate", "owner"] as const;
 export const SETTABLE_FIELDS = [
   "title",
   "status",
@@ -172,7 +171,6 @@ export const SETTABLE_FIELDS = [
   "worktree",
   "branch",
   "gate",
-  "next",
   "owner",
   "priority",
   "updated",
@@ -231,13 +229,13 @@ const UNMIGRATED_COLUMNS = [
   ["draft", "match_ref"],
 ] as const;
 
-const TICKET_FTS = ["id", "title", "status", "next", "gate"];
+const TICKET_FTS = ["id", "title", "status", "gate"];
 
 const SCHEMA = `
 CREATE TABLE ticket(
   id TEXT PRIMARY KEY,
   title TEXT, dir TEXT, path TEXT,
-  status TEXT, repo TEXT, worktree TEXT, branch TEXT, gate TEXT, next TEXT, owner TEXT, updated TEXT,
+  status TEXT, repo TEXT, worktree TEXT, branch TEXT, gate TEXT, owner TEXT, updated TEXT,
   tracker_state TEXT, tracker_priority TEXT, tracker_assignee TEXT, tracker_url TEXT, tracker_updated TEXT, tracker_json TEXT,
   team TEXT, position INTEGER, created_at TEXT, updated_at TEXT);
 CREATE TABLE event(id INTEGER PRIMARY KEY, ticket_id TEXT, ts TEXT, kind TEXT, text TEXT, source TEXT, ref TEXT, created_at TEXT);
@@ -388,6 +386,7 @@ DELETE FROM meta WHERE key IN ('brief_at', 'brief_event') OR key LIKE 'look:%';`
     sql: (db) => (hasColumn(db, "step", "description") ? "" : "ALTER TABLE step ADD COLUMN description TEXT;"),
   },
   "38": { to: "39", sql: ITEM_REPLY },
+  "39": { to: "40", sql: dropNext },
 };
 
 function hasColumn(db: DatabaseSync, table: string, column: string): boolean {
@@ -438,6 +437,21 @@ function slackAsPeer(db: DatabaseSync): string {
 function dropPrs(db: DatabaseSync): string {
   logRemoved(db, "prs", "trim(coalesce(prs, '')) NOT IN ('', '-')");
   return "ALTER TABLE ticket DROP COLUMN prs;";
+}
+
+export const NEXT_GONE =
+  "next is gone: what is next is the ticket's first open step (step), and a trigger, rule or wait goes in status";
+
+function dropNext(db: DatabaseSync): string {
+  if (!hasColumn(db, "ticket", "next")) return "";
+  const set = "trim(coalesce(next, '')) NOT IN ('', '-')";
+  logRemoved(db, "next", set);
+  return `UPDATE ticket SET status = CASE WHEN trim(coalesce(status, '')) IN ('', '-') THEN next
+  ELSE status || ' · next: ' || next END WHERE ${set};
+DROP TRIGGER ticket_fts_ai; DROP TRIGGER ticket_fts_ad; DROP TRIGGER ticket_fts_au; DROP TABLE ticket_fts;
+ALTER TABLE ticket DROP COLUMN next;
+${ftsTable("ticket", "ticket_fts", "rowid", TICKET_FTS)}
+INSERT INTO ticket_fts(ticket_fts) VALUES ('rebuild');`;
 }
 
 function dropDecide(db: DatabaseSync): string {

@@ -123,7 +123,7 @@ type ImportJson = {
   changes: number | null;
 };
 
-const EXPECTED: Counts = { tickets: 2, events: 3, notes: 10, drafts: 2, links: 2 };
+const EXPECTED: Counts = { tickets: 2, events: 5, notes: 10, drafts: 2, links: 2 };
 
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "docket-test-"));
@@ -287,6 +287,7 @@ describe("import", () => {
       { ts: "2026-07-30 14:2x", text: "read the session middleware\nit keys sessions by device id" },
       { ts: "2026-07-30 15:00", text: "drafted the schema" },
       { ts: "2026-07-31", text: "decided on a shared table" },
+      { ts: "2026-07-30", text: "next (removed): write the migration for the sessions table" },
     ]);
   });
 
@@ -300,11 +301,15 @@ describe("import", () => {
 describe("writes", () => {
   test("set refuses an oversize value with the documented message", async () => {
     await imported();
-    const result = await docket("set", "ENG-7", "next", "x".repeat(241));
+    const result = await docket("set", "ENG-7", "status", "x".repeat(241));
     assert.equal(result.code, 1);
     assert.equal(
       result.err,
-      "next is 241 chars (max 240): put the detail in a note (note_save) or the log (log) and keep next to one line",
+      "status is 241 chars (max 240): put the detail in a note (note_save) or the log (log) and keep status to one line",
+    );
+    assert.match(
+      (await docket("set", "ENG-7", "next", "x")).err,
+      /^next is gone: what is next is the ticket's first open step \(step\)/,
     );
   });
 
@@ -353,7 +358,7 @@ describe("writes", () => {
   test("set refuses an unknown field and an unknown ticket", async () => {
     await imported();
     assert.match((await docket("set", "ENG-7", "colour", "x")).err, /unknown body field colour \(title, status, repo/);
-    assert.match((await docket("set", "ENG-1", "next", "x")).err, /no ticket ENG-1/);
+    assert.match((await docket("set", "ENG-1", "status", "x")).err, /no ticket ENG-1/);
   });
 
   test("log stamps the config timezone and events lists newest first", async () => {
@@ -1126,7 +1131,7 @@ describe("reads", () => {
     assert.match(text, /^open rows: \d+\n(?: {2}.*\n)* {2}ENG-42\/D24 - ask design about the banner/m);
     assert.match(
       text,
-      /^notes: Ticket body as filed; Detail; Inventory; State notes \(migrated 2026-07-31\); tasks\/inprogress\/ENG-42-baseline\.md; Other files\nfiles: 0\nlog: 3 of 3$/m,
+      /^notes: Ticket body as filed; Detail; Inventory; State notes \(migrated 2026-07-31\); tasks\/inprogress\/ENG-42-baseline\.md; Other files\nfiles: 0\nlog: 4 of 4$/m,
     );
     assert.equal((await ok("ticket", "ENG-42", "-n", "1")).split("\n").at(-1)?.startsWith("  2026-"), true);
   });
@@ -1154,9 +1159,9 @@ describe("gates", () => {
 describe("config", () => {
   test("defaults on an empty DB, a valid write is stored, bad writes are refused", async () => {
     assert.equal(await ok("config", "timezone"), 'timezone = "Asia/Tokyo"');
-    await ok("config", "limits", '{"next":300}');
+    await ok("config", "limits", '{"gate":300}');
     const limits = await json<Record<string, number>>("config", "limits");
-    assert.equal(limits.next, 300);
+    assert.equal(limits.gate, 300);
     assert.equal(limits.status, 240);
     assert.match((await docket("config", "colour", '"red"')).err, /unknown config key colour/);
     assert.match((await docket("config", "timezone", "42")).err, /timezone takes a JSON string/);
@@ -1281,7 +1286,7 @@ describe("db", () => {
     db.close();
     assert.throws(
       () => serve({ dbPath: dbFile, port: 0, now: () => now, env: {}, fetchers: [] }),
-      /has schema v1, this docket needs v39: move the file aside and re-import/,
+      /has schema v1, this docket needs v40: move the file aside and re-import/,
     );
     server = await serve({ dbPath: join(dir, "other.db"), port: 0, now: () => now, env: {}, fetchers: [] });
   });

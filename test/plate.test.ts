@@ -29,7 +29,7 @@ const ids = (group: string, options: { all?: boolean } = {}) =>
 
 function ticket(id: string, dir: string, fields: Record<string, string> = {}): void {
   commands.ticketNew(ctx(), id, `${id} title`, dir);
-  for (const [field, value] of Object.entries({ status: "s", next: `next of ${id}`, owner: "me", ...fields })) {
+  for (const [field, value] of Object.entries({ status: `status of ${id}`, owner: "me", ...fields })) {
     commands.set(ctx(), id, field, value);
   }
 }
@@ -47,6 +47,24 @@ beforeEach(() => {
 afterEach(() => {
   db.close();
   rmSync(dir, { recursive: true, force: true });
+});
+
+describe("schema 40", () => {
+  test("a leftover next joins status and the log when the column goes", () => {
+    ticket("ENG-1", "inprogress", { status: "migration drafted" });
+    ticket("ENG-2", "inprogress", { status: "-" });
+    db.exec(`ALTER TABLE ticket ADD COLUMN next TEXT;
+      UPDATE ticket SET next = 'write the migration' WHERE id = 'ENG-1';
+      UPDATE ticket SET next = 'runs on your ask' WHERE id = 'ENG-2';
+      UPDATE meta SET value = '39' WHERE key = 'schema_version';`);
+    db.close();
+    db = openDb(join(dir, "docket.db"));
+    const status = (id: string) => commands.ticket(ctx(), id, {}).text.split("\n")[1];
+    assert.equal(status("ENG-1"), "status: migration drafted · next: write the migration");
+    assert.equal(status("ENG-2"), "status: runs on your ask");
+    assert.match(commands.ticket(ctx(), "ENG-1", {}).text, /next \(removed\): write the migration/);
+    assert.equal(all(db, "SELECT 1 FROM pragma_table_info('ticket') WHERE name = 'next'").length, 0);
+  });
 });
 
 describe("item", () => {
@@ -218,7 +236,7 @@ describe("plate", () => {
     assert.deepEqual(ids("due"), ["ENG-1/ask", "wait 1"]);
     assert.deepEqual(ids("decide"), ["gate ENG-1"]);
     assert.deepEqual(ids("doing"), ["ENG-1#1"]);
-    assert.deepEqual(ids("next"), ["ENG-1", "ENG-2"]);
+    assert.deepEqual(ids("next"), ["ENG-2"]);
     assert.deepEqual(ids("todo"), []);
     assert.deepEqual(ids("todo", { all: true }), ["ENG-3"]);
   });
@@ -244,18 +262,34 @@ describe("plate", () => {
     assert.deepEqual(ids("scheduled"), ["ENG-1/ask"]);
   });
 
-  test("a ticket with no next shows its first open step, and one missing fields is a row to fix", () => {
-    ticket("ENG-1", "inprogress", { next: "-" });
+  test("Next is the first open step not started or dated; with no open step the status, with neither Planning", () => {
+    ticket("ENG-1", "inprogress");
     steps.add(ctx(), "ENG-1", "first");
-    steps.add(ctx(), "ENG-1", "second");
+    steps.add(ctx(), "ENG-1", "second", null, null, "rotate the key first");
+    steps.add(ctx(), "ENG-1", "third");
     steps.done(ctx(), "ENG-1", "1", null);
-    commands.ticketNew(ctx(), "ENG-2", "bare", "todo");
+    ticket("ENG-2", "inprogress", { status: "runs on your ask" });
+    commands.ticketNew(ctx(), "ENG-3", "bare", "inprogress");
+    ticket("ENG-4", "inprogress");
+    steps.add(ctx(), "ENG-4", "only");
+    steps.start(ctx(), "ENG-4", "1");
 
     const rows = buildPlate(ctx()).rows;
-    assert.equal(rows.find((r) => r.key === "next-ENG-1")?.text, "step #2 (2/2) second");
+    const next = rows.find((r) => r.key === "next-ENG-1");
+    assert.equal(`${next?.id} ${next?.text} | ${next?.more}`, "ENG-1#2 (2/3) second | rotate the key first");
+    assert.equal(rows.find((r) => r.key === "next-ENG-2")?.text, "runs on your ask");
+    assert.equal(rows.find((r) => r.key === "next-ENG-3")?.text, "Planning");
+    assert.equal(
+      rows.find((r) => r.key === "next-ENG-4"),
+      undefined,
+    );
     assert.deepEqual(
       rows.filter((r) => r.group === "tidy").map((r) => `${r.id} ${r.text}`),
-      ["ENG-1 missing next · ENG-1 title", "ENG-2 missing status, next, owner · bare"],
+      ["ENG-3 missing status, owner · bare"],
+    );
+    assert.throws(
+      () => commands.set(ctx(), "ENG-1", "next", "x"),
+      /next is gone: what is next is the ticket's first open step/,
     );
   });
 
@@ -299,7 +333,7 @@ describe("plate", () => {
     assert.ok(buildPlate(ctx()).rows.every((r) => !r.fresh));
     later(1);
     item({ url: "https://acme.slack.com/archives/C1/p1", title: "can you look?", ticket: "ENG-1" });
-    commands.set(ctx(), "ENG-1", "status", "touched");
+    commands.set(ctx(), "ENG-1", "owner", "touched");
     const second = buildPlate(ctx());
     assert.deepEqual(
       second.rows.filter((r) => r.fresh).map((r) => r.id),
@@ -309,7 +343,7 @@ describe("plate", () => {
       buildPlate(ctx()).rows.filter((r) => r.fresh),
       [],
     );
-    commands.set(ctx(), "ENG-1", "next", "a new next");
+    commands.set(ctx(), "ENG-1", "status", "a new status");
     assert.deepEqual(
       buildPlate(ctx())
         .rows.filter((r) => r.fresh)
@@ -367,7 +401,7 @@ describe("plate", () => {
         "Decide 1",
         "  gate ENG-1  Ship it?",
         "Next 1",
-        "  ENG-1  next of ENG-1",
+        "  ENG-1  status of ENG-1",
         "Also: 1 To do ticket not listed (all: true)",
       ].join("\n"),
     );

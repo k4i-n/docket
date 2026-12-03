@@ -58,7 +58,8 @@ export const NEED_GROUPS: GroupKey[] = ["alerts", "ship", "fixpr", "review", "re
 const GROUP_HINT: Partial<Record<GroupKey, string>> = { triage: "ticket_new + attach makes one a ticket" };
 const MOVED_FIRST: GroupKey[] = ["doing", "next"];
 const NEXT_PRIORITIES = ["urgent", "high"];
-const TIDY_FIELDS = ["status", "next", "owner"] as const;
+const TIDY_FIELDS = ["status", "owner"] as const;
+export const PLANNING = "Planning";
 const FINISHED_PR = ["merged", "closed"];
 const BROKEN_PR = /change|fail/i;
 const APPROVED_PR = /approved/i;
@@ -241,12 +242,18 @@ function about(s: StepRow): { more?: string } {
   return first === null ? {} : { more: first };
 }
 
-function firstOpenStep(ctx: Ctx, id: string): StepRow | undefined {
-  return one<StepRow>(
+export type NextUp = { step: StepRow | null; text: string } | null;
+
+export function nextUp(ctx: Ctx, t: Ticket): NextUp {
+  const open = all<StepRow>(
     ctx.db,
-    "SELECT * FROM step WHERE ticket_id = ? AND done_at IS NULL AND dropped_at IS NULL ORDER BY pos, n LIMIT 1",
-    id,
+    "SELECT * FROM step WHERE ticket_id = ? AND done_at IS NULL AND dropped_at IS NULL ORDER BY pos, n",
+    t.id,
   );
+  const step = open.find((s) => s.started_at === null && s.on_date === null);
+  if (step !== undefined) return { step, text: step.title };
+  if (open.length > 0) return null;
+  return { step: null, text: has(t.status) ? (t.status as string) : PLANNING };
 }
 
 export function buildPlate(ctx: Ctx, options: { all?: boolean; agent?: string | null } = {}): Plate {
@@ -409,16 +416,16 @@ export function buildPlate(ctx: Ctx, options: { all?: boolean; agent?: string | 
     if (t.dir === todoDir && !listed) todoHidden++;
     if (t.dir === todoDir && !listed && !options.all) continue;
     if (t.dir !== doingDir && t.dir !== todoDir) continue;
-    const step = has(t.next) ? undefined : firstOpenStep(ctx, t.id);
-    const text = has(t.next) ? t.next : step === undefined ? null : `step #${step.n} ${placed(step)}`;
-    if (text === null) continue;
+    const up = nextUp(ctx, t);
+    if (up === null) continue;
     rows.push({
       key: `next-${t.id}`,
-      id: t.id,
+      id: up.step === null ? t.id : stepId(up.step),
       group: listed ? "next" : "todo",
-      kind: "ticket",
+      kind: up.step === null ? "ticket" : "step",
       ticket: t.id,
-      text,
+      text: up.step === null ? up.text : placed(up.step),
+      ...(up.step === null ? {} : about(up.step)),
       since: t.updated_at ?? now,
     });
   }

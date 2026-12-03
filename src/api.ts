@@ -11,7 +11,7 @@ import {
   type SlackChannelKey,
   sameChannel,
 } from "./config.ts";
-import { getTicket, one, SETTABLE_FIELDS, transaction, type WaitRow } from "./db.ts";
+import { getTicket, NEXT_GONE, one, SETTABLE_FIELDS, transaction, type WaitRow } from "./db.ts";
 import type { Resolved } from "./fetchers/slack.ts";
 import { importRefs } from "./filerefs.ts";
 import { applyImport, collectImport, countPlan, formatSummary } from "./importer.ts";
@@ -1077,6 +1077,7 @@ function typeOk(type: FieldType, value: unknown): boolean {
 
 export function checkFields(fields: Fields, input: Args, where: string): Args {
   for (const name of Object.keys(input)) {
+    if (name === "next" && !(name in fields)) throw new DocketError(NEXT_GONE);
     if (!(name in fields))
       throw new DocketError(`unknown ${where} field ${name} (${Object.keys(fields).join(", ") || "none"})`);
   }

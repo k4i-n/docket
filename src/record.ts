@@ -33,7 +33,7 @@ export function record(ctx: Ctx, input: PostToolInput, branchOf: (cwd: string) =
   return JSON.stringify({
     hookSpecificOutput: {
       hookEventName: "PostToolUse",
-      additionalContext: `docket linked ${urls.join(", ")} to ${id}; set its next if it changed.`,
+      additionalContext: `docket linked ${urls.join(", ")} to ${id}; mark its step done or add the next one if that changed.`,
     },
   });
 }

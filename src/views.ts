@@ -42,7 +42,15 @@ import { esc, renderLine, renderMarkdown } from "./markdown.ts";
 import { firstHandled, flow, HANDLED, handled, handledCount, stuck } from "./overview.ts";
 import type { Phone } from "./phones.ts";
 import { pins } from "./pins.ts";
-import { buildPlate, doneGroup, type GroupKey, NEED_GROUPS, GROUPS as PLATE_GROUPS, type PlateRow } from "./plate.ts";
+import {
+  buildPlate,
+  doneGroup,
+  type GroupKey,
+  NEED_GROUPS,
+  nextUp,
+  GROUPS as PLATE_GROUPS,
+  type PlateRow,
+} from "./plate.ts";
 import { neighbours } from "./reflect.ts";
 import { sections } from "./scripts.ts";
 import { teamOf, workspaceOf, workspacesByTeam } from "./slackteam.ts";
@@ -1152,7 +1160,7 @@ function ticketRow(ctx: Ctx, t: Ticket, done = false, needing: Need[] = [], plac
     ? `done ${doneDay(ctx, t.updated_at ?? nowIso(ctx.now))}`
     : p.doing.length > 0
       ? `${p.doing.map((s) => s.n).join(", ")}: ${p.doing[0]?.title ?? ""}`
-      : (t.next ?? "");
+      : (nextUp(ctx, t)?.text ?? "");
   const drag = done
     ? ""
     : ` draggable="true" data-dir="${esc(t.dir ?? "")}"${place === undefined ? "" : ` data-place="${place}"`}`;
@@ -2056,7 +2064,7 @@ export function ticketBody(ctx: Ctx, id: string, live: Live): string {
     menuItem("trash", "Delete", { act: "ticket-delete", ticket: t.id, confirm: `Delete ${t.id}?`, go: "/" }),
   ]);
   const head = `<div class="page-head">${priorityMark(t.tracker_priority)}${ticketLink(t.id)}<h1>${line(ctx, t.title ?? "")}</h1>${ticketMenu}${pill(DIR_LABEL[t.dir ?? ""] ?? t.dir ?? "", DIR_TONE[t.dir ?? ""] ?? "grey")}${trackerPill(t)}${t.tracker_url === null ? "" : link(t.tracker_url, "tracker ↗", "head-link")}</div>`;
-  const fields = `${field(ctx, "Status", t.status)}${field(ctx, "Next", t.next, "blue")}${asks(t.gate) ? field(ctx, "Approve?", t.gate, "amber") : field(ctx, "Rule", t.gate)}${field(ctx, "Repo", [t.repo, t.branch].filter(Boolean).join(" · "))}${field(ctx, "Owner", t.owner)}`;
+  const fields = `${field(ctx, "Status", t.status)}${asks(t.gate) ? field(ctx, "Approve?", t.gate, "amber") : field(ctx, "Rule", t.gate)}${field(ctx, "Repo", [t.repo, t.branch].filter(Boolean).join(" · "))}${field(ctx, "Owner", t.owner)}`;
   const state = fields === "" ? empty() : `<dl class="state">${fields}</dl>`;
   const openSteps = steps.filter((s) => s.done_at === null && s.dropped_at === null).length;
   const openItems = items.filter((i) => !itemFinished(i)).length;

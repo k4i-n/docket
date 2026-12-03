@@ -11,6 +11,7 @@ import {
   ftsQuery,
   getTicket,
   type ItemRow,
+  NEXT_GONE,
   type NoteRow,
   one,
   PRIORITIES,
@@ -231,7 +232,6 @@ export function ticket(ctx: Ctx, id: string, options: TicketOptions = {}): Resul
     `repo: ${v(t.repo)} | worktree: ${v(t.worktree)} | branch: ${v(t.branch)}`,
     `pulls: ${pulls.length > 0 ? cut(pulls.map(pullLabel).join(", "), 150) : "-"}`,
     `gate: ${v(t.gate)}`,
-    `next: ${v(t.next)}`,
     `owner: ${v(t.owner)} | updated: ${v(t.updated)} | order: ${t.position ?? "-"}`,
     `tracker: ${v(t.tracker_state)} | ${v(t.tracker_priority)} | ${v(t.tracker_url)}`,
     `path: ${v(t.path)}`,
@@ -561,6 +561,7 @@ function setUpdated(ctx: Ctx, id: string, value: string): Result {
 }
 
 export function set(ctx: Ctx, id: string, field: string, value: string): Result {
+  if (field === "next") throw new DocketError(NEXT_GONE);
   oneOf("field", field, SETTABLE_FIELDS);
   if (field === "updated") return setUpdated(ctx, id, value);
   if (field === "title" && !value.trim()) throw new DocketError("title is empty");

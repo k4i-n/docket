@@ -15,7 +15,6 @@ const TICKET_COLUMNS = [
   "worktree",
   "branch",
   "gate",
-  "next",
   "owner",
   "updated",
   "tracker_state",
@@ -160,7 +159,7 @@ function collectTickets(db: DatabaseSync, root: string, config: Config, now: Dat
     rec.title = ticket.title;
     rec.dir = file.dir;
     rec.path = file.path;
-    const { order, ...fields } = ticket.state;
+    const { order, next, ...fields } = ticket.state;
     for (const [key, value] of Object.entries(fields)) rec[key as Column] = value ?? null;
     rec.position = order ?? null;
     if (ticket.tracker) {
@@ -202,6 +201,14 @@ function collectTickets(db: DatabaseSync, root: string, config: Config, now: Dat
     foldFiles(root, id, extra, ticket.notes.length + (stateNotes.length > 0 ? 1 : 0), plan);
     for (const heading of ticket.otherHeadings) plan.report.unclassified.push({ id, heading });
     for (const event of ticket.events) plan.events.push({ ticket_id: id, ...event, kind: "log", source: "import" });
+    if (next)
+      plan.events.push({
+        ticket_id: id,
+        ts: rec.updated ?? date,
+        text: `next (removed): ${next}`,
+        kind: "log",
+        source: "import",
+      });
     for (const note of ticket.notes) plan.notes.push({ ticket_id: id, ...note });
     for (const draft of ticket.drafts) plan.drafts.push({ ticket_id: id, ...draft });
   }

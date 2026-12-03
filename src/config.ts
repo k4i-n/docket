@@ -186,7 +186,7 @@ export const DEFAULTS: Config = {
   openDirs: ["inprogress", "todo", "triage", "backlog", "unfiled"],
   ticketGroups: [],
   stateFields: ["Status", "Repo", "Gate", "Next", "Owner", "Order", "Linear"],
-  limits: { status: 240, repo: 240, gate: 240, next: 240, owner: 120 },
+  limits: { status: 240, repo: 240, gate: 240, owner: 120 },
   sections: { body: "Ticket body as filed", detail: "Detail", log: "Log", messages: "Messages" },
   trackerSyncMarkers: ["<!-- linear-sync:start", "<!-- linear-sync:end"],
   trackerHosts: ["linear.app"],

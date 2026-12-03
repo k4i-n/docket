@@ -100,7 +100,7 @@ export function gate(
   const reason = [
     "Nothing was recorded in docket after:",
     ...shown,
-    "Record them before stopping: log or link on the ticket, then ticket_set next. If they belong to no ticket, add them to the day plan with plan_add.",
+    "Record them before stopping: log or link them on their ticket, then mark its step done or add the next step. If they belong to no ticket, open one with ticket_new and its first step.",
   ].join("\n");
   return JSON.stringify({ decision: "block", reason });
 }

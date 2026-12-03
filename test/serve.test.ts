@@ -427,7 +427,7 @@ describe("serve", () => {
   test("settings show the database and save config through the same checks as the CLI", async () => {
     const html = await (await fetch(`${server.url}/settings`)).text();
     assert.ok(html.includes(dbFile));
-    assert.match(html, /Schema<\/span><div class="set-control">v39/);
+    assert.match(html, /Schema<\/span><div class="set-control">v40/);
     const titles = [...html.matchAll(/<h2><button type="button" class="fold" data-fold="([^"]+)"/g)].map((m) => m[1]);
     assert.deepEqual(titles, ["Sources", "Agent", "Away", "Database", "Behavior", "Dashboard", "Keyboard"]);
     assert.equal(html.match(/<div class="col">/g)?.length, 1);
@@ -1812,12 +1812,15 @@ describe("api v1", () => {
 
   test("a ticket patch is all or nothing", async () => {
     const before = await docket(["ticket", "ENG-42"]);
-    const bad = await call("PATCH", "/tickets/ENG-42", { next: "ship it", status: "x".repeat(300) });
+    const bad = await call("PATCH", "/tickets/ENG-42", { owner: "ana", status: "x".repeat(300) });
     assert.equal(bad.status, 400);
     assert.equal(await docket(["ticket", "ENG-42"]), before);
-    const ok = await call("PATCH", "/tickets/ENG-42", { next: "ship it", dir: "todo" });
+    const ok = await call("PATCH", "/tickets/ENG-42", { owner: "ana", dir: "todo" });
     assert.equal(ok.status, 200);
-    assert.match(await docket(["ticket", "ENG-42"]), /^ENG-42 \| todo \|[\s\S]*next: ship it/);
+    assert.match(await docket(["ticket", "ENG-42"]), /^ENG-42 \| todo \|[\s\S]*owner: ana/);
+    const gone = await call("PATCH", "/tickets/ENG-42", { next: "ship it" });
+    assert.equal(gone.status, 400);
+    assert.match(await gone.text(), /next is gone/);
   });
 
   test("items go in as a batch and waits close by thread url", async () => {
@@ -1921,10 +1924,10 @@ describe("mcp", () => {
     assert.equal(ok.isError, false);
     assert.match(await eventsOf("ENG-42", "-n", "1"), /from mcp$/);
     const bad = await result<{ content: { text: string }[]; isError: boolean }>(
-      await rpc("tools/call", { name: "ticket_set", arguments: { id: "ENG-42", next: "x".repeat(300) } }),
+      await rpc("tools/call", { name: "ticket_set", arguments: { id: "ENG-42", status: "x".repeat(300) } }),
     );
     assert.equal(bad.isError, true);
-    assert.match(bad.content[0]?.text ?? "", /next is 300 chars/);
+    assert.match(bad.content[0]?.text ?? "", /status is 300 chars/);
     const answer = await result<{ isError: boolean; content: { text: string }[] }>(
       await rpc("tools/call", { name: "match", arguments: { id: "ENG-42", label: "x", answer: "yes" } }),
     );
