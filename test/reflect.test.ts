@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 import * as commands from "../src/commands.ts";
 import { loadConfig } from "../src/config.ts";
 import { openDb } from "../src/db.ts";
+import * as items from "../src/items.ts";
 import { day, dayGroups, dayLines, neighbours } from "../src/reflect.ts";
 import * as steps from "../src/steps.ts";
 
@@ -66,6 +67,46 @@ describe("reflect", () => {
         '  11:30 sent draft "ask" · #product',
       ].join("\n"),
     );
+  });
+
+  test("day shows ticket work by default with the rest counted; attention, auto and all show the rest", () => {
+    steps.add(ctx(), "ENG-1", "write the migration");
+    steps.done(ctx(), "ENG-1", "1", null);
+    items.put(
+      ctx(),
+      [
+        JSON.stringify({
+          source: "slack",
+          kind: "message",
+          url: "https://a.slack.com/archives/C1/p1",
+          title: "ping",
+          needs_me: true,
+        }),
+        JSON.stringify({
+          source: "linear",
+          kind: "message",
+          url: "https://linear.app/a/issue/PLF-1#comment-1",
+          title: "PLF-1 Bo commented: log",
+          handled: "comment on someone else's issue",
+        }),
+      ].join("\n"),
+    );
+    db.prepare(
+      "INSERT INTO event(ticket_id, ts, kind, text, source, created_at) VALUES ('ENG-1', '2026-12-01 10:00', 'action', 'done: message ping', 'human', ?)",
+    ).run(now.toISOString());
+    const work = day(ctx(), "2026-12-01").text;
+    assert.match(work, /step 1 done: write the migration/);
+    assert.doesNotMatch(work, /ping/);
+    assert.match(
+      work,
+      /\n1 more line: alerts, reviews and replies handled, other log \(show: attention or all\)\n1 handled automatically \(show: auto\)/,
+    );
+    assert.match(day(ctx(), "2026-12-01", "attention").text, /done: message ping/);
+    assert.equal(
+      day(ctx(), "2026-12-01", "auto").text,
+      "2026-12-01 · 1 handled automatically\n  item 2 - PLF-1 Bo commented: log · comment on someone else's issue",
+    );
+    assert.throws(() => day(ctx(), "2026-12-01", "noise"), /show is work, attention, auto, all/);
   });
 
   test("neighbours skip days with nothing and stop at today; a future day is refused", () => {

@@ -560,10 +560,16 @@ export const ROUTES: Route[] = [
     name: "day",
     method: "GET",
     path: "/day",
-    about:
-      "What happened on a day, by ticket: steps done, decisions, PRs, drafts sent, items handled, tickets moved (default today).",
-    query: { date: { type: "string", about: "YYYY-MM-DD, today or yesterday" } },
-    run: (ctx, a) => reflect.day(ctx, opt(a, "date") ?? undefined),
+    about: "What happened on a day, by ticket (default today).",
+    query: {
+      date: { type: "string", about: "YYYY-MM-DD, today or yesterday" },
+      show: {
+        type: "string",
+        about:
+          "work (default: steps, PRs, sent, decisions, moves; the rest counted), attention (what you handled), auto (handled automatically), all",
+      },
+    },
+    run: (ctx, a) => reflect.day(ctx, opt(a, "date") ?? undefined, opt(a, "show") ?? "work"),
   },
   {
     name: "item_put",
@@ -769,7 +775,7 @@ export const ROUTES: Route[] = [
     method: "GET",
     path: "/plate",
     about:
-      "Everything on the plate now, in one read: Alerts, Ready to ship (your approved PRs), Fix PR, Review, Reply, Triage (issues with no ticket), Due (drafts to send, pings), Decide (gates), Doing (started steps), Next (In progress, and To do marked Urgent or High), Fix ticket; an Also line counts the rest. Each row starts with the id that done, later, drop and reopen take. Rows new since the last look say new.",
+      "Everything open now, in one read, by group: Alerts, Ready to ship, Fix PR, Review, Reply, Triage, Due, Decide, Doing, Next, Fix ticket; an Also line counts the rest. Each row starts with the id done, later, drop and reopen take; rows new since your last look say new.",
     query: {
       all: { type: "boolean", about: "also every To do ticket and what waits for later" },
       agent: { type: "string", about: "session id whose last look marks rows new" },

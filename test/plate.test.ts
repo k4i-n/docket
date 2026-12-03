@@ -81,6 +81,21 @@ describe("item", () => {
 });
 
 describe("plate", () => {
+  test("rows that wait for you go oldest first; Doing goes newest started first", () => {
+    ticket("ENG-1", "inprogress", { priority: "Low" });
+    ticket("ENG-2", "inprogress", { priority: "Urgent" });
+    item({ url: "https://acme.slack.com/archives/C1/p1", title: "old ask", ticket: "ENG-1" });
+    later(5);
+    item({ url: "https://acme.slack.com/archives/C1/p2", title: "new ask", ticket: "ENG-2" });
+    steps.add(ctx(), "ENG-2", "first");
+    steps.add(ctx(), "ENG-1", "second");
+    steps.start(ctx(), "ENG-2", "1");
+    later(5);
+    steps.start(ctx(), "ENG-1", "1");
+    assert.deepEqual(ids("reply"), ["item 1", "item 2"]);
+    assert.deepEqual(ids("doing"), ["ENG-1#1", "ENG-2#1"]);
+  });
+
   test("my approved PRs are Ready to ship; changes requested or failing ones are Fix PR", () => {
     const pr = (n: number, state: string) =>
       item({ kind: "pr", source: "github", url: `https://github.com/acme/web/pull/${n}`, state, needs_me: false });
@@ -179,7 +194,7 @@ describe("plate", () => {
     assert.deepEqual(ids("due"), ["ENG-1/ask", "wait 1"]);
     assert.deepEqual(ids("decide"), ["gate ENG-1"]);
     assert.deepEqual(ids("doing"), ["ENG-1#1"]);
-    assert.deepEqual(ids("next"), ["ENG-2", "ENG-1"]);
+    assert.deepEqual(ids("next"), ["ENG-1", "ENG-2"]);
     assert.deepEqual(ids("todo"), []);
     assert.deepEqual(ids("todo", { all: true }), ["ENG-3"]);
   });

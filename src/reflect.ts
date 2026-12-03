@@ -1,6 +1,7 @@
 import type { Ctx, Result } from "./commands.ts";
-import { all, type DraftRow, draftOwner, type EventRow, one, type Ticket } from "./db.ts";
-import { cut, DocketError, isDate, shiftDate, today } from "./util.ts";
+import { all, type DraftRow, draftOwner, type EventRow, type ItemRow, one, type Ticket } from "./db.ts";
+import { itemLabel } from "./items.ts";
+import { cut, DocketError, isDate, shiftDate, startOfDayIso, today } from "./util.ts";
 
 export type DayLine = {
   ticket: string | null;
@@ -126,12 +127,42 @@ export function byTicket(ctx: Ctx, lines: DayLine[]): TicketDay[] {
   }));
 }
 
-export function day(ctx: Ctx, asked: string | undefined): Result {
+export const DAY_SHOWS = ["work", "attention", "auto", "all"] as const;
+export type DayShow = (typeof DAY_SHOWS)[number];
+const WORK_GROUPS = new Set(["Sent", "Decided", "Steps done", "PRs", "Tickets moved"]);
+const ATTENTION_GROUPS = new Set(["Alerts", "Review", "Reply", "Sent", "Decided"]);
+
+export function autoItems(ctx: Ctx, date: string): ItemRow[] {
+  const zone = ctx.config.timezone;
+  return all<ItemRow>(
+    ctx.db,
+    "SELECT * FROM item WHERE auto IS NOT NULL AND changed_at >= ? AND changed_at < ? ORDER BY changed_at, id",
+    startOfDayIso(date, zone),
+    startOfDayIso(shiftDate(date, 1), zone),
+  );
+}
+
+function shownLines(lines: DayLine[], show: DayShow): DayLine[] {
+  if (show === "all") return lines;
+  const keep = show === "work" ? WORK_GROUPS : ATTENTION_GROUPS;
+  return lines.filter((l) => keep.has(groupOf(l)));
+}
+
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
+
+export function day(ctx: Ctx, asked: string | undefined, show: string = "work"): Result {
   const now = today(ctx.now, ctx.config.timezone);
   const date = asked === undefined || asked === "today" ? now : asked === "yesterday" ? shiftDate(now, -1) : asked;
   if (!isDate(date)) throw new DocketError(`date is YYYY-MM-DD, today or yesterday, not ${asked}`);
   if (date > now) throw new DocketError(`${date} has not happened yet; the plate shows what is open now`);
-  const lines = dayLines(ctx, date);
+  if (!(DAY_SHOWS as readonly string[]).includes(show))
+    throw new DocketError(`show is ${DAY_SHOWS.join(", ")}, not ${show}`);
+  const every = dayLines(ctx, date);
+  const auto = autoItems(ctx, date);
+  if (show === "auto") return autoDay(ctx, date, auto);
+  const lines = shownLines(every, show as DayShow);
   const groups = byTicket(ctx, lines);
   const weekday = new Date(`${date}T00:00:00Z`).toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" });
   const near = neighbours(ctx, date);
@@ -146,8 +177,23 @@ export function day(ctx: Ctx, asked: string | undefined): Result {
   ]
     .filter((p) => p !== null)
     .join(" · ");
+  const handled = show === "work" ? every.length - lines.length : 0;
+  const counts = [
+    handled > 0
+      ? `${plural(handled, "more line")}: alerts, reviews and replies handled, other log (show: attention or all)`
+      : null,
+    auto.length > 0 ? `${auto.length} handled automatically (show: auto)` : null,
+  ].filter((p) => p !== null);
   return {
-    text: [head, ...body, ...(nav === "" ? [] : [nav])].join("\n"),
-    json: { date, groups, prev: near.prev ?? null, next: near.next ?? null },
+    text: [head, ...body, ...counts, ...(nav === "" ? [] : [nav])].join("\n"),
+    json: { date, show, groups, hidden: handled, auto: auto.length, prev: near.prev ?? null, next: near.next ?? null },
   };
+}
+
+function autoDay(ctx: Ctx, date: string, auto: ItemRow[]): Result {
+  const head = `${date} · ${auto.length === 0 ? "nothing handled automatically" : `${auto.length} handled automatically`}`;
+  const rows = auto.map(
+    (i) => `  item ${i.id} ${i.ticket_id ?? "-"} ${cut(itemLabel(i, MAX_TEXT), MAX_TEXT)} · ${i.auto}`,
+  );
+  return { text: [head, ...rows].join("\n"), json: { date, show: "auto", items: auto } };
 }

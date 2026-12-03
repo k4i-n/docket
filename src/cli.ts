@@ -31,7 +31,7 @@ export type Io = {
 
 const USAGE = `usage: docket <command> [args] [--json] [--db <path>]
 read:   plate [--all] | ticket <id> [-n <log lines>] [--full] [--draft <label>] | item <item> | note <id> <title>
-        search <words> [-n 10] | day [YYYY-MM-DD|yesterday] | sources
+        search <words> [-n 10] | day [YYYY-MM-DD|yesterday] [--show work|attention|auto|all] | sources
 rows:   done <row id> [--file <sent text> | --stdin] [--ref <permalink>] [--channel <c>] [--at <when>] [--evidence <url>] [--answer <reply>]
         later <row id> [--for 1d] | drop <row id> [--why <text>] | reopen <row id> | start <row id>
         (row ids as plate shows them: item 1913, wait 13, ENG-42#3, ENG-42/<draft label>)
@@ -88,6 +88,7 @@ const OPTIONS = {
   date: { type: "string" },
   after: { type: "string" },
   description: { type: "string" },
+  show: { type: "string" },
   why: { type: "string" },
   answer: { type: "string" },
   draft: { type: "string" },
@@ -132,6 +133,7 @@ type Values = {
   date?: string;
   after?: string;
   description?: string;
+  show?: string;
   why?: string;
   answer?: string;
   draft?: string;
@@ -238,7 +240,8 @@ const COMMANDS: Record<string, Handler> = {
     }),
   note: (a) => c("note", { id: arg(a, 0, "note <id> <title>"), title: arg(a, 1, "note <id> <title>") }),
   search: (a, v) => c("search", { q: a.join(" "), n: count(v.n, 10) }),
-  day: (a) => c("day", a[0] === undefined ? {} : { date: a[0] }),
+  day: (a, v) =>
+    c("day", { ...(a[0] === undefined ? {} : { date: a[0] }), ...(v.show === undefined ? {} : { show: v.show }) }),
   sources: () => c("sources"),
   done: (a, v, io) =>
     c("done", {

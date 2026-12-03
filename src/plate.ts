@@ -53,6 +53,7 @@ export const GROUPS: { key: GroupKey; label: string }[] = [
 ];
 export const NEED_GROUPS: GroupKey[] = ["alerts", "ship", "fixpr", "review", "reply", "triage", "due", "decide"];
 const GROUP_HINT: Partial<Record<GroupKey, string>> = { triage: "ticket_new + attach makes one a ticket" };
+const MOVED_FIRST: GroupKey[] = ["doing", "next"];
 const NEXT_PRIORITIES = ["urgent", "high"];
 const TIDY_FIELDS = ["status", "next", "owner"] as const;
 const FINISHED_PR = ["merged", "closed"];
@@ -415,13 +416,12 @@ export function buildPlate(ctx: Ctx, options: { all?: boolean; agent?: string | 
 
   const order = ticketOrder(ctx, tickets);
   const groupIndex = (g: GroupKey) => GROUPS.findIndex((x) => x.key === g);
-  rows.sort(
-    (a, b) =>
-      groupIndex(a.group) - groupIndex(b.group) ||
-      order(a.ticket) - order(b.ticket) ||
-      a.since.localeCompare(b.since) ||
-      a.key.localeCompare(b.key),
-  );
+  const within = (a: Draft, b: Draft): number => {
+    if (NEED_GROUPS.includes(a.group)) return a.since.localeCompare(b.since);
+    if (MOVED_FIRST.includes(a.group)) return b.since.localeCompare(a.since);
+    return order(a.ticket) - order(b.ticket) || a.since.localeCompare(b.since);
+  };
+  rows.sort((a, b) => groupIndex(a.group) - groupIndex(b.group) || within(a, b) || a.key.localeCompare(b.key));
 
   const agent = options.agent === undefined ? ANY_AGENT : options.agent;
   if (agent !== null && !AGENT.test(agent))
