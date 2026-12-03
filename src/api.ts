@@ -580,6 +580,13 @@ export const ROUTES: Route[] = [
     run: (ctx, a) => items.put(ctx, (a.items as unknown[]).map((i) => JSON.stringify(i)).join("\n")),
   },
   {
+    name: "item",
+    method: "GET",
+    path: "/items/{key}",
+    about: "One item in full: its text, author, state, url, ticket, question, drafts and replies.",
+    run: (ctx, a) => items.show(ctx, str(a, "key")),
+  },
+  {
     name: "item_close",
     method: "POST",
     path: "/items/{key}/close",

@@ -49,6 +49,37 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+describe("item", () => {
+  test("reads one item in full: text, author, state, url, question and its drafts", () => {
+    ticket("ENG-1", "inprogress");
+    item({
+      url: "https://acme.slack.com/archives/C1/p2",
+      title: "Mai: can you look?",
+      author: "Mai",
+      body: "Can you look at the\nrelease notes before 15:00?",
+      ticket: "ENG-1",
+    });
+    commands.draft(ctx(), "ENG-1", "reply", "Yes, on it.", "#rel", null, {
+      item: "https://acme.slack.com/archives/C1/p2",
+    });
+    const r = items.show(ctx(), "item 1");
+    assert.equal(
+      r.text,
+      [
+        "item 1 · slack/message · needs you · ENG-1",
+        "Mai: can you look?",
+        "https://acme.slack.com/archives/C1/p2",
+        "from Mai · seen 2026-12-02 09:00",
+        "draft ENG-1/reply (not sent): Yes, on it.",
+        "",
+        "Can you look at the\nrelease notes before 15:00?",
+      ].join("\n"),
+    );
+    assert.equal(items.show(ctx(), "https://acme.slack.com/archives/C1/p2").text, r.text);
+    assert.throws(() => items.show(ctx(), "item 9"), /no item 9/);
+  });
+});
+
 describe("plate", () => {
   test("puts each open row in its group, with the id the row actions take", () => {
     ticket("ENG-1", "inprogress", { gate: "Ship it?" });

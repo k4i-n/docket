@@ -34,15 +34,15 @@ A ticket's documents (plans, reports, data) are files in its folder, which ticke
 What happened on a day: day. State fields are one line each; docket refuses more and says where the text belongs. Never answer a gate, a draft match or an item question for the human.
 ```
 
-Without MCP, the same through the CLI: `docket plate`, `docket ticket`, `docket done`, `docket later`, `docket drop`, `docket reopen`, `docket start`, `docket set`, `docket step add`, `docket log`, `docket draft`, `docket wait`, `docket note-save` (see [CLI](cli.md)).
+Without MCP, the same through the CLI: `docket plate`, `docket ticket`, `docket item`, `docket done`, `docket later`, `docket drop`, `docket reopen`, `docket start`, `docket set`, `docket step add`, `docket log`, `docket draft`, `docket wait`, `docket note-save` (see [CLI](cli.md)).
 
 ## MCP
 
-`docket serve` is also an MCP server (streamable HTTP) at `http://127.0.0.1:7420/mcp`, with the same bearer token. It offers 25 tools, the same as the CLI:
+`docket serve` is also an MCP server (streamable HTTP) at `http://127.0.0.1:7420/mcp`, with the same bearer token. It offers 26 tools, the same as the CLI:
 
 | Purpose | Tools |
 |---|---|
-| Read | `plate`, `ticket`, `note`, `search`, `day`, `sources` |
+| Read | `plate`, `ticket`, `item`, `note`, `search`, `day`, `sources` |
 | Act on a row by its id | `done`, `later`, `drop`, `reopen`, `start` |
 | Write | `ticket_new`, `ticket_set`, `step`, `log`, `note_save`, `draft_save`, `wait_add`, `ask`, `attach` |
 | Sync | `item_put`, `fetch`, `source_status`, `match` |
@@ -58,7 +58,7 @@ with `DOCKET_TOKEN=$(cat ~/.docket/token)` in the environment, or a `headersHelp
 
 ## API
 
-`docket serve` answers a JSON API at `http://127.0.0.1:7420/api/v1/`: the 25 commands with the same checks and limits, and the dashboard's own routes (answering a gate, an item question or a draft match, pins, merge and delete, renaming notes and drafts, config and Sync). `/api/v1/openapi.json` lists every route. Send the token file next to the database as a bearer token:
+`docket serve` answers a JSON API at `http://127.0.0.1:7420/api/v1/`: the 26 commands with the same checks and limits, and the dashboard's own routes (answering a gate, an item question or a draft match, pins, merge and delete, renaming notes and drafts, config and Sync). `/api/v1/openapi.json` lists every route. Send the token file next to the database as a bearer token:
 
 ```sh
 curl -H "Authorization: Bearer $(cat ~/.docket/token)" -H "Accept: text/plain" http://127.0.0.1:7420/api/v1/plate

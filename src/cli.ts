@@ -30,7 +30,7 @@ export type Io = {
 };
 
 const USAGE = `usage: docket <command> [args] [--json] [--db <path>]
-read:   plate [--all] | ticket <id> [-n <log lines>] [--full] [--draft <label>] | note <id> <title>
+read:   plate [--all] | ticket <id> [-n <log lines>] [--full] [--draft <label>] | item <item> | note <id> <title>
         search <words> [-n 10] | day [YYYY-MM-DD|yesterday] | sources
 rows:   done <row id> [--file <sent text> | --stdin] [--ref <permalink>] [--channel <c>] [--at <when>] [--evidence <url>] [--answer <reply>]
         later <row id> [--for 1d] | drop <row id> [--why <text>] | reopen <row id> | start <row id>
@@ -329,8 +329,8 @@ const COMMANDS: Record<string, Handler> = {
   attach: (a) =>
     c("attach", { item: arg(a, 0, "attach <item> [ticket]"), ...(a[1] === undefined ? {} : { ticket: a[1] }) }),
   item: (a, v, io) => {
-    if (a[0] !== "put") throw new DocketError("usage: docket item put --stdin");
-    return c("item_put", { items: lines(body(v, io)) });
+    if (a[0] === "put") return c("item_put", { items: lines(body(v, io)) });
+    return c("item", { key: arg(a, 0, "item <item> | item put --stdin") });
   },
   fetch: (a) => c("fetch", a[0] === undefined ? {} : { source: a[0] }),
   source: (a, v) =>

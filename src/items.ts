@@ -1,7 +1,7 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import type { Ctx, Result } from "./commands.ts";
 import { type Config, type GithubQueryKey, githubQuery, MAX_ASK, REVIEW_ASK, repoTerms } from "./config.ts";
-import { all, type DraftRow, getTicket, type ItemRow, one, transaction } from "./db.ts";
+import { all, type DraftRow, draftOwner, getTicket, type ItemRow, one, transaction } from "./db.ts";
 import { SOURCE_NAME } from "./sources.ts";
 import { cut, DocketError, githubRef, laterTime, linkKind, linkSource, nowIso, nowTs } from "./util.ts";
 
@@ -87,7 +87,8 @@ export function queued(i: Pick<ItemRow, "ask_answer" | "ask_at" | "changed_at">)
   return i.ask_answer === "yes" && i.ask_at !== null && i.changed_at <= i.ask_at;
 }
 
-export function findItem(db: DatabaseSync, key: string): ItemRow {
+export function findItem(db: DatabaseSync, given: string): ItemRow {
+  const key = given.replace(/^item\s+/i, "").trim();
   const item = /^\d+$/.test(key)
     ? one<ItemRow>(db, "SELECT * FROM item WHERE id = ?", Number(key))
     : (itemByRef(db, key) ?? itemByGithubRef(db, key));
@@ -531,6 +532,52 @@ export function detach(ctx: Ctx, key: string): Result {
     text: from === null ? `#${item.id} stays on no ticket` : `#${item.id} detached from ${from}`,
     json: { id: item.id, ticket_id: null },
   };
+}
+
+function itemDrafts(ctx: Ctx, i: ItemRow): DraftRow[] {
+  return all<DraftRow>(
+    ctx.db,
+    "SELECT * FROM draft WHERE item IN (?, ?) AND internal = 0 AND status != 'dropped' ORDER BY id",
+    i.ref,
+    i.url ?? i.ref,
+  );
+}
+
+function draftState(ctx: Ctx, d: DraftRow): string {
+  if (d.status === "draft")
+    return d.send_at === null ? "not sent" : `send ${nowTs(new Date(d.send_at), ctx.config.timezone)}`;
+  return `sent ${d.posted_at ?? ""}`.trim();
+}
+
+export function show(ctx: Ctx, key: string): Result {
+  const i = findItem(ctx.db, key);
+  const at = (iso: string | null) => (iso === null ? null : nowTs(new Date(iso), ctx.config.timezone));
+  const folded = i.kind === "alert" ? folds(ctx.db, i) : null;
+  const drafts = itemDrafts(ctx, i);
+  const state = i.ignored !== null ? "dropped" : i.closed_at !== null ? "handled" : i.needs_me ? "needs you" : "open";
+  const head = [`item ${i.id}`, `${i.source}/${i.kind}`, state, i.ticket_id ?? "no ticket"].join(" · ");
+  const facts = [
+    i.author === null ? null : `from ${i.author}`,
+    i.state === null ? null : `state ${i.state}`,
+    `seen ${at(i.first_seen)}`,
+    i.changed_at === i.first_seen ? null : `changed ${at(i.changed_at)}`,
+    i.closed_at === null ? null : `${i.ignored === null ? "handled" : "dropped"} ${at(i.closed_at)}`,
+    i.snoozed_until === null ? null : `later until ${at(i.snoozed_until)}`,
+    folded === null ? null : `×${folded.count}, last ${at(folded.last)}`,
+  ].filter((p) => p !== null);
+  const lines = [
+    head,
+    i.title ?? i.ref,
+    ...(i.url === null ? [] : [i.url]),
+    facts.join(" · "),
+    ...(i.detail === null ? [] : [`detail: ${i.detail}`]),
+    ...(i.ask === null ? [] : [`question: ${i.ask} ${i.ask_answer ?? "(no answer yet)"}`]),
+    ...drafts.map(
+      (d) => `draft ${draftOwner(d)}/${d.label} (${draftState(ctx, d)}): ${cut(d.sent_text ?? d.body, 200)}`,
+    ),
+    ...(i.body === null ? [] : ["", i.body]),
+  ];
+  return { text: lines.join("\n"), json: { ...i, drafts, folds: folded } };
 }
 
 export function itemLine(i: ItemRow): string {

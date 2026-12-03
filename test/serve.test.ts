@@ -1844,13 +1844,14 @@ describe("mcp", () => {
     assert.equal(await note.text(), "");
   });
 
-  test("the tools are the 25 agent tools: no dashboard routes, no human answers, no near-twins", async () => {
+  test("the tools are the 26 agent tools: no dashboard routes, no human answers, no near-twins", async () => {
     const { tools } = await result<{ tools: Tool[] }>(await rpc("tools/list"));
     assert.deepEqual(
       tools.map((t) => t.name),
       [
         "plate",
         "ticket",
+        "item",
         "note",
         "search",
         "day",
