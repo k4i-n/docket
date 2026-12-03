@@ -1553,7 +1553,7 @@ function activitySection(ctx: Ctx, asked: string | null, list: Need[]): string {
     { name: "all", label: "All", count: events.length },
   ]);
   const zone = past ? "" : `<div data-keep-scroll data-key="today">${plateCard(ctx, list)}</div>`;
-  const body = `${zone}<div class="activity-log"><div data-tab-panel="work">${done.html}</div>${listPanel(
+  const body = `${zone}<div class="activity-log"><div class="log-head">${tabs}</div><div data-tab-panel="work">${done.html}</div>${listPanel(
     "handled",
     handled.map((h) => handledRow(ctx, h)),
     false,
@@ -1568,7 +1568,7 @@ function activitySection(ctx: Ctx, asked: string | null, list: Need[]): string {
     null,
     body,
     "activity",
-    tabs + back + dayNav(ctx, shown, now),
+    back + dayNav(ctx, shown, now),
     past ? dayLabel(shown) : "Activity",
   );
 }

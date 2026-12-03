@@ -1141,6 +1141,10 @@ button.busy::after {
   font-size: 12px;
   color: var(--muted);
 }
+.log-head {
+  display: flex;
+  margin-bottom: 8px;
+}
 [data-key="today"] + .activity-log {
   margin-top: 14px;
   padding-top: 10px;
