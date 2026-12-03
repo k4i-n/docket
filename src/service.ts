@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Result } from "./commands.ts";
 import { esc } from "./markdown.ts";
@@ -13,6 +13,7 @@ export type System = {
   uid: number;
   launchctl: (args: string[]) => { code: number; out: string };
   sleep: (ms: number) => void;
+  realpath: (path: string) => string | null;
 };
 
 export type ServiceSpec = {
@@ -36,7 +37,31 @@ export function system(env: NodeJS.ProcessEnv): System {
     sleep: (ms) => {
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
     },
+    realpath: (path) => {
+      try {
+        return realpathSync(path);
+      } catch {
+        return null;
+      }
+    },
   };
+}
+
+const CELLAR = /^(.*)\/Cellar\/([^/]+)\/([^/]+)(\/.*)?$/;
+
+export function stablePath(sys: System, path: string): string {
+  const m = CELLAR.exec(path);
+  if (m === null) return path;
+  const [, prefix, formula, version, rest = ""] = m;
+  const opt = `${prefix}/opt/${formula}`;
+  return sys.realpath(opt) === sys.realpath(`${prefix}/Cellar/${formula}/${version}`) ? `${opt}${rest}` : path;
+}
+
+export function installedLanHost(sys: System): string | null {
+  const file = plistPath(sys);
+  if (!existsSync(file)) return null;
+  const m = /<string>--lan-host<\/string>\s*<string>([^<]+)<\/string>/.exec(readFileSync(file, "utf8"));
+  return m?.[1] ?? null;
 }
 
 export function plistPath(sys: System): string {
@@ -103,7 +128,7 @@ export function install(sys: System, spec: ServiceSpec): Result {
   const domain = launchd(sys);
   const file = plistPath(sys);
   mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, plist(spec));
+  writeFileSync(file, plist({ ...spec, node: stablePath(sys, spec.node), cli: stablePath(sys, spec.cli) }));
   sys.launchctl(["bootout", `${domain}/${LABEL}`]);
   // bootout returns before the old job exits; bootstrapping the same label meanwhile fails with error 5.
   for (let tries = 0; tries < 50 && sys.launchctl(["print", `${domain}/${LABEL}`]).code === 0; tries++) sys.sleep(100);

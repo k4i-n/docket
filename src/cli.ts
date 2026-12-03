@@ -47,7 +47,7 @@ sync:   item put --stdin | fetch [source] | source <name> [--cursor <c>] [--erro
 setup:  config [key] [json] | source add <name> --every 5m -- <program> [args] | source remove <name>
         source set <name> [--on | --off] [--every 5m] [--section <title>] | slack add|remove <workspace>
         backups | restore <name> | import --root <dir> [--apply] | file import-refs --from <root> [--apply]
-serve:  serve [--port 7420] [--lan-host <name>.local] | service install [--port 7420] [--lan-host <name>.local] | service status | service uninstall
+serve:  serve [--port 7420] [--lan-host <name>.local] | service install [--port 7420] [--lan-host <name>.local, kept on reinstall, "" removes it] | service status | service uninstall
 hooks:  plate --hook | record-gate --hook | record --hook | mcp-headers`;
 
 const OPTIONS = {
@@ -377,9 +377,10 @@ function report(io: Io, error: unknown): void {
   io.stderr(error instanceof DocketError ? message : `error: ${message.split("\n")[0]}`);
 }
 
-function lanHost(values: Values): string | null {
+function lanHost(values: Values): string | null | undefined {
   const value = values["lan-host"];
-  if (value === undefined) return null;
+  if (value === undefined) return undefined;
+  if (value === "") return null;
   if (!/^[a-z0-9][a-z0-9.-]*$/i.test(value)) throw new DocketError(`--lan-host takes a host name, not ${value}`);
   return value.toLowerCase();
 }
@@ -390,7 +391,7 @@ function startServer(values: Values, io: Io): number {
     process.exitCode = 1;
   };
   try {
-    const lan = lanHost(values);
+    const lan = lanHost(values) ?? null;
     serve({ dbPath: dbPath(values.db, io.env), port: port(values), lanHost: lan, now: io.now, env: io.env }).then(
       (server) =>
         io.stdout(
@@ -411,12 +412,13 @@ function runService(args: string[], values: Values, io: Io): number {
   try {
     let result: Result;
     if (sub === "install") {
+      const lan = lanHost(values);
       result = service.install(sys, {
         node: process.execPath,
         cli: fileURLToPath(import.meta.url),
         dbFile: dbPath(values.db, io.env),
         port: port(values),
-        lanHost: lanHost(values),
+        lanHost: lan === undefined ? service.installedLanHost(sys) : lan,
         path: io.env.PATH ?? "",
       });
     } else if (sub === "status") result = service.status(sys);

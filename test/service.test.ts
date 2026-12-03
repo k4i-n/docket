@@ -4,13 +4,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { type Io, run } from "../src/cli.ts";
-import type { System } from "../src/service.ts";
+import { type System, stablePath } from "../src/service.ts";
 
 let home = "";
 let calls: string[][] = [];
 let printed = "";
 let stillRunning = 0;
 let sleeps = 0;
+let links: Record<string, string> = {};
 
 function fakeSystem(platform: NodeJS.Platform = "darwin"): System {
   return {
@@ -30,6 +31,7 @@ function fakeSystem(platform: NodeJS.Platform = "darwin"): System {
     sleep: () => {
       sleeps++;
     },
+    realpath: (path) => links[path] ?? (path.includes("/Cellar/") ? path : null),
   };
 }
 
@@ -58,6 +60,7 @@ beforeEach(() => {
   printed = "";
   stillRunning = 0;
   sleeps = 0;
+  links = {};
 });
 
 afterEach(() => {
@@ -92,6 +95,33 @@ test("install with --lan-host serves paired phones on that name too", async () =
     readFileSync(join(home, "Library", "LaunchAgents", "docket.plist"), "utf8").replace("air.local", ""),
     /air local/,
   );
+});
+
+test('a reinstall keeps the installed --lan-host, and --lan-host "" removes it', async () => {
+  await docket(["service", "install", "--lan-host", "air.local"]);
+  await docket(["service", "install", "--port", "7431"]);
+  const kept = readFileSync(join(home, "Library", "LaunchAgents", "docket.plist"), "utf8");
+  assert.match(kept, /<string>7431<\/string>\s*<string>--lan-host<\/string>\s*<string>air\.local<\/string>/);
+  await docket(["service", "install", "--lan-host", ""]);
+  assert.doesNotMatch(readFileSync(join(home, "Library", "LaunchAgents", "docket.plist"), "utf8"), /--lan-host/);
+});
+
+test("Homebrew Cellar paths become the opt link that brew upgrade moves", () => {
+  const sys = fakeSystem();
+  links = {
+    "/opt/homebrew/opt/node": "/opt/homebrew/Cellar/node/26.14.0",
+    "/opt/homebrew/opt/docket": "/opt/homebrew/Cellar/docket/0.2.0",
+  };
+  assert.equal(stablePath(sys, "/opt/homebrew/Cellar/node/26.14.0/bin/node"), "/opt/homebrew/opt/node/bin/node");
+  assert.equal(
+    stablePath(sys, "/opt/homebrew/Cellar/docket/0.2.0/libexec/src/cli.ts"),
+    "/opt/homebrew/opt/docket/libexec/src/cli.ts",
+  );
+  assert.equal(
+    stablePath(sys, "/opt/homebrew/Cellar/docket/0.1.0/libexec/src/cli.ts"),
+    "/opt/homebrew/Cellar/docket/0.1.0/libexec/src/cli.ts",
+  );
+  assert.equal(stablePath(sys, "/Users/me/dev/docket/src/cli.ts"), "/Users/me/dev/docket/src/cli.ts");
 });
 
 test("install waits for the old job to exit before bootstrapping", async () => {
