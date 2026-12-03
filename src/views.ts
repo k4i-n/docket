@@ -37,7 +37,7 @@ import { type FileEntry, fileHref, insideFolder, listFiles, separator, show, siz
 import { groupTickets, isGrouped, type TicketGroup } from "./groups.ts";
 import { span } from "./horizon.ts";
 import { type IntervalKey, intervalText, KEEP_RANGE, ladder, minutes } from "./intervals.ts";
-import { folds, itemLabel, KIND_NAME, queued } from "./items.ts";
+import { folds, itemLabel, KIND_NAME, queued, replies } from "./items.ts";
 import { esc, renderLine, renderMarkdown } from "./markdown.ts";
 import { firstHandled, flow, HANDLED, handled, handledCount, stuck } from "./overview.ts";
 import type { Phone } from "./phones.ts";
@@ -400,6 +400,13 @@ function flat(text: string): string {
   return text.replace(/\s+/g, " ").trim();
 }
 
+function threadText(ctx: Ctx, i: ItemRow): { body?: string; fold?: true } {
+  const thread = replies(ctx.db, i.id);
+  if (thread.length < 2) return moreText(i);
+  const said = thread.map((r) => `**${r.author ?? "someone"}** · ${when(ctx, r.at)}\n\n${r.text}`);
+  return { body: said.join("\n\n") };
+}
+
 function moreText(i: ItemRow): { body?: string; fold?: true } {
   if (i.body !== null && !flat(i.title ?? "").includes(flat(i.body))) return { body: i.body };
   return i.detail === null ? {} : { fold: true };
@@ -695,7 +702,7 @@ function itemNeed(ctx: Ctx, i: ItemRow): Need {
     title: (oneLine ? avatar(i.avatar) : "") + linker(ctx)(url, withoutTicket(itemTitle(i), i.ticket_id), "need-title"),
     sub: avatar(i.avatar) + sourceLine(source),
     ...(oneLine ? { oneLine: sourceText([...source, ...drafts.map((d) => `draft ${d.label}`)]) } : {}),
-    ...moreText(i),
+    ...threadText(ctx, i),
     ...draftMore(ctx, drafts, true),
     ask: itemAsk(ctx, i) + draftChips(ctx, drafts, url, !oneLine),
     ticket: i.ticket_id,

@@ -2421,6 +2421,22 @@ describe("today", () => {
     );
   });
 
+  test("a thread row unfolds to every reply it got, not only the newest", async () => {
+    const thread = "https://acme.slack.com/archives/C1/p1700000000000900";
+    const put = (title: string, body: string) =>
+      docket(
+        ["item", "put", "--stdin"],
+        JSON.stringify({ source: "slack", kind: "thread", url: thread, title, body, author: "Shoma", needs_me: true }),
+      );
+    await put("Shoma answered: yes", "yes");
+    await put("Shoma replied: and rotate it", "and rotate it");
+    const html = await (await fetch(`${server.url}/?part=1`)).text();
+    assert.match(
+      html,
+      /<div class="n-body md"><p><strong>Shoma<\/strong> · [^<]+<\/p><p>yes<\/p><p><strong>Shoma<\/strong> · [^<]+<\/p><p>and rotate it<\/p><\/div>/,
+    );
+  });
+
   test("the picked day survives a write and live refresh", async () => {
     event("2026-07-31 09:00", "ENG-42", "decision", "cookie, not header");
     await docket(["log", "ENG-42", "started the migration"]);
