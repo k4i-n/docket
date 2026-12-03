@@ -310,6 +310,26 @@ describe("serve", () => {
     );
   });
 
+  test("My PRs lists the newest PR first", async () => {
+    const pr = (n: number) =>
+      JSON.stringify({
+        source: "github",
+        kind: "pr",
+        url: `https://github.com/acme/web/pull/${n}`,
+        title: `pr ${n}`,
+        state: "in review",
+      });
+    await docket(["item", "put", "--stdin"], pr(401));
+    const db = new DatabaseSync(dbFile);
+    db.prepare("UPDATE item SET first_seen = '2026-01-01T00:00:00.000Z' WHERE url LIKE '%/pull/401'").run();
+    db.close();
+    await docket(["item", "put", "--stdin"], pr(402));
+    const html = await (await fetch(`${server.url}/?part=1`)).text();
+    const card = /data-group="prs"[\s\S]*?<\/section>/.exec(html)?.[0] ?? "";
+    assert.ok(card.indexOf(">pr 402<") < card.indexOf(">pr 401<"));
+    assert.ok(card.indexOf(">pr 401<") > 0);
+  });
+
   test("the plate and Activity open on what is still to do, with Activity's rest under All", async () => {
     await docket(
       ["item", "put", "--stdin"],

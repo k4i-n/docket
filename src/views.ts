@@ -853,7 +853,7 @@ function ackAll(g: Group, rows: Need[]): string {
 function needsCard(ctx: Ctx, g: Group, rows: Need[], pinned: Set<string>): string {
   const tabs = needTabs(g, rows);
   const prs = g.key === "prs";
-  const list = rows
+  const list = (prs ? rows.toSorted((a, b) => b.since.localeCompare(a.since) || b.key.localeCompare(a.key)) : rows)
     .map((n) => {
       const panel = needPanel(n, prs);
       return needRow(
