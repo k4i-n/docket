@@ -34,7 +34,8 @@ For Claude Code, the plugin adds the 26 docket MCP tools, session hooks that sho
 
 ```sh
 docket ticket-new ENG-42 "Sync login sessions across devices" --dir inprogress
-docket set ENG-42 next "write the migration for the sessions table" gate "Merge #101 after the release?"
+docket step add ENG-42 "write the migration for the sessions table"
+docket set ENG-42 gate "Merge #101 after the release?"
 docket log ENG-42 "opened the PR" --ref https://github.com/acme/web/pull/101
 docket step add ENG-42 "tell QA" --date tomorrow
 docket plate
@@ -45,7 +46,7 @@ plate 09:12 · 1 need you
 Decide 1
   gate ENG-42  Merge #101 after the release?
 Next 1
-  ENG-42  write the migration for the sessions table
+  ENG-42#1  (1/2) write the migration for the sessions table
 Also: later: 1 dated step (all: true)
 ```
 
