@@ -15,6 +15,7 @@ import {
   type WaitRow,
 } from "./db.ts";
 import { folds, itemLabel, queued } from "./items.ts";
+import { handledOn } from "./reflect.ts";
 import { firstLine, places } from "./steps.ts";
 import { cut, DocketError, nowIso, nowTs, shiftDate, startOfDayIso, today } from "./util.ts";
 
@@ -26,6 +27,7 @@ export type GroupKey =
   | "reply"
   | "triage"
   | "due"
+  | "scheduled"
   | "decide"
   | "doing"
   | "dated"
@@ -43,6 +45,7 @@ export const GROUPS: { key: GroupKey; label: string }[] = [
   { key: "reply", label: "Reply" },
   { key: "triage", label: "Triage" },
   { key: "due", label: "Due" },
+  { key: "scheduled", label: "Send later" },
   { key: "decide", label: "Decide" },
   { key: "doing", label: "Doing" },
   { key: "dated", label: "Dated" },
@@ -91,7 +94,8 @@ type Mark = { at: string; event: number; rows: Record<string, string> };
 type Draft = Omit<PlateRow, "fresh">;
 
 function plural(n: number, word: string): string {
-  return `${n} ${word}${n === 1 ? "" : "s"}`;
+  if (n === 1) return `${n} ${word}`;
+  return `${n} ${word.endsWith("y") ? `${word.slice(0, -1)}ies` : `${word}s`}`;
 }
 
 function prGroup(i: ItemRow): GroupKey | null {
@@ -245,7 +249,7 @@ export function buildPlate(ctx: Ctx, options: { all?: boolean; agent?: string | 
   const open = new Set(tickets.map((t) => t.id));
   const [doingDir, todoDir] = ctx.config.taskDirs;
   const rows: Draft[] = [];
-  const later = { items: 0, drafts: 0, waits: 0, steps: 0, today: 0 };
+  const later = { items: 0, waits: 0, steps: 0, today: 0 };
   const day = today(ctx.now, ctx.config.timezone);
 
   const drafts = all<DraftRow>(ctx.db, "SELECT * FROM draft WHERE status = 'draft' AND internal = 0 ORDER BY id");
@@ -286,12 +290,10 @@ export function buildPlate(ctx: Ctx, options: { all?: boolean; agent?: string | 
     }
     if (d.item !== null && listedItems.has(d.item)) continue;
     const waiting = d.send_at !== null && d.send_at > now;
-    if (waiting) later.drafts++;
-    if (waiting && !options.all) continue;
     rows.push({
       key: `send-${draftOwner(d)}-${d.label}`,
       id: draftId(d),
-      group: waiting ? "later" : "due",
+      group: waiting ? "scheduled" : "due",
       kind: "draft",
       ticket: d.ticket_id,
       text: draftText(ctx, d),
@@ -434,11 +436,17 @@ export function buildPlate(ctx: Ctx, options: { all?: boolean; agent?: string | 
       : all<EventRow>(ctx.db, "SELECT * FROM event WHERE source = 'human' AND id > ? ORDER BY id", mark.event);
   if (agent !== null) saveMark(ctx, agent, marked);
 
+  const handled = handledOn(ctx, day);
+  const answered = handled.filter((h) => h.kind === "reply").length;
+  const sentToday = handled.length - answered;
+  const handledParts = [
+    answered > 0 ? `${plural(answered, "reply")} answered` : null,
+    sentToday > 0 ? `${plural(sentToday, "draft")} sent` : null,
+  ].filter((p) => p !== null);
   const toMatch =
     one<{ n: number }>(ctx.db, "SELECT count(*) AS n FROM item WHERE state = 'sent' AND closed_at IS NULL")?.n ?? 0;
   const laterParts = [
     later.items > 0 ? plural(later.items, "snoozed item") : null,
-    later.drafts > 0 ? plural(later.drafts, "draft") : null,
     later.waits > 0 ? plural(later.waits, "wait") : null,
     later.steps > 0 ? plural(later.steps, "dated step") : null,
   ].filter((p) => p !== null);
@@ -449,6 +457,7 @@ export function buildPlate(ctx: Ctx, options: { all?: boolean; agent?: string | 
     ...sourceTrouble(ctx),
     ...awayTrouble(ctx),
     ...(toMatch > 0 ? [`${plural(toMatch, "sent message")} to match (sources)`] : []),
+    ...(handledParts.length === 0 ? [] : [`handled today: ${handledParts.join(", ")}`]),
   ];
   return {
     at: now,

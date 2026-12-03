@@ -81,6 +81,30 @@ describe("item", () => {
 });
 
 describe("plate", () => {
+  test("a thread keeps every reply; one answered or a draft sent today stays on record as handled today", () => {
+    ticket("ENG-1", "inprogress");
+    const thread = "https://acme.slack.com/archives/C1/p1?thread_ts=1";
+    item({ kind: "thread", url: thread, title: "Shoma answered: yes", body: "yes", author: "Shoma", ticket: "ENG-1" });
+    later(1);
+    item({
+      kind: "thread",
+      url: thread,
+      title: "Shoma replied: and rotate it",
+      body: "and rotate it",
+      author: "Shoma",
+    });
+    assert.match(
+      items.show(ctx(), "item 1").text,
+      /\nreplies 2:\n {2}2026-12-02 09:00 Shoma: yes\n {2}2026-12-02 09:01 Shoma: and rotate it$/,
+    );
+    later(1);
+    item({ kind: "thread", url: thread, state: "replied", needs_me: false });
+    assert.deepEqual(ids("reply"), []);
+    commands.draft(ctx(), "ENG-1", "reply", "on it", "#tech", null);
+    commands.posted(ctx(), "ENG-1", "reply", { at: null, channel: null, answer: null, sentText: null, sentRef: null });
+    assert.ok(buildPlate(ctx()).also.includes("handled today: 1 reply answered, 1 draft sent"));
+  });
+
   test("rows that wait for you go oldest first; Doing goes newest started first", () => {
     ticket("ENG-1", "inprogress", { priority: "Low" });
     ticket("ENG-2", "inprogress", { priority: "Urgent" });
@@ -211,12 +235,13 @@ describe("plate", () => {
     const p = buildPlate(ctx());
     assert.deepEqual(p.also, [
       "1 To do ticket not listed (all: true)",
-      "later: 1 snoozed item, 1 draft, 1 wait (all: true)",
+      "later: 1 snoozed item, 1 wait (all: true)",
       "1 snoozed back today",
       "1 sent message to match (sources)",
     ]);
     assert.deepEqual(ids("reply"), []);
-    assert.deepEqual(ids("later", { all: true }), ["ENG-1/ask", "wait 1", "item 1"]);
+    assert.deepEqual(ids("later", { all: true }), ["wait 1", "item 1"]);
+    assert.deepEqual(ids("scheduled"), ["ENG-1/ask"]);
   });
 
   test("a ticket with no next shows its first open step, and one missing fields is a row to fix", () => {

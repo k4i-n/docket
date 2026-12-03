@@ -404,7 +404,7 @@ describe("serve", () => {
   test("settings show the database and save config through the same checks as the CLI", async () => {
     const html = await (await fetch(`${server.url}/settings`)).text();
     assert.ok(html.includes(dbFile));
-    assert.match(html, /Schema<\/span><div class="set-control">v38/);
+    assert.match(html, /Schema<\/span><div class="set-control">v39/);
     const titles = [...html.matchAll(/<h2><button type="button" class="fold" data-fold="([^"]+)"/g)].map((m) => m[1]);
     assert.deepEqual(titles, ["Sources", "Agent", "Away", "Database", "Behavior", "Dashboard", "Keyboard"]);
     assert.equal(html.match(/<div class="col">/g)?.length, 1);
@@ -1932,7 +1932,7 @@ describe("mcp", () => {
 });
 
 describe("send later", () => {
-  test("a draft due to send is a Send row under Due on the plate, a later one is counted on the Also line", async () => {
+  test("a draft due to send is a Send row under Due on the plate, a later one stays visible under Send later", async () => {
     await docket(["draft", "ENG-7", "due now", "--stdin", "--send-at", "1m"], "ping product");
     await docket(["draft", "ENG-7", "for later", "--stdin", "--send-at", "2026-12-31 12:00"], "year end");
     const db = new DatabaseSync(dbFile);
@@ -1948,13 +1948,16 @@ describe("send later", () => {
     assert.match(reply, /data-act="sent" data-ticket="ENG-7" data-label="due now"/);
     assert.match(reply, /data-act="draft-later" data-ticket="ENG-7" data-label="due now" data-for="tomorrow"/);
     assert.match(reply, /<li class="need tone-teal" data-key="today-send-ENG-7-due now"/);
-    assert.doesNotMatch(html, /data-key="today-send-ENG-7-for later"/);
-    assert.match(plate(html), /<p class="also">[^<]*later: 1 draft\b/);
+    assert.doesNotMatch(reply, /data-key="today-send-ENG-7-for later"/);
+    assert.match(
+      plateGroup(html, "Send later"),
+      /data-key="today-send-ENG-7-for later"[\s\S]*?<span class="dim-label">send 12-31 12:00<\/span>/,
+    );
     const later = await call("POST", `/tickets/ENG-7/drafts/${encodeURIComponent("due now")}/later`, { for: "1h" });
     assert.equal(later.status, 200);
     const moved = await (await fetch(`${server.url}/?part=1`)).text();
-    assert.doesNotMatch(moved, /data-key="today-send-ENG-7-due now"/);
-    assert.match(plate(moved), /<p class="also">[^<]*later: 2 drafts\b/);
+    assert.doesNotMatch(plateGroup(moved, "Due"), /data-key="today-send-ENG-7-due now"/);
+    assert.match(plateGroup(moved, "Send later"), /data-key="today-send-ENG-7-due now"/);
   });
 
   test("a draft for an item docket has no row is a Send row; an internal draft shows on its ticket page only", async () => {
@@ -2595,7 +2598,10 @@ describe("drop and times", () => {
     await docket(["step", "add", "ENG-7", "read the handler"]);
     await docket(["done", "ENG-7#1"]);
     const page = await (await fetch(`${server.url}/t/ENG-7?part=1`)).text();
-    assert.match(page, /read the handler <span class="s-id">#1<\/span><\/span><\/span><span class="stamps">added [^<·]+ · done [^<]+<\/span>/);
+    assert.match(
+      page,
+      /read the handler <span class="s-id">#1<\/span><\/span><\/span><span class="stamps">added [^<·]+ · done [^<]+<\/span>/,
+    );
     assert.match(
       page,
       /<span class="dim-label">dropped<\/span> · [\s\S]*?<span class="stamps">seen [^<·]+ · dropped [^<]+<\/span>/,

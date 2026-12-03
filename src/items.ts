@@ -1,7 +1,7 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import type { Ctx, Result } from "./commands.ts";
 import { type Config, type GithubQueryKey, githubQuery, MAX_ASK, REVIEW_ASK, repoTerms } from "./config.ts";
-import { all, type DraftRow, draftOwner, getTicket, type ItemRow, one, transaction } from "./db.ts";
+import { all, type DraftRow, draftOwner, getTicket, type ItemRow, one, type ReplyRow, transaction } from "./db.ts";
 import { SOURCE_NAME } from "./sources.ts";
 import { cut, DocketError, githubRef, laterTime, linkKind, linkSource, nowIso, nowTs } from "./util.ts";
 
@@ -279,6 +279,27 @@ function closeRecovered(ctx: Ctx, input: ItemInput, at: string): void {
   for (const i of open) close.run(at, at, i.id);
 }
 
+const REPLY_KINDS = ["thread"];
+
+function keepReply(ctx: Ctx, id: number, input: ItemInput, at: string): void {
+  if (!REPLY_KINDS.includes(input.kind)) return;
+  const text = input.body ?? input.title;
+  if (text === null) return;
+  const last = one<{ text: string }>(
+    ctx.db,
+    "SELECT text FROM item_reply WHERE item_id = ? ORDER BY id DESC LIMIT 1",
+    id,
+  );
+  if (last?.text === text) return;
+  ctx.db
+    .prepare("INSERT INTO item_reply(item_id, at, author, text) VALUES (?, ?, ?, ?)")
+    .run(id, at, input.author, text);
+}
+
+export function replies(db: DatabaseSync, id: number): ReplyRow[] {
+  return all<ReplyRow>(db, "SELECT * FROM item_reply WHERE item_id = ? ORDER BY at, id", id);
+}
+
 function writeItem(ctx: Ctx, given: ItemInput, withEvents: boolean): Upsert {
   const { db } = ctx;
   const at = nowIso(ctx.now);
@@ -304,30 +325,33 @@ function writeItem(ctx: Ctx, given: ItemInput, withEvents: boolean): Upsert {
     const ticketId = input.ticket_id ?? matchTicket(ctx, [input.title, input.url, input.ref, input.context]);
     const reviewAsk = input.kind === "review_request" && ignored === null;
     if (withEvents && ticketId !== null && ignored === null) event(ctx, ticketId, `New ${describe(input)}`, ref);
-    db.prepare(
-      `INSERT INTO item(source, ref, kind, title, url, state, author, avatar, ticket_id, needs_me, first_seen, changed_at, closed_at, ignored, body, detail, ask, review_ask, auto)
+    const made = db
+      .prepare(
+        `INSERT INTO item(source, ref, kind, title, url, state, author, avatar, ticket_id, needs_me, first_seen, changed_at, closed_at, ignored, body, detail, ask, review_ask, auto)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      input.source,
-      input.ref,
-      input.kind,
-      input.title,
-      input.url,
-      input.state,
-      input.author,
-      input.avatar,
-      ticketId,
-      input.needs_me ? 1 : 0,
-      at,
-      at,
-      ignored === null ? null : at,
-      ignored,
-      input.body,
-      input.detail,
-      reviewAsk ? REVIEW_ASK : null,
-      reviewAsk ? 1 : 0,
-      input.handled ?? (input.kind === "alert" && input.needs_me === false ? ALERT_ONLY : null),
-    );
+      )
+      .run(
+        input.source,
+        input.ref,
+        input.kind,
+        input.title,
+        input.url,
+        input.state,
+        input.author,
+        input.avatar,
+        ticketId,
+        input.needs_me ? 1 : 0,
+        at,
+        at,
+        ignored === null ? null : at,
+        ignored,
+        input.body,
+        input.detail,
+        reviewAsk ? REVIEW_ASK : null,
+        reviewAsk ? 1 : 0,
+        input.handled ?? (input.kind === "alert" && input.needs_me === false ? ALERT_ONLY : null),
+      );
+    keepReply(ctx, Number(made.lastInsertRowid), input, at);
     return "new";
   }
   const next = {
@@ -367,6 +391,7 @@ function writeItem(ctx: Ctx, given: ItemInput, withEvents: boolean): Upsert {
        ask = ?, ask_answer = ?, ask_at = ?, review_ask = ?
      WHERE id = ?`,
   ).run(...values, closedAt, snoozedUntil, ignored, at, ask, askAnswer, askAt, reviewAsk, existing.id);
+  keepReply(ctx, existing.id, input, at);
   if (!withEvents || next.ticket_id === null || ignored !== null) return "changed";
   const merged = { ...existing, ...next };
   if (next.ticket_id !== existing.ticket_id) event(ctx, next.ticket_id, `Attached ${describe(merged)}`, ref);
@@ -598,6 +623,7 @@ export function show(ctx: Ctx, key: string): Result {
   const at = (iso: string | null) => (iso === null ? null : nowTs(new Date(iso), ctx.config.timezone));
   const folded = i.kind === "alert" ? folds(ctx.db, i) : null;
   const drafts = itemDrafts(ctx, i);
+  const thread = replies(ctx.db, i.id);
   const state = i.ignored !== null ? "dropped" : i.closed_at !== null ? "handled" : i.needs_me ? "needs you" : "open";
   const head = [`item ${i.id}`, `${i.source}/${i.kind}`, state, i.ticket_id ?? "no ticket"].join(" · ");
   const facts = [
@@ -620,9 +646,16 @@ export function show(ctx: Ctx, key: string): Result {
     ...drafts.map(
       (d) => `draft ${draftOwner(d)}/${d.label} (${draftState(ctx, d)}): ${cut(d.sent_text ?? d.body, 200)}`,
     ),
-    ...(i.body === null ? [] : ["", i.body]),
+    ...(thread.length < 2 && i.body !== null ? ["", i.body] : []),
+    ...(thread.length < 2
+      ? []
+      : [
+          "",
+          `replies ${thread.length}:`,
+          ...thread.map((r) => `  ${at(r.at)} ${r.author ?? "someone"}: ${r.text.replaceAll("\n", "\n    ")}`),
+        ]),
   ];
-  return { text: lines.join("\n"), json: { ...i, drafts, folds: folded } };
+  return { text: lines.join("\n"), json: { ...i, drafts, folds: folded, replies: thread } };
 }
 
 export function itemLine(i: ItemRow): string {

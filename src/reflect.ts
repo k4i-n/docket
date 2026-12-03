@@ -142,6 +142,64 @@ export function autoItems(ctx: Ctx, date: string): ItemRow[] {
   );
 }
 
+export type Handled = {
+  key: string;
+  at: string;
+  ticket: string | null;
+  kind: "reply" | "sent";
+  text: string;
+  ref: string | null;
+  item: ItemRow | null;
+  draft: DraftRow | null;
+};
+
+const REPLY_KINDS = "('message', 'thread', 'mail')";
+const ANSWERED = "('replied', 'answered', 'in thread')";
+
+export function handledOn(ctx: Ctx, date: string): Handled[] {
+  const zone = ctx.config.timezone;
+  const from = startOfDayIso(date, zone);
+  const to = startOfDayIso(shiftDate(date, 1), zone);
+  const replies = all<ItemRow>(
+    ctx.db,
+    `SELECT * FROM item WHERE kind IN ${REPLY_KINDS} AND auto IS NULL AND ignored IS NULL AND coalesce(state, '') <> 'sent'
+       AND ((closed_at >= ? AND closed_at < ?) OR (closed_at IS NULL AND needs_me = 0 AND state IN ${ANSWERED} AND changed_at >= ? AND changed_at < ?))
+     ORDER BY coalesce(closed_at, changed_at), id`,
+    from,
+    to,
+    from,
+    to,
+  ).map(
+    (i): Handled => ({
+      key: `item-${i.id}`,
+      at: i.closed_at ?? i.changed_at,
+      ticket: i.ticket_id,
+      kind: "reply",
+      text: itemLabel(i, MAX_TEXT),
+      ref: i.url ?? i.ref,
+      item: i,
+      draft: null,
+    }),
+  );
+  const sent = all<DraftRow>(
+    ctx.db,
+    "SELECT * FROM draft WHERE substr(posted_at, 1, 10) = ? AND internal = 0 ORDER BY posted_at, id",
+    date,
+  ).map(
+    (d): Handled => ({
+      key: `sent-${draftOwner(d)}-${d.label}`,
+      at: d.updated_at ?? d.posted_at ?? from,
+      ticket: d.ticket_id,
+      kind: "sent",
+      text: `sent "${d.label}"${d.channel ? ` · ${d.channel}` : ""}`,
+      ref: d.sent_ref,
+      item: null,
+      draft: d,
+    }),
+  );
+  return [...replies, ...sent].sort((a, b) => b.at.localeCompare(a.at));
+}
+
 function shownLines(lines: DayLine[], show: DayShow): DayLine[] {
   if (show === "all") return lines;
   const keep = show === "work" ? WORK_GROUPS : ATTENTION_GROUPS;

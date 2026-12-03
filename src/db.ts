@@ -4,7 +4,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { DEFAULTS, REVIEW_ASK, WORKSPACE } from "./config.ts";
 import { DocketError, nowIso, nowTs } from "./util.ts";
 
-export const SCHEMA_VERSION = "38";
+export const SCHEMA_VERSION = "39";
 
 export type Ticket = {
   id: string;
@@ -81,6 +81,7 @@ export type DraftRow = {
   updated_at: string | null;
   dropped_at: string | null;
 };
+export type ReplyRow = { id: number; item_id: number; at: string; author: string | null; text: string };
 export type CommentRow = { draft_id: number; pos: number; path: string; line: number; body: string };
 export type ItemRow = {
   id: number;
@@ -215,6 +216,10 @@ const ITEM_FOLD = `CREATE TABLE IF NOT EXISTS item_fold(ref TEXT PRIMARY KEY,
   item_id INTEGER NOT NULL REFERENCES item(id) ON DELETE CASCADE, url TEXT, seen_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS item_fold_item ON item_fold(item_id);`;
 
+const ITEM_REPLY = `CREATE TABLE IF NOT EXISTS item_reply(id INTEGER PRIMARY KEY,
+  item_id INTEGER NOT NULL REFERENCES item(id) ON DELETE CASCADE, at TEXT NOT NULL, author TEXT, text TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS item_reply_item ON item_reply(item_id, at);`;
+
 const FILE = `CREATE TABLE file(id INTEGER PRIMARY KEY, ticket_id TEXT NOT NULL, path TEXT NOT NULL,
   size INTEGER NOT NULL, modified TEXT NOT NULL, body TEXT NOT NULL, UNIQUE(ticket_id, path));
 ${ftsTable("file", "file_fts", "id", ["ticket_id", "path", "body"])}`;
@@ -253,6 +258,7 @@ CREATE TABLE item(id INTEGER PRIMARY KEY, source TEXT NOT NULL, ref TEXT NOT NUL
   away_now TEXT, away_link TEXT, paged_at TEXT, reminded_at TEXT, auto TEXT);
 CREATE INDEX item_ticket ON item(ticket_id);
 ${ITEM_FOLD}
+${ITEM_REPLY}
 CREATE TABLE wait(id INTEGER PRIMARY KEY, ticket_id TEXT NOT NULL, who TEXT NOT NULL, url TEXT NOT NULL,
   asked_at TEXT NOT NULL, ping_after TEXT, pinged_at TEXT, closed_at TEXT, reopened_at TEXT, dropped_at TEXT);
 ${STEP}
@@ -381,6 +387,7 @@ DELETE FROM meta WHERE key IN ('brief_at', 'brief_event') OR key LIKE 'look:%';`
     to: "38",
     sql: (db) => (hasColumn(db, "step", "description") ? "" : "ALTER TABLE step ADD COLUMN description TEXT;"),
   },
+  "38": { to: "39", sql: ITEM_REPLY },
 };
 
 function hasColumn(db: DatabaseSync, table: string, column: string): boolean {
