@@ -32,6 +32,7 @@ export type ItemInput = {
   context: string | null;
   body: string | null;
   detail: string | null;
+  handled: string | null;
 };
 
 export type Upsert = "new" | "changed" | "unchanged";
@@ -47,6 +48,7 @@ const MAX_LENGTH: Record<string, number> = {
   avatar: 2048,
   context: 8000,
   body: 8000,
+  handled: 120,
 };
 const INPUT_KEYS = [
   "source",
@@ -62,6 +64,7 @@ const INPUT_KEYS = [
   "context",
   "body",
   "detail",
+  "handled",
 ];
 
 export function itemByRef(db: DatabaseSync, ref: string): ItemRow | undefined {
@@ -247,6 +250,9 @@ const RECOVERY =
 const ALERT_WORDS =
   /\[[^\]]*\]|:[a-z0-9_+-]+:|\b(?:resolved|recovered|recovery|works again|back to normal|cancell?ed|ok|firing|triggered|alerting|alert|problem)\b/gi;
 
+const RESOLVED = "resolved";
+const ALERT_ONLY = "alert that needs nobody";
+
 export function recovers(title: string | null): boolean {
   return RECOVERY.test(title ?? "");
 }
@@ -267,7 +273,9 @@ function closeRecovered(ctx: Ctx, input: ItemInput, at: string): void {
     "SELECT * FROM item WHERE source = ? AND kind = 'alert' AND needs_me = 1 AND closed_at IS NULL AND ignored IS NULL",
     input.source,
   ).filter((i) => alertSubject(i.title) === subject);
-  const close = ctx.db.prepare("UPDATE item SET needs_me = 0, closed_at = ?, changed_at = ? WHERE id = ?");
+  const close = ctx.db.prepare(
+    `UPDATE item SET needs_me = 0, closed_at = ?, changed_at = ?, auto = '${RESOLVED}' WHERE id = ?`,
+  );
   for (const i of open) close.run(at, at, i.id);
 }
 
@@ -277,7 +285,8 @@ function writeItem(ctx: Ctx, given: ItemInput, withEvents: boolean): Upsert {
   const existing = itemByRef(db, given.ref);
   const recovered = given.kind === "alert" && recovers(given.title);
   if (recovered) closeRecovered(ctx, given, at);
-  const input = recovered && existing === undefined ? { ...given, needs_me: false } : given;
+  const handled = given.handled ?? (recovered && existing === undefined ? RESOLVED : null);
+  const input = handled === null ? given : { ...given, needs_me: false, handled };
   const ref = input.url ?? input.ref;
   if (!existing && one(db, "SELECT 1 FROM item_fold WHERE ref = ?", input.ref) !== undefined) return "unchanged";
   const head = existing ? undefined : foldInto(ctx, input, at);
@@ -296,8 +305,8 @@ function writeItem(ctx: Ctx, given: ItemInput, withEvents: boolean): Upsert {
     const reviewAsk = input.kind === "review_request" && ignored === null;
     if (withEvents && ticketId !== null && ignored === null) event(ctx, ticketId, `New ${describe(input)}`, ref);
     db.prepare(
-      `INSERT INTO item(source, ref, kind, title, url, state, author, avatar, ticket_id, needs_me, first_seen, changed_at, closed_at, ignored, body, detail, ask, review_ask)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO item(source, ref, kind, title, url, state, author, avatar, ticket_id, needs_me, first_seen, changed_at, closed_at, ignored, body, detail, ask, review_ask, auto)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       input.source,
       input.ref,
@@ -317,6 +326,7 @@ function writeItem(ctx: Ctx, given: ItemInput, withEvents: boolean): Upsert {
       input.detail,
       reviewAsk ? REVIEW_ASK : null,
       reviewAsk ? 1 : 0,
+      input.handled ?? (input.kind === "alert" && input.needs_me === false ? ALERT_ONLY : null),
     );
     return "new";
   }
@@ -337,6 +347,7 @@ function writeItem(ctx: Ctx, given: ItemInput, withEvents: boolean): Upsert {
         : matchTicket(ctx, [input.title, input.url, existing.title, existing.ref, input.context])),
     detached: input.ticket_id === null ? existing.detached : 0,
     needs_me: input.needs_me === null ? existing.needs_me : input.needs_me ? 1 : 0,
+    auto: input.handled ?? (input.needs_me === true ? null : existing.auto),
   };
   const fields = Object.keys(next) as (keyof typeof next)[];
   if (fields.every((f) => next[f] === existing[f])) return "unchanged";
@@ -438,6 +449,7 @@ export function parseItems(ctx: Ctx, input: string): ItemInput[] {
       context: text(line, "context", o.context),
       body: text(line, "body", o.body),
       detail: detailText(line, o.detail),
+      handled: text(line, "handled", o.handled),
     });
   }
   if (parsed.length === 0) throw new DocketError("no items on stdin (one JSON object per line)");
@@ -595,6 +607,7 @@ export function show(ctx: Ctx, key: string): Result {
     i.changed_at === i.first_seen ? null : `changed ${at(i.changed_at)}`,
     i.closed_at === null ? null : `${i.ignored === null ? "handled" : "dropped"} ${at(i.closed_at)}`,
     i.snoozed_until === null ? null : `later until ${at(i.snoozed_until)}`,
+    i.auto === null ? null : `handled automatically: ${i.auto}`,
     folded === null ? null : `×${folded.count}, last ${at(folded.last)}`,
   ].filter((p) => p !== null);
   const lines = [
@@ -653,6 +666,7 @@ export function link(ctx: Ctx, id: string, url: string, options: LinkOptions): R
       context: null,
       body: null,
       detail: null,
+      handled: null,
     },
     false,
   );

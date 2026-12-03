@@ -799,7 +799,12 @@ describe("linear", () => {
     answers.security = () => ({ code: 0, stdout: "lin_api_x\n", stderr: "" });
     await docket("wait", "ENG-42", "yui", "https://linear.app/acme/issue/ENG-42/sync-sessions#comment-1");
     const later = new Date(Date.now() + 60_000).toISOString();
-    const issue = { identifier: "ENG-42", title: "t", url: "https://linear.app/acme/issue/ENG-42" };
+    const issue = {
+      identifier: "ENG-42",
+      title: "t",
+      url: "https://linear.app/acme/issue/ENG-42",
+      assignee: { isMe: true },
+    };
     const reply = "https://linear.app/acme/issue/ENG-42#comment-5";
     httpAnswer = () => ({
       status: 200,
@@ -859,7 +864,12 @@ describe("linear", () => {
   test("new comments from others on my issues and tickets are Reply items on the ticket timeline", async () => {
     await docket("config", "fetch", '{"github":false,"linear":true}');
     answers.security = () => ({ code: 0, stdout: "lin_api_x\n", stderr: "" });
-    const issue = (id: string) => ({ identifier: id, title: "t", url: `https://linear.app/acme/issue/${id}` });
+    const issue = (id: string, isMe = true) => ({
+      identifier: id,
+      title: "t",
+      url: `https://linear.app/acme/issue/${id}`,
+      assignee: { isMe },
+    });
     const withComments = {
       data: {
         ...LINEAR.data,
@@ -882,6 +892,12 @@ describe("linear", () => {
               body: "repro attached",
               user: null,
               issue: issue("ENG-63"),
+            },
+            {
+              url: "https://linear.app/acme/issue/PLF-3793#comment-4",
+              body: "operation log: restarted",
+              user: { name: "Bo" },
+              issue: issue("PLF-3793", false),
             },
           ],
         },
@@ -907,8 +923,13 @@ describe("linear", () => {
       });
       return { status: 200, body: JSON.stringify(withComments) };
     };
-    assert.match(await docket("fetch"), /^linear: items: 6 new/);
+    assert.match(await docket("fetch"), /^linear: items: 7 new/);
     const needs = await itemsOf("--needs-me", "--source", "linear");
+    assert.doesNotMatch(needs, /operation log/);
+    assert.match(
+      await itemsOf("--source", "linear"),
+      /PLF-3793 Bo commented: operation log: restarted \| comment \| PLF-3793/,
+    );
     assert.match(
       needs,
       /linear\/message \| needs you \| ENG-42 Ana commented: rebased, please re-check \| comment \| ENG-42/,
@@ -923,7 +944,12 @@ describe("linear", () => {
   test("Linear's note that a comment thread is synced to Slack needs no one; its Slack thread joins the ticket", async () => {
     await docket("config", "fetch", '{"github":false,"linear":true}');
     answers.security = () => ({ code: 0, stdout: "lin_api_x\n", stderr: "" });
-    const issue = { identifier: "ENG-42", title: "Sync sessions", url: "https://linear.app/acme/issue/ENG-42" };
+    const issue = {
+      identifier: "ENG-42",
+      title: "Sync sessions",
+      url: "https://linear.app/acme/issue/ENG-42",
+      assignee: { isMe: true },
+    };
     const thread = "https://acme.slack.com/archives/C1/p1700000000000100";
     const comments = [
       {

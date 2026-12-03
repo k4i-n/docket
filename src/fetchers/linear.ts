@@ -8,6 +8,7 @@ import { keyCheck, keyWay } from "./keyed.ts";
 const FIRST_LOOK_MS = 2 * 86_400_000;
 const CLOSED_STATES = ["completed", "canceled"];
 const MAX_BODY = 4000;
+const OTHERS_COMMENT = "comment on someone else's issue";
 
 export const LINEAR_KEY: KeySpec = {
   source: "linear",
@@ -29,7 +30,7 @@ const QUERY = `query($since: DateTimeOrDuration!, $comments: CommentFilter!) {
     }
   }
   comments(filter: $comments, first: 50) {
-    nodes { url body createdAt user { name } issue { identifier title url } parent { url } }
+    nodes { url body createdAt user { name } issue { identifier title url assignee { isMe } } parent { url } }
   }
 }`;
 
@@ -40,7 +41,7 @@ type Issue = {
   url: string;
   updatedAt?: string;
   priorityLabel?: string;
-  assignee?: { name: string } | null;
+  assignee?: { name?: string; isMe?: boolean } | null;
   state?: { name: string; type: string };
 };
 type Note = {
@@ -70,7 +71,7 @@ function body(text: string | null | undefined): string | undefined {
 
 function issueDetail(i: Issue): string {
   const parts = [
-    i.assignee == null ? "unassigned" : `assigned to ${i.assignee.name}`,
+    i.assignee == null ? "unassigned" : `assigned to ${i.assignee.name ?? "someone"}`,
     i.priorityLabel === undefined || i.priorityLabel === "No priority" ? null : i.priorityLabel,
   ].filter((p) => p !== null);
   return parts.join(" · ");
@@ -185,6 +186,7 @@ async function fetchLinear(sys: System, ctx: Ctx, cursor: string | null): Promis
       continue;
     }
     const who = c.user?.name ?? "someone";
+    const theirs = c.issue.assignee?.isMe !== true;
     out.push({
       source: "linear",
       kind: "message",
@@ -194,7 +196,8 @@ async function fetchLinear(sys: System, ctx: Ctx, cursor: string | null): Promis
       body: body(c.body),
       author: who,
       state: "comment",
-      needs_me: true,
+      needs_me: !theirs,
+      ...(theirs ? { handled: OTHERS_COMMENT } : {}),
     });
   }
   const tracker = answer.data.issues.nodes

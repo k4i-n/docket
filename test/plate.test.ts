@@ -92,6 +92,21 @@ describe("plate", () => {
     assert.deepEqual(ids("fixpr"), ["item 2", "item 3"]);
   });
 
+  test("an item a source marks handled leaves the plate and keeps why; needing you again clears it", () => {
+    item({
+      source: "linear",
+      url: "https://linear.app/acme/issue/PLF-1#comment-1",
+      handled: "comment on someone else's issue",
+    });
+    item({ kind: "alert", source: "bo", ref: "fetch", title: "nightly backup took 2h", needs_me: false });
+    assert.deepEqual(ids("reply"), []);
+    assert.match(items.show(ctx(), "item 1").text, /handled automatically: comment on someone else's issue/);
+    assert.match(items.show(ctx(), "item 2").text, /handled automatically: alert that needs nobody/);
+    item({ source: "linear", url: "https://linear.app/acme/issue/PLF-1#comment-1", needs_me: true });
+    assert.deepEqual(ids("reply"), ["item 1"]);
+    assert.doesNotMatch(items.show(ctx(), "item 1").text, /handled automatically/);
+  });
+
   test("an alert that reports recovery clears the open alerts with its subject and needs nobody", () => {
     const alert = (n: number, title: string) =>
       item({ kind: "alert", url: `https://acme.slack.com/archives/C1/p${n}`, title });

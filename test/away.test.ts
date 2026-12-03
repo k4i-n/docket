@@ -581,6 +581,7 @@ describe("collapse and escaping", () => {
     away_link: null,
     paged_at: null,
     reminded_at: null,
+    auto: null,
     ...over,
   });
 
