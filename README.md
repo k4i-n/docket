@@ -24,7 +24,7 @@ docket service install        # macOS; elsewhere run docket serve under a superv
 
 `docket serve` is the only process that opens the database (`~/.docket/docket.db`); the CLI, the dashboard on `http://127.0.0.1:7420` and every agent go through it.
 
-For Claude Code, the plugin adds the 25 docket MCP tools, session hooks that show what is new on the plate, and the sync skill:
+For Claude Code, the plugin adds the 26 docket MCP tools, session hooks that show what is new on the plate, and the sync skill:
 
 ```
 /plugin install docket --marketplace k4i-n/docket
