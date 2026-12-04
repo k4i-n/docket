@@ -311,9 +311,11 @@ function moreMenu(key: string, items: string[]): string {
 
 function rail(n: Need, pinned: boolean, target: string | null, scope: string): string {
   const first =
-    n.undo === null
-      ? iconButton("ok", n.ok?.label ?? "Done", "e", n.ok?.data ?? null)
-      : iconButton("undo", "Undo", "u", n.undo);
+    n.undo !== null
+      ? iconButton("undo", "Undo", "u", n.undo)
+      : n.ok === null
+        ? `<span class="ic ic-ok" aria-hidden="true"></span>`
+        : iconButton("ok", n.ok.label, "e", n.ok.data);
   const later = n.later;
   const items = [
     ...(n.pin === false
@@ -628,7 +630,7 @@ function sendNeed(ctx: Ctx, d: DraftRow): Need {
     body: d.body,
     text: d.sent_text ?? d.body,
     ...more,
-    ask: askChips("", [verdictPill(d), draftButtons(d, "chip-btn", false), oneLine ? "" : noLink]),
+    ask: askChips("", [verdictPill(d), oneLine ? "" : noLink]),
     ticket: d.ticket_id,
     href: url,
     dim: later ? `send ${when(ctx, d.send_at ?? now)}` : null,
@@ -704,6 +706,8 @@ function itemNeed(ctx: Ctx, i: ItemRow): Need {
   const url = folded?.url ?? i.url ?? (/^https?:/.test(i.ref) ? i.ref : null);
   const drafts = itemDrafts(ctx, i, dim === null);
   const draft = drafts.length === 1 ? drafts[0] : undefined;
+  const sendable = draft?.status === "draft" && draft.match_ref === null ? draft : undefined;
+  const asking = i.review_ask === 1 && i.ask !== null && i.ask_answer === null;
   const ws = i.source === "slack" ? workspace(ctx, url) : null;
   const source = [
     slackParts(i)?.where ?? githubRef(url) ?? i.source,
@@ -727,11 +731,16 @@ function itemNeed(ctx: Ctx, i: ItemRow): Need {
     ...(oneLine ? { oneLine: sourceText([...source, ...drafts.map((d) => `draft ${d.label}`)]) } : {}),
     ...threadText(ctx, i),
     ...draftMore(ctx, drafts, true),
-    ask: itemAsk(ctx, i) + draftChips(ctx, drafts, !oneLine),
+    ask: itemAsk(ctx, i) + draftChips(ctx, drafts, !oneLine, sendable === undefined),
     ticket: i.ticket_id,
     href: url,
     dim,
-    ok: { label: "Done", data: { act: "item-done", id: i.id } },
+    ok:
+      sendable !== undefined
+        ? { label: "Sent", data: { act: "sent", ticket: draftOwner(sendable), label: sendable.label } }
+        : asking
+          ? null
+          : { label: "Done", data: { act: "item-done", id: i.id } },
     undo: dim === null ? null : { act: itemUndo(i), id: i.id },
     later: dim === null ? { act: "item-snooze", data: { id: i.id } } : null,
     text: draft === undefined ? i.body?.trim() || itemTitle(i) : (draft.sent_text ?? draft.body),
@@ -973,15 +982,16 @@ function openRows(open: number): string {
   return open === 0 ? `<li class="empty" data-tab-panel="open">—</li>` : "";
 }
 
-function draftButtons(d: DraftRow, cls = "", copy = true): string {
+function draftButtons(d: DraftRow, cls = "", copy = true, mark = true): string {
   const which = { ticket: draftOwner(d), label: d.label };
-  const mark =
-    d.status === "draft"
+  const done = !mark
+    ? ""
+    : d.status === "draft"
       ? button("Sent", { act: "sent", ...which }, { cls: `${cls} primary`.trim(), disabled: d.match_ref !== null })
       : d.status === "dropped"
         ? ""
         : button("Not sent", { act: "draft-unsent", ...which }, { cls });
-  return `${copy ? copyButton(d.sent_text ?? d.body, null) : ""}${mark}`;
+  return `${copy ? copyButton(d.sent_text ?? d.body, null) : ""}${done}`;
 }
 
 const VERDICT: Record<string, { word: string; tone: Tone }> = {
@@ -1060,7 +1070,7 @@ function draftMore(ctx: Ctx, drafts: DraftRow[], withBody: boolean): { drafts?: 
   return html === "" ? {} : { drafts: html };
 }
 
-function draftChips(ctx: Ctx, drafts: DraftRow[], labels: boolean): string {
+function draftChips(ctx: Ctx, drafts: DraftRow[], labels: boolean, mark: boolean): string {
   if (drafts.length === 0) return "";
   return drafts
     .map((d) =>
@@ -1069,7 +1079,7 @@ function draftChips(ctx: Ctx, drafts: DraftRow[], labels: boolean): string {
           ? `<a class="chip tone-${d.status === "draft" ? "teal" : "grey"}" href="${esc(draftHref(d))}" title="draft">${line(ctx, d.label, 40)}</a>`
           : "",
         verdictPill(d),
-        draftButtons(d, "chip-btn", drafts.length > 1),
+        draftButtons(d, "chip-btn", drafts.length > 1, mark),
       ]),
     )
     .join("");

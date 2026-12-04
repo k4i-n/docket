@@ -3011,7 +3011,8 @@ kbd {
   display: flex;
   margin-left: 8px;
 }
-span.ic-copy {
+span.ic-copy,
+span.ic-ok {
   visibility: hidden;
 }
 .ic-copy.copied {

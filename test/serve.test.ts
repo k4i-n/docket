@@ -365,10 +365,12 @@ describe("serve", () => {
     for (const row of rows) {
       assert.match(
         row,
-        /<span class="rail">(?:<button type="button" class="ic ic-copy"[^>]*>[\s\S]*?<\/button>|<span class="ic ic-copy" aria-hidden="true"><\/span>)<button[^>]*class="ic ic-(ok|undo)"[^>]*>[\s\S]*?<\/button><details class="menu"[^>]*><summary class="ic ic-more"/,
+        /<span class="rail">(?:<button type="button" class="ic ic-copy"[^>]*>[\s\S]*?<\/button>|<span class="ic ic-copy" aria-hidden="true"><\/span>)(?:<button[^>]*class="ic ic-(ok|undo)"[^>]*>[\s\S]*?<\/button>|<span class="ic ic-ok" aria-hidden="true"><\/span>)<details class="menu"[^>]*><summary class="ic ic-more"/,
       );
       assert.match(row, /data-act="pin"/);
     }
+    const gate = rows.find((r) => r.includes('data-act="gate"')) ?? "";
+    assert.match(gate, /<span class="ic ic-ok" aria-hidden="true"><\/span>/);
     const alert = rows.find((r) => r.includes("item-snooze")) ?? "";
     assert.match(
       alert,
@@ -724,7 +726,11 @@ describe("serve", () => {
       /<span class="rail"><button type="button" class="ic ic-copy"[^>]*data-copy="a long body" data-hotkey="t">/,
     );
     assert.doesNotMatch(row, />Copy</);
-    assert.match(row, /class="chip-btn primary" data-act="sent" data-ticket="ENG-7" data-label="ask ops">Sent</);
+    assert.match(
+      row,
+      /class="ic ic-ok" title="Sent · e" aria-label="Sent" data-act="sent" data-ticket="ENG-7" data-label="ask ops"/,
+    );
+    assert.doesNotMatch(row, /class="chip-btn[^"]*"[^>]*data-act="sent"/);
     await docket(
       ["item", "put", "--stdin"],
       JSON.stringify({
@@ -740,6 +746,12 @@ describe("serve", () => {
       /<li[^>]*data-key="l-item-\d+"[^>]*>\s*<span class="n-caret"><\/span>(?:(?!<\/li>)[\s\S])*>Plain</.exec(after);
     assert.ok(plain);
     assert.doesNotMatch(plain[0], /data-fold-key/);
+    const asking = needRows(listBody(after)).find((r) => r.includes(">Plain<")) ?? "";
+    assert.match(
+      asking,
+      /Review this\?[\s\S]*?<span class="ic ic-ok" aria-hidden="true"><\/span>|<span class="ic ic-ok" aria-hidden="true"><\/span>[\s\S]*?Review this\?/,
+    );
+    assert.doesNotMatch(asking, /data-act="item-done"/);
   });
 
   test("ticket priority shows as bars before the id, urgent as a filled mark, none as an empty slot", async () => {
@@ -813,7 +825,7 @@ describe("serve", () => {
     assert.match((await home()).reply, /data-key="l-send-ENG-7-tell qa"/);
   });
 
-  test("an item row shows its open drafts with Copy and Sent, on the home list and on its ticket page", async () => {
+  test("an item row with one open draft has ✓ Sent, on the home list and on its ticket page", async () => {
     const pr = "https://github.com/acme/web/pull/140";
     await docket(
       ["item", "put", "--stdin"],
@@ -832,11 +844,14 @@ describe("serve", () => {
     assert.doesNotMatch(row, />Copy</);
     assert.match(
       row,
-      new RegExp(`class="chip-btn primary" data-act="sent" data-ticket="${pr}" data-label="review">Sent<`),
+      new RegExp(
+        `class="ic ic-ok" title="Sent · e" aria-label="Sent" data-act="sent" data-ticket="${pr}" data-label="review"`,
+      ),
     );
+    assert.doesNotMatch(row, /class="chip-btn[^"]*"[^>]*data-act="sent"/);
     assert.match(row, /<div class="n-body n-draft md"><p>LGTM<\/p><\/div>/);
     assert.doesNotMatch(home, new RegExp(`data-key="l-send-${pr}`));
-    assert.equal([...home.matchAll(/class="chip-btn primary" data-act="sent"[^>]*data-label="review"/g)].length, 1);
+    assert.equal([...home.matchAll(/class="ic ic-ok"[^>]*data-act="sent"[^>]*data-label="review"/g)].length, 1);
     const needs = (html: string) => Number(/data-needs-count="(\d+)"/.exec(html)?.[1]);
     const id = /data-key="l-item-(\d+)"/.exec(row)?.[1] ?? "";
 
@@ -847,7 +862,7 @@ describe("serve", () => {
       reply,
       new RegExp(`data-key="l-send-${pr}-review"[\\s\\S]*?<span class="need-sub">acme/web#140</span>`),
     );
-    assert.equal([...snoozed.matchAll(/class="chip-btn primary" data-act="sent"[^>]*data-label="review"/g)].length, 1);
+    assert.equal([...snoozed.matchAll(/class="ic ic-ok"[^>]*data-act="sent"[^>]*data-label="review"/g)].length, 1);
     assert.equal(needs(snoozed), needs(home));
     assert.equal((await call("POST", `/items/${id}/reopen`, {})).status, 200);
 
