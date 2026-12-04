@@ -550,6 +550,28 @@ describe("items", () => {
     assert.match(shown, /item \d+ {2}acme\/web commit b489328$/m);
     assert.match(shown, /item \d+ {2}acme\/web commits on main$/m);
   });
+  test("a Slack reply takes the ticket its thread is already on", async () => {
+    await imported();
+    const root = "https://acme.slack.com/archives/C1/p1796395040143549";
+    const reply = "https://acme.slack.com/archives/C1/p1796397338936129?thread_ts=1796395040.143549&cid=C1";
+    const other = "https://acme.slack.com/archives/C1/p1796397338936130?thread_ts=1796300000.000001&cid=C1";
+    await ok("log", "ENG-7", "--ref", root);
+    stdin = [reply, other]
+      .map((url) => JSON.stringify({ source: "slack", kind: "message", url, title: "hi", needs_me: true }))
+      .join("\n");
+    await ok("item", "put", "--stdin");
+    assert.deepEqual(
+      sql<{ url: string; ticket_id: string | null }>(
+        "SELECT url, ticket_id FROM item WHERE source = 'slack' ORDER BY id",
+      ),
+      [
+        { url: root, ticket_id: "ENG-7" },
+        { url: reply, ticket_id: "ENG-7" },
+        { url: other, ticket_id: null },
+      ],
+    );
+  });
+
   test("item put stores a sync delta once, matches tickets by id and logs new and changed items", async () => {
     await imported();
     const review = "https://github.com/acme/web/pull/130";

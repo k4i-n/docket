@@ -153,6 +153,25 @@ function matchTicket(ctx: Ctx, texts: (string | null)[]): string | null {
   return null;
 }
 
+const SLACK_REPLY = /^(https:\/\/[^/]+\/archives\/[A-Z0-9]+\/)p\d+\?(?:.*&)?thread_ts=(\d+)\.(\d+)/;
+
+function byThread(ctx: Ctx, url: string | null): string | null {
+  const m = SLACK_REPLY.exec(url ?? "");
+  if (m === null) return null;
+  const [, channel, sec, frac] = m as unknown as [string, string, string, string];
+  return (
+    one<{ ticket_id: string }>(
+      ctx.db,
+      `SELECT ticket_id FROM item WHERE ticket_id IS NOT NULL
+         AND (ref = ?1 OR url = ?1 OR (instr(url, ?2) = 1 AND instr(url, ?3) > 0))
+       ORDER BY changed_at DESC LIMIT 1`,
+      `${channel}p${sec}${frac}`,
+      channel,
+      `thread_ts=${sec}.${frac}`,
+    )?.ticket_id ?? null
+  );
+}
+
 function byRule(ctx: Ctx, i: Pick<ItemInput, "source" | "kind" | "title" | "author">): string | null {
   const id = recurringTicket(ctx.config.recurring, i);
   if (id === null) return null;
@@ -346,7 +365,10 @@ function writeItem(ctx: Ctx, given: ItemInput, withEvents: boolean): Upsert {
   if (!existing) {
     const ignored = repoExcluded(ctx.config, input) ? "repo" : null;
     const ticketId =
-      input.ticket_id ?? matchTicket(ctx, [input.title, input.url, input.ref, input.context]) ?? byRule(ctx, input);
+      input.ticket_id ??
+      matchTicket(ctx, [input.title, input.url, input.ref, input.context]) ??
+      byThread(ctx, input.url) ??
+      byRule(ctx, input);
     const reviewAsk = input.kind === "review_request" && ignored === null;
     if (withEvents && ticketId !== null && ignored === null) event(ctx, ticketId, `New ${describe(input)}`, ref);
     const made = db
@@ -393,6 +415,7 @@ function writeItem(ctx: Ctx, given: ItemInput, withEvents: boolean): Upsert {
       (existing.detached
         ? null
         : (matchTicket(ctx, [input.title, input.url, existing.title, existing.ref, input.context]) ??
+          byThread(ctx, input.url ?? existing.url) ??
           byRule(ctx, {
             ...existing,
             ...input,
