@@ -2497,7 +2497,7 @@ describe("home panes", () => {
     );
   });
 
-  test("an unplaced item opens in the right pane; its row and every inbox item row offer Attach to… and Drop in ⋯", async () => {
+  test("an unplaced item opens in the right pane; unplaced rows offer Attach to… and Drop in ⋯, attached rows Detach", async () => {
     await docket(
       ["item", "put", "--stdin"],
       [
@@ -2552,7 +2552,9 @@ describe("home panes", () => {
       attached,
       /<h1>placed one<\/h1><span class="pill tone-blue">ENG-7<\/span><\/div><ul class="rows needs-list">/,
     );
-    assert.doesNotMatch(attached, /place-actions|class="why"/);
+    assert.doesNotMatch(attached, /place-actions|class="why"|data-act="item-attach"/);
+    assert.match(attached, new RegExp(`data-act="item-detach" data-id="${placed}" data-ticket="ENG-7">`));
+    assert.ok(!keyRow(listBody(home.html), `l-item-${placed}`).includes('data-act="item-attach"'));
   });
 
   test("search with a ticket returns only that ticket's hits", async () => {

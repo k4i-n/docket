@@ -733,12 +733,12 @@ function itemNeed(ctx: Ctx, i: ItemRow): Need {
     undo: dim === null ? null : { act: itemUndo(i), id: i.id },
     later: dim === null ? { act: "item-snooze", data: { id: i.id } } : null,
     text: i.body?.trim() || itemTitle(i),
-    ...(i.ignored === null
-      ? {
-          drop: { act: "item-ignore", id: i.id },
-          attach: { act: "item-attach", id: i.id, title: itemTitle(i), ask: "Attach to ticket", pick: "ticket" },
-        }
-      : {}),
+    ...(i.ignored === null ? { drop: { act: "item-ignore", id: i.id } } : {}),
+    ...(i.ticket_id !== null
+      ? { detach: { id: i.id, ticket: i.ticket_id } }
+      : i.ignored === null
+        ? { attach: { act: "item-attach", id: i.id, title: itemTitle(i), ask: "Attach to ticket", pick: "ticket" } }
+        : {}),
     stamps: stamps(ctx, [
       ["seen", i.first_seen],
       [i.ignored !== null ? "dropped" : "done", i.closed_at],
@@ -1877,7 +1877,6 @@ export function ticketPane(ctx: Ctx, id: string): string {
           ...n,
           ticket: null,
           showStamps: true,
-          ...(n.key.startsWith("item-") ? { detach: { id: Number(n.key.slice(5)), ticket: t.id } } : {}),
         },
         pinned.has(n.key),
       ),
