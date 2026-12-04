@@ -349,12 +349,7 @@ function rail(n: Need, pinned: boolean, target: string | null, scope: string): s
 
 function laterMenu(later: Later): string {
   const choices = LATER_CHOICES[later.act].map((f) =>
-    menuItem(
-      "later",
-      LATER_TEXT[later.act][f] ?? f,
-      { act: later.act, ...later.data, for: f, ...(f === "tomorrow" ? { hotkey: "s" } : {}) },
-      f === "tomorrow" ? "s" : "",
-    ),
+    menuItem("later", LATER_TEXT[later.act][f] ?? f, { act: later.act, ...later.data, for: f }),
   );
   return `<details class="submenu"><summary>${svg("later")}<span>Later</span></summary><div class="submenu-items">${choices.join("")}</div></details>`;
 }
@@ -2256,7 +2251,6 @@ export function settingsBody(
     ["Enter", "open its ticket"],
     ["o", "open its link"],
     ["e", "done, answered"],
-    ["s", "later: snooze or remind tomorrow"],
     ["y / n", "yes / no"],
     ["p", "pin to top"],
     ["c / C", "copy id / link"],

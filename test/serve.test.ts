@@ -376,7 +376,8 @@ describe("serve", () => {
       alert,
       /<details class="submenu"><summary><svg[^>]*>[\s\S]*?<\/svg><span>Later<\/span><\/summary><div class="submenu-items"><button type="button" data-act="item-snooze"[^>]*data-for="1h">/,
     );
-    assert.match(alert, /data-for="tomorrow" data-hotkey="s"/);
+    assert.match(alert, /data-act="item-snooze"[^>]*data-for="tomorrow">/);
+    assert.doesNotMatch(alert, /data-hotkey="s"/);
     const keyOf = (row: string | undefined) => /data-key="l-([^"]+)"/.exec(row ?? "")?.[1] ?? "";
     const last = keyOf(rows.at(-1));
     assert.notEqual(keyOf(rows[0]), last);

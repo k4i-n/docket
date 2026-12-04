@@ -1418,7 +1418,7 @@ document.addEventListener("keydown", (e) => {
   else if ((e.key === "Enter" || e.key === "o") && li) openHref(li.dataset.href, true);
   else if (e.key === " " && li?.dataset.foldKey && !li.contains(e.target.closest("button, a, summary")))
     toggleFolded(li);
-  else if (["e", "s", "y", "n", "p"].includes(e.key) && li) {
+  else if (["e", "y", "n", "p"].includes(e.key) && li) {
     const b = li.querySelector(`button[data-hotkey="${e.key}"]:not(:disabled)`);
     if (b) act(b);
   } else if (["c", "C", "t"].includes(e.key) && li) {
