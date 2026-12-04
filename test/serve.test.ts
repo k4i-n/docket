@@ -2389,7 +2389,7 @@ describe("home panes", () => {
     assert.match(shown(picked.html), / data-ticket="ENG-42"$/);
     assert.match(
       rightPane(picked.html),
-      /<article class="tpane" data-ticket="ENG-42"><div class="page-head">[\s\S]*?<h1>Sync login sessions across devices<\/h1>/,
+      /<article class="tpane" data-ticket="ENG-42"><div class="page-head">[\s\S]*?<span class="tid">ENG-42<\/span><h1>Sync login sessions across devices<\/h1>/,
     );
     assert.match(shown((await page("/?t=NOPE-1&part=1")).html), / data-ticket="ENG-7"$/);
 

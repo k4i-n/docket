@@ -1808,7 +1808,7 @@ export function ticketPane(ctx: Ctx, id: string): string {
   const dir = recurring
     ? pill("Recurring", "violet")
     : pill(DIR_LABEL[t.dir ?? ""] ?? t.dir ?? "", DIR_TONE[t.dir ?? ""] ?? "grey");
-  const head = `<div class="page-head">${priorityMark(t.tracker_priority)}${ticketLink(t.id)}<h1>${line(ctx, t.title ?? "")}</h1>${ticketMenu}${dir}${trackerPill(t)}</div>`;
+  const head = `<div class="page-head">${priorityMark(t.tracker_priority)}<span class="tid">${esc(t.id)}</span><h1>${line(ctx, t.title ?? "")}</h1>${ticketMenu}${dir}${trackerPill(t)}</div>`;
   const rules = ctx.config.recurring.filter((r) => r.ticket === t.id).map(ruleText);
   const fields = `${field(ctx, "Status", t.status)}${asks(t.gate) ? field(ctx, "Approve?", t.gate, "amber") : field(ctx, "Rule", t.gate)}${recurring && rules.length > 0 ? field(ctx, "Places", rules.join("; ")) : ""}${field(ctx, "Repo", [t.repo, t.branch].filter(Boolean).join(" · "))}${field(ctx, "Owner", t.owner)}`;
   const own = needs(ctx, [t]).filter(
