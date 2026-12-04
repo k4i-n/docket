@@ -1654,7 +1654,7 @@ function handledTile(ctx: Ctx, first: string, last: string, before: { first: str
   });
   const end = busy.at(-1)?.b === buckets.at(-1) ? "today" : (busy.at(-1)?.b.label ?? "today");
   const slices: Slice[] = totals.toReversed().map((k) => ({ label: k.label, value: k.n, tone: k.tone }));
-  return `<div class="tile"><div class="tile-head"><span class="tile-title">Handled</span>${delta(total, previous)}</div><div class="hero">${total}</div>${legend(slices)}${lines(points, ["grey"], end)}</div>`;
+  return `<div class="tile"><div class="tile-head"><span class="tile-title">Handled</span>${delta(total, previous)}</div><div class="hero">${total}</div>${legend(slices)}${lines(points, ["accent"], end)}</div>`;
 }
 
 function overviewSection(ctx: Ctx): string {

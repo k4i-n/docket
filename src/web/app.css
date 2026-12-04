@@ -87,6 +87,9 @@
 .tone-grey {
   --tone: var(--grey);
 }
+.tone-accent {
+  --tone: var(--accent);
+}
 .tone-text-amber {
   color: var(--amber);
 }
