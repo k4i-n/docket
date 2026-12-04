@@ -1171,13 +1171,24 @@ function ticketsSection(ctx: Ctx, tickets: Ticket[], needing: Map<string, Need[]
     })),
     { name: "done", label: "Done", tickets: recentlyDone(ctx) },
   ];
-  const tabs = tabBar(
-    "tickets",
-    groups.map((g) => ({ name: g.name, label: g.label, count: g.tickets.length })),
-  );
+  const unplaced = unplacedItems(ctx);
+  const tabs = tabBar("tickets", [
+    ...groups.map((g) => ({ name: g.name, label: g.label, count: g.tickets.length })),
+    { name: "unplaced", label: "Unplaced", count: unplaced.length },
+  ]);
   const grouped = isGrouped(ctx.config.ticketGroups, tickets);
   const lists = groups.map((g, i) => ticketList(ctx, g, i === 0, needing, grouped)).join("");
-  return `<div class="tickets"><div class="sec-head">${tabs}</div>${lists}</div>`;
+  const rows = unplaced.map((i) => listRow(ctx, "tickets", itemNeed(ctx, i), false)).join("");
+  return `<div class="tickets"><div class="sec-head">${tabs}</div>${lists}<ul class="rows needs-list" data-tab-panel="unplaced" hidden>${rows || `<li class="empty">—</li>`}</ul></div>`;
+}
+
+function unplacedItems(ctx: Ctx): ItemRow[] {
+  const { from } = span(ctx.config.horizon, ctx.now, ctx.config.timezone);
+  return all<ItemRow>(
+    ctx.db,
+    "SELECT * FROM item WHERE ticket_id IS NULL AND needs_me = 1 AND ignored IS NULL AND (closed_at IS NULL OR closed_at >= ?) ORDER BY closed_at IS NOT NULL, coalesce(closed_at, first_seen) DESC",
+    from,
+  );
 }
 
 function dayLabel(date: string): string {
