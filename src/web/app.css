@@ -464,7 +464,7 @@ a.chip:hover {
   grid-area: main;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 6px;
   min-width: 0;
 }
 .need-title {

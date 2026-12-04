@@ -797,7 +797,8 @@ function waitNeed(ctx: Ctx, w: WaitRow): Need {
 function needRow(ctx: Ctx, n: Need, pinned: boolean, showVerb: boolean | "inline" = true, scope = ""): string {
   const target = n.href === null ? null : appHref(ctx, n.href).href;
   const href = target === null ? "" : ` data-href="${esc(target)}"`;
-  const oneLine = n.oneLine !== undefined;
+  const question = n.question ?? "";
+  const oneLine = n.oneLine !== undefined && question === "";
   const dimLabel = n.dim === null ? "" : `<span class="dim-label">${esc(n.dim)}</span>`;
   const finished = n.dim !== null && ["done", "answered", "dropped", "yes", "no"].includes(n.dim);
   const pin = pinned ? `<span class="pinmark" title="Pinned">${svg("pin")}</span>` : "";
@@ -813,15 +814,13 @@ function needRow(ctx: Ctx, n: Need, pinned: boolean, showVerb: boolean | "inline
   const hover = n.oneLine ? ` title="${esc(n.oneLine)}"` : "";
   const shownStamps = n.showStamps === true ? stampSpan(n.stamps ?? "") : "";
   const subText = [dimLabel, n.sub, shownStamps].filter((part) => part !== "").join(" · ");
-  const question = n.question ?? "";
   const subBody =
     n.id?.shown || question !== ""
       ? `<span class="sub-text">${subText}</span>${n.id?.shown ? `<span class="row-id">${esc(n.id.shown)}</span>` : ""}${question}`
       : subText;
   const sub = oneLine ? "" : `<span class="need-sub">${subBody}</span>`;
   const main = `<span class="need-main"${hover}><span class="need-line">${pin}${verb}${n.title}${oneLine ? dimLabel + shownStamps : ""}</span>${sub}</span>`;
-  const asks = oneLine ? question + n.ask : n.ask;
-  const ask = asks === "" ? "" : `<div class="n-ask">${asks}</div>`;
+  const ask = n.ask === "" ? "" : `<div class="n-ask">${n.ask}</div>`;
   const body = n.body === undefined ? "" : `<div class="n-body md">${markdown(ctx, n.body)}</div>`;
   const more = folds && body + (n.drafts ?? "") !== "" ? `<div class="n-more">${body}${n.drafts ?? ""}</div>` : "";
   const ws = n.ws === undefined ? "" : ` data-ws="${esc(n.ws)}"`;

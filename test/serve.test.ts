@@ -920,6 +920,10 @@ describe("serve", () => {
       /<span class="ask"><span>Retry first\?<\/span><button[^>]*data-act="item-answer"[^>]*data-answer="yes"/,
     );
     const id = /data-key="l-item-(\d+)"/.exec(await row())?.[1] ?? "";
+    for (const r of [await row(), await row(`/?item=${id}&part=1`)]) {
+      assert.match(r, /<span class="need-sub">[\s\S]*?<span class="ask"><span>Retry first\?<\/span>/);
+      assert.doesNotMatch(r, /one-line|class="n-ask"/);
+    }
     const answered = await fetch(`${server.url}/api/v1/items/${id}/answer`, {
       method: "POST",
       headers: { authorization: `Bearer ${server.token}`, "x-docket-actor": "human" },
@@ -969,7 +973,7 @@ describe("serve", () => {
     const queuedHome = await home();
     assert.equal(queuedHome.row, "");
     const queued = await pane();
-    assert.match(queued, new RegExp(`class="need tone-[a-z]+ one-line is-dim" data-key="item-${id}"`));
+    assert.match(queued, new RegExp(`class="need tone-[a-z]+ is-dim" data-key="item-${id}"`));
     assert.match(queued, /<span class="dim-label">Yes · queued<\/span>/);
     assert.equal(queuedHome.needs, before.needs - 1);
 
@@ -1465,11 +1469,11 @@ describe("serve", () => {
         needs_me: true,
       }),
     );
-    await docket(["ask", url, "Reply", "today?"]);
+    await docket(["draft", url, "reply", "--stdin"], "on it");
     await docket(["attach", url, "ENG-7"]);
     const html = await (await fetch(`${server.url}/t/ENG-7?part=1`)).text();
     const row = /<li class="need[^"]*one-line[^"]*" data-key="item-\d+"[\s\S]*?<\/li>/.exec(html)?.[0] ?? "";
-    assert.match(row, /<span class="need-main" title="slack · beta · yui"><span class="need-line">/);
+    assert.match(row, /<span class="need-main" title="slack · beta · yui · draft reply"><span class="need-line">/);
     assert.doesNotMatch(row, /Slack rows">beta<\/button> · yui">/);
   });
 
