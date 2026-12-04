@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { AwayState } from "./away.ts";
 import type { Backup, BackupState } from "./backup.ts";
-import { bar, bars, half, legend, lines, percent, ring, type Slice, stack } from "./charts.ts";
+import { bar, bars, donut, legend, lines, percent, ring, type Slice } from "./charts.ts";
 import { asks, byOrder, type Ctx, draftHref, getDraft, letters, openTickets, recentlyDone } from "./commands.ts";
 import {
   type Config,
@@ -792,24 +792,15 @@ function needCounts(list: Need[]): Map<string, Need[]> {
   return byTicket;
 }
 
-function progressView(style: string, done: number, total: number, big: boolean): string {
+function progressView(done: number, total: number, big: boolean): string {
   const pct = percent(done, total);
   const complete = total > 0 && done === total;
-  const graphic =
-    style === "bar"
-      ? bar(pct)
-      : style === "half"
-        ? big
-          ? half(pct, 112, 10, complete)
-          : half(pct, 30, 4, complete)
-        : big
-          ? ring(pct, 56, 6, complete)
-          : ring(pct, 20, 3.5, complete);
+  const graphic = big ? bar(pct) : ring(pct, 20, 3.5, complete);
   const text =
     total === 0
       ? `<span class="frac">–</span>`
-      : `<span class="pct">${pct}%</span><span class="frac">${done}/${total}</span>`;
-  return `<span class="t-progress style-${esc(style)}${big ? " big" : ""}${complete ? " complete" : ""}">${graphic}<span class="p-text">${text}</span></span>`;
+      : `<span class="pct">${pct}%</span><span class="chip tone-grey steps-n">${done}/${total}</span>`;
+  return `<span class="t-progress${big ? " big" : ""}${complete ? " complete" : ""}">${graphic}<span class="p-text">${text}</span></span>`;
 }
 
 function delta(now: number, before: number): string {
@@ -916,7 +907,7 @@ ${recurringMeta(ctx, t, open)}
     : ` draggable="true" data-dir="${esc(t.dir ?? "")}"${place === undefined ? "" : ` data-place="${place}"`}`;
   return `<li class="ticket${done ? " is-closed" : ""}" data-key="t-${esc(t.id)}" data-id="${esc(t.id)}" data-href="/t/${encodeURIComponent(t.id)}" data-open="${esc(homeHref("tickets", { ticket: t.id }))}"${drag}>
 <div class="t-top">${priorityMark(t.tracker_priority)}${ticketLink(t.id)}<span class="t-title">${line(ctx, t.title ?? "")}</span>${needPill(needing)}${pill(DIR_LABEL[t.dir ?? ""] ?? t.dir ?? "", DIR_TONE[t.dir ?? ""] ?? "grey")}</div>
-<div class="t-meta">${progressView(ctx.config.progressStyle, p.done, p.total, false)}<span class="t-next">${line(ctx, next || "–", 160)}</span><span class="chips">${chips}</span></div>
+<div class="t-meta">${progressView(p.done, p.total, false)}<span class="t-next">${line(ctx, next || "–", 160)}</span><span class="chips">${chips}</span></div>
 </li>`;
 }
 
@@ -1604,8 +1595,8 @@ function needsTile(ctx: Ctx): string {
   const note =
     oldest === undefined
       ? ""
-      : `<a class="tile-note" href="${esc(homeHref("inbox", { ticket: oldest.ticket, row: oldest.key }))}">oldest ${esc(ago(ctx, oldest.since))} · ${esc(cut(oldest.text, 80))}</a>`;
-  return `<div class="tile"><div class="tile-head"><span class="tile-title">Inbox</span>${fresh > 0 ? `<span class="delta new">+${fresh} today</span>` : ""}</div><div class="hero">${p.need}</div>${stack(slices)}${legend(slices)}${note}</div>`;
+      : `<a class="tile-note" href="${esc(homeHref("inbox", { ticket: oldest.ticket, row: oldest.key }))}">oldest ${esc(ago(ctx, oldest.since))} · ${esc(cut(oldest.text, 160))}</a>`;
+  return `<div class="tile"><div class="tile-head"><span class="tile-title">Inbox</span>${fresh > 0 ? `<span class="delta new">+${fresh} today</span>` : ""}</div><div class="donut-row">${donut(slices, p.need, 96, 12)}${legend(slices)}</div>${note}</div>`;
 }
 
 function periodDays(ctx: Ctx): { first: string; last: string; before: { first: string; last: string } | null } {
@@ -1814,7 +1805,7 @@ export function ticketPane(ctx: Ctx, id: string): string {
   const stepList =
     steps.length === 0
       ? empty()
-      : `${progressView(ctx.config.progressStyle, p.done, p.total, true)}<ol class="steps">${steps
+      : `${progressView(p.done, p.total, true)}<ol class="steps">${steps
           .map((s) => stepRow(ctx, t.id, s, place.at.get(s.n)))
           .join("")}${openRows(openSteps)}</ol>`;
   const stepsBlock =
@@ -2214,13 +2205,13 @@ ${section(
   "set-sec",
 )}
 ${section("Away", null, awayRows(ctx, away), "set-sec")}
+${db.phones === null ? "" : section("Phone", null, row("Phones", phoneRow(ctx, db.phones)), "set-sec")}
 ${section(
   "Database",
   null,
   row("Path", `<code class="path">${esc(db.path)}</code>${button("Copy", { copy: db.path })}`) +
     row("Size", esc(size(db.size))) +
     row("Schema", `v${esc(db.schema)}`) +
-    (db.phones === null ? "" : row("Phone", phoneRow(ctx, db.phones))) +
     row("Backup", toggle("autoBackup", c.autoBackup)) +
     row("Every", intervalSlider("backupEvery", c.backupEvery), !c.autoBackup) +
     row(
@@ -2267,27 +2258,7 @@ ${section(
       ["dark", "Dark"],
     ]),
   ) +
-    row(
-      "Time zone",
-      `<input class="text" data-config-input="timezone" value="${esc(c.timezone)}" spellcheck="false">`,
-    ) +
-    row(
-      "Progress",
-      segmented("progressStyle", c.progressStyle, [
-        ["ring", "Ring", ring(65, 16, 3, false)],
-        ["half", "Half", half(65, 22, 3.5, false)],
-        ["bar", "Bar", bar(65)],
-      ]),
-    ) +
-    row("Period", rangeControl(c)) +
-    row(
-      "Later until",
-      segmented(
-        "laterHour",
-        c.laterHour,
-        [7, 8, 9, 10].map((h) => [h, `${h}:00`]),
-      ),
-    ),
+    row("Time zone", `<input class="text" data-config-input="timezone" value="${esc(c.timezone)}" spellcheck="false">`),
   "set-sec",
 )}
 ${section("Keyboard", null, `<dl class="keys">${shortcuts.map(([k, v]) => `<dt><kbd>${esc(k)}</kbd></dt><dd>${esc(v)}</dd>`).join("")}</dl>`, "set-sec")}

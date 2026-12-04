@@ -871,33 +871,26 @@ button.busy::after {
 .complete .bar > span {
   background: var(--green);
 }
-.ring,
-.half {
+.ring {
   flex: none;
   fill: none;
   overflow: visible;
 }
-.ring .track,
-.half .track {
+.ring .track {
   stroke: color-mix(in srgb, var(--muted) 18%, transparent);
   fill: none;
 }
-.ring .arc,
-.half .arc {
+.ring .arc {
   stroke: var(--accent);
   stroke-linecap: round;
   transition: stroke-dasharray 0.4s;
 }
-.half .track {
-  stroke-linecap: round;
-}
-.ring.complete .arc,
-.half.complete .arc {
+.ring.complete .arc {
   stroke: var(--green);
 }
 .p-text {
   display: inline-flex;
-  align-items: baseline;
+  align-items: center;
   gap: 5px;
 }
 .pct {
@@ -915,8 +908,8 @@ button.busy::after {
   min-width: 26px;
   font-variant-numeric: tabular-nums;
 }
-.t-progress.style-half {
-  align-items: flex-end;
+.steps-n {
+  font-variant-numeric: tabular-nums;
 }
 .t-progress.big {
   gap: 14px;
@@ -926,15 +919,9 @@ button.busy::after {
   font-size: 22px;
   min-width: 0;
 }
-.t-progress.big .frac {
-  font-size: 13px;
-}
 .t-progress.big .bar {
   flex: 1;
   height: 10px;
-}
-.t-progress.big.style-bar {
-  display: flex;
 }
 
 .t-next {
@@ -2570,18 +2557,33 @@ kbd {
   border-color: color-mix(in srgb, var(--accent) 35%, transparent);
   background: color-mix(in srgb, var(--accent) 9%, transparent);
 }
-.stack {
+.donut-row {
   display: flex;
-  gap: 2px;
-  height: 8px;
-  border-radius: 4px;
-  overflow: hidden;
-  background: color-mix(in srgb, var(--muted) 14%, transparent);
+  align-items: center;
+  gap: 16px;
 }
-.seg-part {
-  flex-basis: 0;
-  min-width: 4px;
-  background: var(--tone);
+.donut {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+}
+.donut svg {
+  position: absolute;
+  inset: 0;
+  fill: none;
+}
+.donut .track {
+  stroke: color-mix(in srgb, var(--muted) 14%, transparent);
+}
+.donut .slice {
+  stroke: var(--tone);
+}
+.donut-n {
+  font-size: 28px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
 }
 .legend {
   display: flex;
@@ -2591,6 +2593,10 @@ kbd {
   padding: 0;
   list-style: none;
   font-size: 12px;
+}
+.donut-row .legend {
+  flex-direction: column;
+  flex-wrap: nowrap;
 }
 .legend li,
 .legend a {
@@ -2722,12 +2728,14 @@ kbd {
   color: var(--green);
 }
 .tile-note {
+  display: -webkit-box;
   margin-top: auto;
   font-size: 12px;
   color: var(--muted);
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
 }
 .area .axis {
   display: flex;

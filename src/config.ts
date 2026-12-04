@@ -42,7 +42,6 @@ export type Config = {
   slackGroupChannels: SlackChannel[];
   slackWatchChannels: SlackChannel[];
   slackWorkspaces: string[];
-  progressStyle: string;
   horizon: string;
   autoBackup: boolean;
   backupEvery: string;
@@ -148,7 +147,11 @@ export function moveRepoTerms(db: DatabaseSync, key: GithubQueryKey, now: Date):
   return moved;
 }
 
-const RETIRED_KEYS = ["layout", "hiddenBlocks"];
+const RETIRED_KEYS: Record<string, string> = {
+  layout: "the dashboard layout is fixed",
+  hiddenBlocks: "the dashboard layout is fixed",
+  progressStyle: "lists show a ring, the ticket a bar",
+};
 
 export const LIST_WIDTH = [20, 60] as const;
 
@@ -214,7 +217,6 @@ export const DEFAULTS: Config = {
   slackGroupChannels: [],
   slackWatchChannels: [],
   slackWorkspaces: [],
-  progressStyle: "ring",
   horizon: "14d",
   autoBackup: true,
   backupEvery: "1d",
@@ -233,7 +235,6 @@ const CHOICES: Partial<Record<keyof Config, string[]>> = {
   openSlackIn: ["browser", "app"],
   openLinearIn: ["browser", "app"],
   theme: ["system", "light", "dark"],
-  progressStyle: ["ring", "half", "bar"],
   horizon: HORIZONS,
 };
 
@@ -365,7 +366,8 @@ export function loadConfig(db: DatabaseSync): Config {
 }
 
 export function setConfig(db: DatabaseSync, key: string, raw: string, now: Date): void {
-  if (RETIRED_KEYS.includes(key)) throw new DocketError(`${key} is gone: the dashboard layout is fixed`);
+  const retired = RETIRED_KEYS[key];
+  if (retired !== undefined) throw new DocketError(`${key} is gone: ${retired}`);
   if (!isKey(key)) throw new DocketError(`unknown config key ${key} (${Object.keys(DEFAULTS).join(", ")})`);
   let value: unknown;
   try {

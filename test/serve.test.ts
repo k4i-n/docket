@@ -381,7 +381,7 @@ describe("serve", () => {
   test("settings show the database and save config through the same checks as the CLI", async () => {
     const html = await (await fetch(`${server.url}/settings`)).text();
     assert.ok(html.includes(dbFile));
-    assert.match(html, /Schema<\/span><div class="set-control">v43/);
+    assert.match(html, /Schema<\/span><div class="set-control">v44/);
     const titles = [...html.matchAll(/<h2><button type="button" class="fold" data-fold="([^"]+)"/g)].map((m) => m[1]);
     assert.deepEqual(titles, ["Sources", "Agent", "Away", "Database", "Behavior", "Dashboard", "Keyboard"]);
     assert.equal(html.match(/<div class="col">/g)?.length, 1);
@@ -1145,7 +1145,10 @@ describe("serve", () => {
     const html = await (await fetch(`${server.url}/?part=1`)).text();
     const top = /<div class="overview-band">([\s\S]*?)<\/div>\n<main class="split"/.exec(html)?.[1] ?? "";
     assert.match(top, /^<section class="overview">/);
-    assert.match(top, /<span class="tile-title">Inbox<\/span>[\s\S]*?<div class="hero">2<\/div>/);
+    assert.match(
+      top,
+      /<span class="tile-title">Inbox<\/span>[\s\S]*?<div class="donut"[^>]*><svg[\s\S]*?<\/svg><span class="donut-n">2<\/span>/,
+    );
     assert.match(top, /<a class="tile-note" href="\/\?tab=inbox&amp;t=ENG-\d+&amp;row=[^"]+">oldest /);
     assert.match(top, /<span class="tile-title">In \/ out<\/span>[\s\S]*?class="line-a"/);
     assert.match(
@@ -1162,28 +1165,24 @@ describe("serve", () => {
     assert.equal((await setConfigKey("horizon", '"9d"')).status, 400);
   });
 
-  test("ticket progress shows in the chosen style on its row and its page, and bad values are refused", async () => {
+  test("ticket progress is a ring on its row and a bar on its page", async () => {
     await docket(["step", "add", "ENG-42", "write the migration"]);
     await docket(["step", "add", "ENG-42", "ship it"]);
     await docket(["done", "ENG-42#1"]);
     const html = await (await fetch(`${server.url}/?tab=tickets&part=1`)).text();
     assert.match(
       html,
-      /data-key="t-ENG-42"[\s\S]*?<span class="t-progress style-ring"><svg class="ring"[\s\S]*?<span class="pct">50%<\/span>/,
+      /data-key="t-ENG-42"[\s\S]*?<span class="t-progress"><svg class="ring"[\s\S]*?<span class="pct">50%<\/span>/,
     );
-    assert.equal((await setConfigKey("progressStyle", '"half"')).status, 200);
-    const after = await (await fetch(`${server.url}/?tab=tickets&part=1`)).text();
-    assert.match(after, /data-key="t-ENG-42"[\s\S]*?<span class="t-progress style-half"><svg class="half"/);
     const ticket = await (await fetch(`${server.url}/t/ENG-42?part=1`)).text();
-    assert.match(ticket, /<span class="t-progress style-half big">/);
-    assert.equal((await setConfigKey("horizon", '"9d"')).status, 400);
-    assert.equal((await setConfigKey("progressStyle", '"pie"')).status, 400);
+    assert.match(ticket, /<span class="t-progress big"><span class="bar"><span style="width:50%">/);
   });
 
-  test("layout and hiddenBlocks are refused: the dashboard layout is fixed", async () => {
-    for (const [key, value] of [
-      ["layout", '{"top":["overview"],"left":["activity"],"right":[]}'],
-      ["hiddenBlocks", '["activity"]'],
+  test("retired dashboard keys are refused and say why", async () => {
+    for (const [key, value, why] of [
+      ["layout", '{"top":["overview"],"left":["activity"],"right":[]}', "the dashboard layout is fixed"],
+      ["hiddenBlocks", '["activity"]', "the dashboard layout is fixed"],
+      ["progressStyle", '"half"', "lists show a ring, the ticket a bar"],
     ] as const) {
       let err = "";
       const io: Io = {
@@ -1196,10 +1195,10 @@ describe("serve", () => {
         now: () => new Date(),
       };
       assert.equal(await run(["config", key, value], io), 1);
-      assert.equal(err, `${key} is gone: the dashboard layout is fixed`);
+      assert.equal(err, `${key} is gone: ${why}`);
       const api = await setConfigKey(key, value);
       assert.equal(api.status, 400);
-      assert.match(await api.text(), new RegExp(`${key} is gone: the dashboard layout is fixed`));
+      assert.match(await api.text(), new RegExp(`${key} is gone: ${why}`));
     }
   });
 
@@ -1510,7 +1509,7 @@ describe("serve", () => {
 
   test("without --lan-host the dashboard has no phone link and a LAN name is refused", async () => {
     assert.equal(await rawGet("/", `air.test:${new URL(server.url).port}`), 403);
-    assert.doesNotMatch(await (await fetch(`${server.url}/settings?part=1`)).text(), /set-label">Phone</);
+    assert.doesNotMatch(await (await fetch(`${server.url}/settings?part=1`)).text(), /set-label">Phones</);
   });
 
   test("the token is kept in a file only the user can read and survives a restart", async () => {
@@ -2636,7 +2635,7 @@ describe("lan host", () => {
     const host = `air.test:${port}`;
     const phoneRow = async () => {
       const page = (await get(lan.url, "/settings?part=1", `127.0.0.1:${port}`)).body;
-      return /set-label">Phone<\/span><div class="set-control">(.*?)<\/div><\/div><\/div>/.exec(page)?.[1] ?? "";
+      return /set-label">Phones<\/span><div class="set-control">(.*?)<\/div><\/div><\/div>/.exec(page)?.[1] ?? "";
     };
     const pathOf = (link: string) => new URL(link).pathname + new URL(link).search;
     const cookieOf = (reply: Reply) => (reply.cookie ?? "").split(";")[0] ?? "";

@@ -4,7 +4,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { DEFAULTS, REVIEW_ASK, WORKSPACE } from "./config.ts";
 import { DocketError, nowIso, nowTs } from "./util.ts";
 
-export const SCHEMA_VERSION = "43";
+export const SCHEMA_VERSION = "44";
 
 export type Ticket = {
   id: string;
@@ -405,6 +405,7 @@ UPDATE config SET value = replace(value, ',mcp__plugin_docket_docket"', ',Bash(d
 UPDATE config SET value = replace(value, ',mcp__plugin_docket_docket,', ',Bash(docket:*),') WHERE key = 'syncCommand';
 DELETE FROM config WHERE key IN ('stateFields', 'sections', 'trackerSyncMarkers');`,
   },
+  "43": { to: "44", sql: "DELETE FROM config WHERE key = 'progressStyle';" },
 };
 
 function hasColumn(db: DatabaseSync, table: string, column: string): boolean {

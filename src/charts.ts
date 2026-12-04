@@ -20,29 +20,26 @@ export function ring(pct: number, size: number, stroke: number, complete: boolea
   return `<svg class="ring${complete ? " complete" : ""}" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" stroke-width="${stroke}" aria-hidden="true"><circle class="track" cx="${c}" cy="${c}" r="${r}"/>${arc}</svg>`;
 }
 
-export function half(pct: number, width: number, stroke: number, complete: boolean): string {
-  const r = round((width - stroke) / 2);
-  const y = round(width / 2);
-  const h = round(width / 2 + stroke / 2);
-  const d = `M ${stroke / 2} ${y} A ${r} ${r} 0 0 1 ${round(width - stroke / 2)} ${y}`;
-  const arc = pct === 0 ? "" : `<path class="arc" d="${d}" pathLength="100" stroke-dasharray="${pct} 100"/>`;
-  return `<svg class="half${complete ? " complete" : ""}" width="${width}" height="${h}" viewBox="0 0 ${width} ${h}" stroke-width="${stroke}" aria-hidden="true"><path class="track" d="${d}"/>${arc}</svg>`;
-}
-
 export function bar(pct: number): string {
   return `<span class="bar"><span style="width:${pct}%"></span></span>`;
 }
 
-export function stack(slices: Slice[]): string {
-  const total = slices.reduce((sum, s) => sum + s.value, 0);
-  const parts = slices
-    .filter((s) => s.value > 0)
-    .map(
-      (s) =>
-        `<span class="seg-part tone-${s.tone}" style="flex-grow:${s.value}" title="${esc(`${s.label} ${s.value}`)}"></span>`,
-    )
+export function donut(slices: Slice[], total: number, size: number, stroke: number): string {
+  const c = size / 2;
+  const r = round((size - stroke) / 2);
+  const sum = slices.reduce((n, s) => n + s.value, 0);
+  const shown = slices.filter((s) => s.value > 0);
+  const gap = shown.length > 1 ? 1.5 : 0;
+  let at = 0;
+  const arcs = shown
+    .map((s) => {
+      const len = (s.value / sum) * 100;
+      const arc = `<circle class="slice tone-${s.tone}" cx="${c}" cy="${c}" r="${r}" pathLength="100" stroke-dasharray="${round(Math.max(len - gap, 0.5))} 100" stroke-dashoffset="${round(-at)}" transform="rotate(-90 ${c} ${c})"><title>${esc(`${s.label} ${s.value}`)}</title></circle>`;
+      at += len;
+      return arc;
+    })
     .join("");
-  return `<div class="stack${total === 0 ? " is-empty" : ""}">${parts}</div>`;
+  return `<div class="donut${sum === 0 ? " is-empty" : ""}" style="width:${size}px;height:${size}px"><svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" stroke-width="${stroke}" aria-hidden="true"><circle class="track" cx="${c}" cy="${c}" r="${r}"/>${arcs}</svg><span class="donut-n">${total}</span></div>`;
 }
 
 export function legend(slices: Slice[]): string {
