@@ -1739,7 +1739,7 @@ function itemPane(ctx: Ctx, i: ItemRow): string {
   const actions =
     i.ticket_id !== null
       ? ""
-      : `<div class="place-actions">${button("Attach", { act: "item-attach", id: i.id, ask: "Attach to ticket", pick: "ticket" })}${button("New ticket", { act: "ticket-new", id: i.id, title: i.title ?? i.ref, ask: "New ticket id", after: "item-attach" })}${button("Not mine", { act: "item-ignore", id: i.id })}</div>`;
+      : `<div class="place-actions">${button("Attach", { act: "item-attach", id: i.id, ask: "Attach to ticket", pick: "ticket" })}${button("New ticket", { act: "ticket-new", id: i.id, title: i.title ?? i.ref, ask: "New ticket id", after: "item-attach" })}${button("Drop", { act: "item-ignore", id: i.id })}</div>`;
   const why = i.ticket_id === null ? `<p class="why">${esc(unplacedWhy(ctx, i))}</p>` : "";
   return `<article class="tpane item-pane"><div class="page-head"><h1>${line(ctx, itemTitle(i))}</h1>${pill(i.ticket_id === null ? "Unplaced" : i.ticket_id, "blue")}</div>${why}${actions}<ul class="rows needs-list">${needRow(ctx, { ...n, fold: true }, pinned)}</ul></article>`;
 }
