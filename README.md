@@ -24,7 +24,7 @@ docket service install        # macOS; elsewhere run docket serve under a superv
 
 `docket serve` is the only process that opens the database (`~/.docket/docket.db`); the CLI, the dashboard on `http://127.0.0.1:7420` and every agent go through it.
 
-For Claude Code, the plugin adds the 26 docket MCP tools, session hooks that show what is new on the plate, and the sync skill:
+Agents use the same `docket` CLI as people. For Claude Code, the plugin adds session hooks that show what is new on the plate and keep work recorded, and the sync skill:
 
 ```
 /plugin install docket --marketplace k4i-n/docket
@@ -62,10 +62,10 @@ GitHub, Linear and Slack are built in; any other tool joins as a script that pri
 
 ## Docs
 
-- [CLI](docs/cli.md): the plate, row ids and row actions, every command, field limits, config keys, importing a markdown ticket folder
+- [CLI](docs/cli.md): the plate, row ids and row actions, every command, field limits, config keys
 - [Sources](docs/sources.md): built-in sources, script sources, items from agent connectors, setups
 - [Dashboard](docs/dashboard.md): the page, the macOS service, Sync and auto sync, pings while you are away
-- [Agents](docs/agents.md): the Claude Code plugin and hooks, the MCP server and the JSON API
+- [Agents](docs/agents.md): instructions for agents, the Claude Code plugin and hooks
 
 ## Development
 

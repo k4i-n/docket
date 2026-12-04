@@ -93,8 +93,8 @@ Sync is the round-arrows icon in the header (it spins while a run is going; hove
 
 ![Settings in the dark theme](images/settings-dark.png)
 
-An agent sync runs `syncCommand` (default `claude -p /docket:docket-sync` with the docket MCP tools and `gh` read commands allowed; any agent CLI that runs headless works, such as Codex), once at a time, with `DOCKET_DB` and `DOCKET_URL` pointing at the serving docket. Each run spends the agent's usage. A headless run can use only the tools it is allowed, so add each connector you sync from:
+An agent sync runs `syncCommand` (default `claude -p /docket:docket-sync` with the `docket` CLI and `gh` read commands allowed; any agent CLI that runs headless works, such as Codex), once at a time, with `DOCKET_DB` and `DOCKET_URL` pointing at the serving docket. Each run spends the agent's usage. A headless run can use only the tools it is allowed, so add each connector you sync from:
 
 ```sh
-docket config syncCommand '["claude","-p","/docket:docket-sync","--allowedTools","mcp__plugin_docket_docket,Bash(gh search:*),Bash(gh pr view:*),mcp__claude_ai_Slack,mcp__claude_ai_Linear,mcp__claude_ai_Gmail"]'
+docket config syncCommand '["claude","-p","/docket:docket-sync","--allowedTools","Bash(docket:*),Bash(gh search:*),Bash(gh pr view:*),mcp__claude_ai_Slack,mcp__claude_ai_Linear,mcp__claude_ai_Gmail"]'
 ```
