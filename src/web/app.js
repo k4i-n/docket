@@ -436,6 +436,7 @@ function closeMenus(except) {
   for (const d of app.querySelectorAll("details.menu[open]")) if (d !== except) d.open = false;
 }
 
+const CHECK_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
 const e = encodeURIComponent;
 const later = (d) => (d.for ? { for: d.for } : {});
 const ROUTES = {
@@ -1147,6 +1148,15 @@ document.addEventListener("click", async (e) => {
     if (b.dataset.copy !== undefined) {
       closeMenus();
       await navigator.clipboard.writeText(b.dataset.copy);
+      if (b.classList.contains("ic-copy") && !b.classList.contains("copied")) {
+        const icon = b.innerHTML;
+        b.innerHTML = CHECK_ICON;
+        b.classList.add("copied");
+        setTimeout(() => {
+          b.innerHTML = icon;
+          b.classList.remove("copied");
+        }, 1200);
+      }
       if (b.dataset.open !== undefined) openHref(b.dataset.open, true);
       return;
     }

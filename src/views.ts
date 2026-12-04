@@ -292,6 +292,11 @@ function iconButton(name: string, label: string, key: string, data: Data | null)
   return `<button type="button" class="ic ic-${name}" title="${esc(label)} · ${key}" aria-label="${esc(label)}"${dataAttrs({ ...data, hotkey: key })}>${svg(name)}</button>`;
 }
 
+function copyButton(text: string | null | undefined): string {
+  if (!text?.trim()) return `<span class="ic ic-copy" aria-hidden="true"></span>`;
+  return `<button type="button" class="ic ic-copy" title="Copy" aria-label="Copy"${dataAttrs({ copy: text, hotkey: "t" })}>${svg("copy")}</button>`;
+}
+
 function menuItem(icon: string, label: string, data: Data, key = ""): string {
   return `<button type="button"${dataAttrs(data)}>${svg(icon)}<span>${esc(label)}</span>${key ? `<span class="key">${esc(key)}</span>` : ""}</button>`;
 }
@@ -323,7 +328,6 @@ function rail(n: Need, pinned: boolean, target: string | null, scope: string): s
         ]),
     ...(later === null ? [] : [laterMenu(later)]),
     ...(target === null ? [] : [menuItem("open", "Open", { open: target }, "↵")]),
-    ...(n.text === undefined ? [] : [menuItem("copy", "Copy text", { copy: n.text, hotkey: "t" }, "t")]),
     ...(n.href !== null && /^https?:/.test(n.href)
       ? [menuItem("link", "Copy link", { copy: n.href, hotkey: "C" }, "C")]
       : []),
@@ -332,7 +336,7 @@ function rail(n: Need, pinned: boolean, target: string | null, scope: string): s
     ...(n.drop === undefined ? [] : [menuItem("ignore", "Drop", n.drop)]),
     ...(n.detach === undefined ? [] : [menuItem("ignore", "Detach", { act: "item-detach", ...n.detach })]),
   ];
-  return `<span class="rail">${first}<details class="menu" data-key="menu-${esc(scope + n.key)}"><summary class="ic ic-more" title="More" aria-label="More">${svg("more")}</summary><div class="menu-pop">${items.join("")}</div></details></span>`;
+  return `<span class="rail">${copyButton(n.text)}${first}<details class="menu" data-key="menu-${esc(scope + n.key)}"><summary class="ic ic-more" title="More" aria-label="More">${svg("more")}</summary><div class="menu-pop">${items.join("")}</div></details></span>`;
 }
 
 function laterMenu(later: Later): string {
@@ -543,6 +547,7 @@ function needs(ctx: Ctx, tickets: Ticket[]): Need[] {
         verb: "Approve?",
         tone: "amber",
         title: `<span class="need-title">${line(ctx, t.gate ?? "")}</span>`,
+        text: t.gate ?? "",
         fold: true,
         sub: line(ctx, t.title ?? "", 80),
         ask: askChips("", [
@@ -1189,6 +1194,7 @@ function plateNeed(ctx: Ctx, r: PlateRow): Need {
     verb: look.verb,
     tone: look.tone,
     title: `<span class="need-title">${line(ctx, r.text)}</span>`,
+    text: r.more === undefined ? r.text : `${r.text}\n\n${r.more}`,
     sub: r.more === undefined ? "" : line(ctx, r.more),
     ...(r.more === undefined ? { oneLine: r.text } : {}),
     ask: "",
@@ -1214,7 +1220,7 @@ function eventRow(ctx: Ctx, e: EventRow, showTicket: boolean, max: number | null
     tab === "" || e.ticket_id === null
       ? ""
       : ` data-key="ev-${e.id}" data-open="${esc(homeHref(tab, { ticket: e.ticket_id }))}"`;
-  return `<li class="event"${hover}${open}><span class="dot tone-${tone}"></span><span class="ts">${esc(e.ts.length > 10 && e.ts.startsWith(today(ctx.now, ctx.config.timezone)) ? e.ts.slice(11) : e.ts.slice(5))}</span>${showTicket ? ticketLink(e.ticket_id) : ""}<span class="e-text">${line(ctx, text)}</span>${e.ref ? link(e.ref, "↗", "e-ref") : ""}</li>`;
+  return `<li class="event"${hover}${open}><span class="dot tone-${tone}"></span><span class="ts">${esc(e.ts.length > 10 && e.ts.startsWith(today(ctx.now, ctx.config.timezone)) ? e.ts.slice(11) : e.ts.slice(5))}</span>${showTicket ? ticketLink(e.ticket_id) : ""}<span class="e-text">${line(ctx, text)}</span>${e.ref ? link(e.ref, "↗", "e-ref") : ""}${copyButton(whole)}</li>`;
 }
 
 type ChipState = "ok" | "warn" | "bad" | "busy" | "idle";
@@ -1369,7 +1375,7 @@ function stepRow(ctx: Ctx, ticket: string, s: StepRow, place: number | undefined
   const about = firstLine(s.description);
   const desc = about === null ? "" : `<span class="s-desc">${line(ctx, about)}</span>`;
   const hover = s.description === null ? "" : ` title="${esc(s.description)}"`;
-  return `<li class="${cls}" data-key="s-${s.n}"${hidden}><span class="check" data-n="${place ?? "–"}"></span><span class="s-title"${hover}><span class="s-name">${line(ctx, s.title)}</span>${desc}</span>${doing}${on}${evidence}${times}${stepMenu(ticket, s)}</li>`;
+  return `<li class="${cls}" data-key="s-${s.n}"${hidden}><span class="check" data-n="${place ?? "–"}"></span><span class="s-title"${hover}><span class="s-name">${line(ctx, s.title)}</span>${desc}</span>${doing}${on}${evidence}${times}${copyButton(s.description === null ? s.title : `${s.title}\n\n${s.description}`)}${stepMenu(ticket, s)}</li>`;
 }
 
 type Folder = { name: string; path: string; files: FileEntry[]; folders: Folder[] };
@@ -1913,10 +1919,9 @@ export function ticketPane(ctx: Ctx, id: string): string {
 
   const noteRows = notes.map(
     (n) =>
-      `<details data-key="note-${esc(n.title)}"${notes.length === 1 ? " open" : ""}><summary>${line(ctx, n.title)}${n.created_at === null ? "" : ` <span class="ts">added ${esc(when(ctx, n.created_at))}</span>`}</summary><div class="note-actions">${moreMenu(
+      `<details data-key="note-${esc(n.title)}"${notes.length === 1 ? " open" : ""}><summary>${line(ctx, n.title)}${n.created_at === null ? "" : ` <span class="ts">added ${esc(when(ctx, n.created_at))}</span>`}</summary><div class="note-actions">${copyButton(n.body)}${moreMenu(
         `menu-note-${n.title}`,
         [
-          menuItem("copy", "Copy markdown", { copy: n.body }),
           ...issueItem(ctx, t, n),
           menuItem("edit", "Rename", {
             act: "note-rename",
@@ -1938,7 +1943,7 @@ export function ticketPane(ctx: Ctx, id: string): string {
     const cut = e.text.indexOf("\n");
     const question = cut < 0 ? e.text : e.text.slice(0, cut);
     const answer = cut < 0 ? "" : e.text.slice(cut + 1);
-    return `<details data-key="answer-${e.id}"${i === 0 ? " open" : ""}><summary>${line(ctx, question)} <span class="ts">${esc(e.ts.slice(5, 10))}</span></summary><div class="md">${markdown(ctx, answer)}</div></details>`;
+    return `<details data-key="answer-${e.id}"${i === 0 ? " open" : ""}><summary>${line(ctx, question)} <span class="ts">${esc(e.ts.slice(5, 10))}</span></summary><div class="note-actions">${copyButton(answer)}</div><div class="md">${markdown(ctx, answer)}</div></details>`;
   });
   const filesBlock = files.length === 0 ? "" : filesSection(ctx, t.id, files);
   const notesBlock = notes.length === 0 ? "" : section("Notes", notes.length, noteRows.join(""), "notes");

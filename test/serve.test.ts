@@ -186,9 +186,12 @@ describe("serve", () => {
     const page = await (await fetch(`${server.url}/t/ENG-42?part=1`)).text();
     assert.match(
       page,
-      /class="notes answers"><div class="sec-head">[\s\S]*?<span class="count">2<\/span>[\s\S]*?<details data-key="answer-\d+" open><summary>Does the merge redeploy\? <span class="ts">[\d-]+<\/span><\/summary><div class="md"><p><strong>No<\/strong>, docs only.<\/p><\/div><\/details><details data-key="answer-\d+"><summary>Did GC ask before round 1\?/,
+      /class="notes answers"><div class="sec-head">[\s\S]*?<span class="count">2<\/span>[\s\S]*?<details data-key="answer-\d+" open><summary>Does the merge redeploy\? <span class="ts">[\d-]+<\/span><\/summary><div class="note-actions"><button type="button" class="ic ic-copy" title="Copy" aria-label="Copy" data-copy="\*\*No\*\*, docs only." data-hotkey="t">[\s\S]*?<\/button><\/div><div class="md"><p><strong>No<\/strong>, docs only.<\/p><\/div><\/details><details data-key="answer-\d+"><summary>Did GC ask before round 1\?/,
     );
-    assert.match(page, /<span class="e-text">Does the merge redeploy\? → <strong>No<\/strong>, docs only.<\/span>/);
+    assert.match(
+      page,
+      /<span class="e-text">Does the merge redeploy\? → <strong>No<\/strong>, docs only.<\/span><button type="button" class="ic ic-copy"[^>]*data-copy="Does the merge redeploy\? → \*\*No\*\*, docs only."/,
+    );
   });
 
   test("needs you ranks by kind, drops done rows from the plate, and answers gates", async () => {
@@ -362,7 +365,7 @@ describe("serve", () => {
     for (const row of rows) {
       assert.match(
         row,
-        /<span class="rail"><button[^>]*class="ic ic-(ok|undo)"[^>]*>[\s\S]*?<\/button><details class="menu"[^>]*><summary class="ic ic-more"/,
+        /<span class="rail">(?:<button type="button" class="ic ic-copy"[^>]*>[\s\S]*?<\/button>|<span class="ic ic-copy" aria-hidden="true"><\/span>)<button[^>]*class="ic ic-(ok|undo)"[^>]*>[\s\S]*?<\/button><details class="menu"[^>]*><summary class="ic ic-more"/,
       );
       assert.match(row, /data-act="pin"/);
     }
@@ -587,6 +590,10 @@ describe("serve", () => {
     assert.match(rowOf("send-ENG-7-ask ops"), /data-copy="ENG-7\/ask ops" data-hotkey="c"/);
     const page = await (await fetch(`${server.url}/t/ENG-7?part=1`)).text();
     assert.match(page, new RegExp(`<span class="row-id">wait ${wait}</span>`));
+    assert.match(
+      page,
+      /measure webhook latency<\/span><\/span>[\s\S]*?<button type="button" class="ic ic-copy"[^>]*data-copy="measure webhook latency"/,
+    );
     assert.match(page, /data-copy="ENG-7#1" data-hotkey="c"/);
     const settings = await (await fetch(`${server.url}/settings?part=1`)).text();
     assert.match(settings, /<kbd>c \/ C<\/kbd>/);
@@ -1921,7 +1928,10 @@ describe("send later", () => {
     assert.ok(empty(page, "items-sec"));
     assert.doesNotMatch(page, /class="(files-sec|waits-sec|drafts|none-line)"/);
     assert.match(page, /<details data-key="note-Design" open>/);
-    assert.match(page, /data-copy="## Problem\nExports loop.">[\s\S]*?Copy markdown/);
+    assert.match(
+      page,
+      /<div class="note-actions"><button type="button" class="ic ic-copy"[^>]*data-copy="## Problem\nExports loop."/,
+    );
     assert.doesNotMatch(page, /Open as GitHub issue/);
 
     await docket(["step", "add", "ENG-90", "write the spec"]);
@@ -2529,7 +2539,7 @@ describe("home panes", () => {
     assert.ok(keyRow(listBody(home.html), `l-item-${id}`).includes(menu));
     assert.match(
       pane,
-      /data-copy="Retry jitter" data-hotkey="t"><svg[^>]*>[\s\S]*?<\/svg><span>Copy text<\/span><span class="key">t<\/span>/,
+      /<span class="rail"><button type="button" class="ic ic-copy" title="Copy" aria-label="Copy" data-copy="Retry jitter" data-hotkey="t">/,
     );
     assert.match(
       pane,

@@ -1419,10 +1419,20 @@ summary {
 }
 .steps .ic-more,
 .note-actions .ic-more,
-.d-actions .ic-more {
+.d-actions .ic-more,
+.steps .ic-copy,
+.note-actions .ic-copy {
   width: 26px;
   height: 26px;
 }
+.event .ic-copy {
+  flex: none;
+  align-self: center;
+  width: 24px;
+  height: 24px;
+  margin: -4px 0;
+}
+
 .ic:disabled {
   opacity: 0.22;
 }
@@ -2994,7 +3004,24 @@ kbd {
 }
 .note-actions {
   float: right;
+  display: flex;
   margin-left: 8px;
+}
+span.ic-copy {
+  visibility: hidden;
+}
+.ic-copy.copied {
+  color: var(--green);
+}
+@media (hover: hover) {
+  .ic-copy {
+    opacity: 0;
+  }
+  :is(li, details):hover .ic-copy,
+  .ic-copy:focus-visible,
+  .ic-copy.copied {
+    opacity: 1;
+  }
 }
 .is-folded > :not(.sec-head) {
   display: none;
