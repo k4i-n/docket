@@ -712,6 +712,11 @@ async function act(button) {
       return;
     }
     const steps = undoSteps(name, data, result);
+    if (name === "item-detach") {
+      offerUndo(steps);
+      navigate(`/?${new URLSearchParams({ tab: homeState().tab || "inbox", item: data.id })}`, "ticket");
+      return;
+    }
     if (data.go !== undefined) {
       if (steps) keep("docket.undo", steps);
       location.href = data.go.replace("{value}", encodeURIComponent(data.value ?? ""));
