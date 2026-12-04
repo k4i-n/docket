@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { AwayState } from "./away.ts";
 import type { Backup, BackupState } from "./backup.ts";
-import { bar, bars, donut, legend, lines, percent, ring, type Slice } from "./charts.ts";
+import { bar, donut, legend, lines, percent, ring, type Slice } from "./charts.ts";
 import { asks, byOrder, type Ctx, draftHref, getDraft, letters, openTickets, recentlyDone } from "./commands.ts";
 import {
   type Config,
@@ -1615,9 +1615,13 @@ function flowTile(ctx: Ctx, first: string, last: string): string {
   const points = flow(ctx, first, last);
   const got = points.reduce((n, p) => n + p.in, 0);
   const gone = points.reduce((n, p) => n + p.out, 0);
-  const pairs = points.map((p) => ({ label: p.label, a: p.in, b: p.out }));
+  const shown = points.map((p) => ({
+    label: p.label,
+    values: [p.in, p.out],
+    tip: `${p.label} · arrived ${p.in} · cleared ${p.out}`,
+  }));
   const key = `<ul class="legend"><li><i class="tone-orange"></i><span>Arrived</span><b>${got}</b></li><li><i class="tone-green"></i><span>Cleared</span><b>${gone}</b></li></ul>`;
-  return `<div class="tile"><div class="tile-head"><span class="tile-title">Arrived vs cleared</span></div>${key}${lines(pairs, ["arrived", "cleared"])}</div>`;
+  return `<div class="tile"><div class="tile-head"><span class="tile-title">Arrived vs cleared</span></div>${key}${lines(shown, ["orange", "green"], "today")}</div>`;
 }
 
 function staleTile(ctx: Ctx): string {
@@ -1640,12 +1644,17 @@ function handledTile(ctx: Ctx, first: string, last: string, before: { first: str
   const totals = HANDLED.map((k) => ({ ...k, n: buckets.reduce((n, b) => n + (b.counts[k.key] ?? 0), 0) }));
   const total = totals.reduce((n, k) => n + k.n, 0);
   const previous = before === null ? 0 : handledCount(ctx, before.first, before.last);
-  const cols = buckets.map((b) => ({
-    label: b.label,
-    parts: HANDLED.map((k) => ({ label: k.label, tone: k.tone, n: b.counts[k.key] ?? 0 })),
-  }));
+  const busy = buckets
+    .map((b) => ({ b, parts: HANDLED.filter((k) => (b.counts[k.key] ?? 0) > 0) }))
+    .filter(({ parts }) => parts.length > 0);
+  const points = busy.map(({ b, parts }) => {
+    const n = parts.reduce((sum, k) => sum + (b.counts[k.key] ?? 0), 0);
+    const detail = parts.map((k) => `${k.label} ${b.counts[k.key]}`);
+    return { label: b.label, values: [n], tip: [b.label, `All ${n}`, ...detail].join(" · ") };
+  });
+  const end = busy.at(-1)?.b === buckets.at(-1) ? "today" : (busy.at(-1)?.b.label ?? "today");
   const slices: Slice[] = totals.toReversed().map((k) => ({ label: k.label, value: k.n, tone: k.tone }));
-  return `<div class="tile"><div class="tile-head"><span class="tile-title">Handled</span>${delta(total, previous)}</div><div class="hero">${total}</div>${legend(slices)}${bars(cols)}</div>`;
+  return `<div class="tile"><div class="tile-head"><span class="tile-title">Handled</span>${delta(total, previous)}</div><div class="hero">${total}</div>${legend(slices)}${lines(points, ["grey"], end)}</div>`;
 }
 
 function overviewSection(ctx: Ctx): string {

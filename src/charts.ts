@@ -53,40 +53,26 @@ export function legend(slices: Slice[]): string {
   return `<ul class="legend">${rows}</ul>`;
 }
 
-export type Part = { label: string; tone: string; n: number };
-export type Stacked = { label: string; parts: Part[] };
+export type Point = { label: string; values: number[]; tip: string };
 
-export function bars(cols: Stacked[]): string {
-  const total = (c: Stacked) => c.parts.reduce((sum, p) => sum + p.n, 0);
-  const max = Math.max(1, ...cols.map(total));
-  const body = cols
-    .map((c) => {
-      const tip = [c.label, ...c.parts.filter((p) => p.n > 0).map((p) => `${p.label} ${p.n}`)].join(" · ");
-      const segs = c.parts
-        .filter((p) => p.n > 0)
-        .map((p) => `<i class="tone-${p.tone}" style="height:${round((p.n / max) * 100)}%"></i>`)
-        .join("");
-      return `<span data-tip="${esc(total(c) === 0 ? `${c.label} · none` : tip)}">${segs}</span>`;
-    })
-    .join("");
-  const first = cols[0]?.label ?? "";
-  return `<div class="area bars"><div class="plot">${body}</div><div class="axis"><span>${esc(first)}</span><span>today</span></div></div>`;
-}
-
-export type Pair = { label: string; a: number; b: number };
-
-export function lines(points: Pair[], names: [string, string]): string {
-  const max = Math.max(1, ...points.flatMap((p) => [p.a, p.b]));
+export function lines(points: Point[], tones: string[], end: string): string {
+  const max = Math.max(1, ...points.flatMap((p) => p.values));
   const step = points.length > 1 ? 100 / (points.length - 1) : 100;
   const y = (n: number) => round(100 - (5 + (n / max) * 85));
-  const path = (pick: (p: Pair) => number) =>
-    points.length === 1 && points[0] !== undefined
-      ? `0,${y(pick(points[0]))} 100,${y(pick(points[0]))}`
-      : points.map((p, i) => `${round(i * step)},${y(pick(p))}`).join(" ");
+  const path = (k: number) =>
+    points.length === 1
+      ? `0,${y(points[0]?.values[k] ?? 0)} 100,${y(points[0]?.values[k] ?? 0)}`
+      : points.map((p, i) => `${round(i * step)},${y(p.values[k] ?? 0)}`).join(" ");
+  const polylines = tones
+    .map((t, k) => `<polyline class="tone-${t}" points="${path(k)}" vector-effect="non-scaling-stroke"/>`)
+    .join("");
   const pad = points.length === 1 ? 0 : round(-step / 2);
   const hits = points
-    .map((p) => `<span data-tip="${esc(`${p.label} · ${names[0]} ${p.a} · ${names[1]} ${p.b}`)}"></span>`)
+    .map((p) => {
+      const dots = tones.map((t, k) => `<i class="tone-${t}" style="top:${y(p.values[k] ?? 0)}%"></i>`).join("");
+      return `<span data-tip="${esc(p.tip)}">${dots}</span>`;
+    })
     .join("");
   const first = points[0]?.label ?? "";
-  return `<div class="area lines"><div class="plot"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polyline class="line-a" points="${path((p) => p.a)}" vector-effect="non-scaling-stroke"/><polyline class="line-b" points="${path((p) => p.b)}" vector-effect="non-scaling-stroke"/></svg><div class="hits" style="left:${pad}%;right:${pad}%">${hits}</div></div><div class="axis"><span>${esc(first)}</span><span>today</span></div></div>`;
+  return `<div class="area lines"><div class="plot"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${polylines}</svg><div class="hits" style="left:${pad}%;right:${pad}%">${hits}</div></div><div class="axis"><span>${esc(first)}</span><span>${esc(end)}</span></div></div>`;
 }
