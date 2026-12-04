@@ -1035,7 +1035,7 @@ document.addEventListener("click", async (e) => {
     return;
   }
   if (e.target.closest("a, button, input, textarea, summary")) return;
-  const head = e.target.closest("li[data-fold-key]");
+  const head = e.target.closest("li[data-fold-key]:not([data-open])");
   if (head && !e.target.closest(".n-ask, .n-more, .chip, .pill") && getSelection().isCollapsed) {
     toggleFolded(head);
     return;
