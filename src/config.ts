@@ -159,7 +159,7 @@ export const MAX_ASK = 200;
 export const REVIEW_ASK = "Review this?";
 
 export const DEFAULTS: Config = {
-  timezone: "Asia/Tokyo",
+  timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   ticketIdPattern: "[A-Z]+-\\d+",
   localIdPrefixes: ["DRAFT-", "NEW-"],
   taskDirs: ["inprogress", "todo", "triage", "backlog", "done"],

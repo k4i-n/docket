@@ -98,7 +98,7 @@ Config lives in the database. `docket config` lists every key with its value:
 
 | Key | Default | Used for |
 |---|---|---|
-| `timezone` | `"Asia/Tokyo"` | event timestamps and "today" |
+| `timezone` | the computer's zone | event timestamps and "today" |
 | `ticketIdPattern` | `"[A-Z]+-\\d+"` | tracker ids such as `ENG-42` |
 | `localIdPrefixes` | `["DRAFT-","NEW-"]` | ids of tickets that exist only locally |
 | `taskDirs` | `["inprogress","todo","triage","backlog","done"]` | ticket dirs; the first two are in progress and to do, which the plate's Next and Fix ticket read |
