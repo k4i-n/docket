@@ -584,6 +584,7 @@ describe("serve", () => {
     assert.match(page, /data-copy="ENG-7#1" data-hotkey="c"/);
     const settings = await (await fetch(`${server.url}/settings?part=1`)).text();
     assert.match(settings, /<kbd>c \/ C<\/kbd>/);
+    assert.match(settings, /<kbd>t<\/kbd><\/dt><dd>copy text<\/dd>/);
     const first = async (q: string) =>
       ((await (await call("GET", `/find?q=${encodeURIComponent(q)}`)).json()) as { kind: string; title: string }[])[0];
     const byWait = await first(`wait ${wait}`);
@@ -2520,7 +2521,10 @@ describe("home panes", () => {
     const menu = `<button type="button" data-act="item-attach" data-id="${id}" data-title="Retry jitter" data-ask="Attach to ticket" data-pick="ticket">`;
     assert.ok(pane.includes(menu));
     assert.ok(keyRow(listBody(home.html), `l-item-${id}`).includes(menu));
-    assert.match(pane, /data-copy="Retry jitter"><svg[^>]*>[\s\S]*?<\/svg><span>Copy text<\/span>/);
+    assert.match(
+      pane,
+      /data-copy="Retry jitter" data-hotkey="t"><svg[^>]*>[\s\S]*?<\/svg><span>Copy text<\/span><span class="key">t<\/span>/,
+    );
     assert.match(
       pane,
       new RegExp(`data-act="item-ignore" data-id="${id}"><svg[^>]*>[\\s\\S]*?</svg><span>Drop</span>`),

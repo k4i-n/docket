@@ -333,7 +333,7 @@ function rail(n: Need, pinned: boolean, target: string | null, scope: string): s
           menuItem("later", LATER_TEXT[later.act][f] ?? f, { act: later.act, ...later.data, for: f }),
         )),
     ...(target === null ? [] : [menuItem("open", "Open", { open: target }, "↵")]),
-    ...(n.text === undefined ? [] : [menuItem("copy", "Copy text", { copy: n.text })]),
+    ...(n.text === undefined ? [] : [menuItem("copy", "Copy text", { copy: n.text, hotkey: "t" }, "t")]),
     ...(n.href !== null && /^https?:/.test(n.href)
       ? [menuItem("link", "Copy link", { copy: n.href, hotkey: "C" }, "C")]
       : []),
@@ -2210,6 +2210,7 @@ export function settingsBody(
     ["y / n", "yes / no"],
     ["p", "pin to top"],
     ["c / C", "copy id / link"],
+    ["t", "copy text"],
     ["u", "undo"],
     ["/", "search everywhere"],
     [".", "search this ticket"],

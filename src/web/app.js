@@ -1406,12 +1406,12 @@ document.addEventListener("keydown", (e) => {
   else if (["e", "s", "y", "n", "p"].includes(e.key) && li) {
     const b = li.querySelector(`button[data-hotkey="${e.key}"]:not(:disabled)`);
     if (b) act(b);
-  } else if ((e.key === "c" || e.key === "C") && li) {
+  } else if (["c", "C", "t"].includes(e.key) && li) {
     const token =
       li.querySelector(`button[data-hotkey="${e.key}"]`)?.dataset.copy ?? (e.key === "c" ? li.dataset.id : undefined);
     if (token === undefined) return;
     navigator.clipboard.writeText(token).then(
-      () => toast(`Copied ${token}`, "toast ok", 2000),
+      () => toast(e.key === "t" ? "Copied text" : `Copied ${token}`, "toast ok", 2000),
       () => fail("copy failed"),
     );
   } else if (e.key === "u") {
