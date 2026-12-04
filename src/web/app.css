@@ -2009,11 +2009,6 @@ body.is-resizing {
   align-items: center;
   gap: 6px;
 }
-.links-label {
-  margin-right: 4px;
-  color: var(--muted);
-  font-size: 12px;
-}
 details.handled > summary {
   margin-top: 6px;
   color: var(--muted);

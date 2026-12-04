@@ -882,12 +882,12 @@ function prChip(ctx: Ctx, i: ItemRow): string {
   return linker(ctx)(i.url, label, `chip tone-${prTone(i.state).tone}`, i.state ? `${label} ${i.state}` : "");
 }
 
-function prChips(ctx: Ctx, ticketId: string, prs: ItemRow[]): string {
+function prChips(ctx: Ctx, ticketId: string, prs: ItemRow[], max = MAX_PR_CHIPS): string {
   const shown = prs
-    .slice(0, MAX_PR_CHIPS)
+    .slice(0, max)
     .map((i) => prChip(ctx, i))
     .join("");
-  const rest = prs.slice(MAX_PR_CHIPS);
+  const rest = prs.slice(max);
   if (rest.length === 0) return shown;
   return `${shown}<details class="menu chip-more" data-key="prs-${esc(ticketId)}"><summary class="chip" title="${rest.length} more PRs">+${rest.length}</summary><div class="menu-pop chip-pop">${rest.map((i) => prChip(ctx, i)).join("")}</div></details>`;
 }
@@ -1787,10 +1787,10 @@ function ticketLinks(ctx: Ctx, t: Ticket, items: ItemRow[]): string {
   const threads = items.filter((i) => i.kind === "thread" && !itemFinished(i) && i.url !== null);
   const parts = [
     t.tracker_url === null ? "" : link(t.tracker_url, `${trackerName(t.tracker_url)} ↗`, "head-link"),
-    prChips(ctx, t.id, prs),
-    ...threads.slice(0, MAX_PR_CHIPS).map((i) => link(i.url ?? "", cut(itemTitle(i), 40), "chip tone-teal")),
+    prChips(ctx, t.id, prs, prs.length),
+    ...threads.map((i) => link(i.url ?? "", cut(itemTitle(i), 40), "chip tone-teal")),
   ].filter((p) => p !== "");
-  return parts.length === 0 ? "" : `<div class="links"><span class="links-label">Links</span>${parts.join("")}</div>`;
+  return parts.length === 0 ? "" : `<dt>Links</dt><dd class="links">${parts.join("")}</dd>`;
 }
 
 function ruleText(r: RecurringRule): string {
@@ -1872,7 +1872,8 @@ export function ticketPane(ctx: Ctx, id: string): string {
     own.length === 0
       ? ""
       : `<ul class="rows needs-list">${own.map((n) => needRow(ctx, { ...n, ticket: null }, pinned.has(n.key))).join("")}</ul>`;
-  const state = `${fields === "" ? "" : `<dl class="state">${fields}</dl>`}${gateRows}${ticketLinks(ctx, t, items)}`;
+  const listed = fields + ticketLinks(ctx, t, items);
+  const state = `${listed === "" ? "" : `<dl class="state">${listed}</dl>`}${gateRows}`;
 
   const openSteps = steps.filter((s) => s.done_at === null && s.dropped_at === null).length;
   const stepList =

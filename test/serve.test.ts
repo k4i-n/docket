@@ -1984,7 +1984,7 @@ describe("send later", () => {
     const tracked = await (await fetch(`${server.url}/t/ENG-42?part=1`)).text();
     assert.match(
       tracked,
-      /<div class="links"><span class="links-label">Links<\/span><a class="head-link" href="https:\/\/tracker.example.com\/acme\/issue\/ENG-42"[^>]*>Tracker ↗<\/a>/,
+      /<dt>Links<\/dt><dd class="links"><a class="head-link" href="https:\/\/tracker.example.com\/acme\/issue\/ENG-42"[^>]*>Tracker ↗<\/a>/,
     );
   });
   test("a note opens as a GitHub issue in the ticket's repo or issueRepo; a body too long for a link is copied", async () => {
