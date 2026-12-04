@@ -780,6 +780,7 @@ describe("serve", () => {
       /<div class="t-top"><span class="prio tone-grey" aria-hidden="true"><svg viewBox="0 0 16 16">(<rect x[^>]*\/>){3}<\/svg><\/span><a[^>]*>ENG-7</,
     );
     assert.doesNotMatch(html, /class="pill tone-orange">High</);
+    assert.doesNotMatch(html, /<div class="t-top">(?:(?!<\/div>)[\s\S])*>(?:In progress|To do|Triage|Backlog|Done)<\/span>/);
     setPriority("ENG-7", "Urgent");
     db.close();
     html = await (await fetch(`${server.url}/?tab=tickets&part=1`)).text();
