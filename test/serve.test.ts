@@ -527,23 +527,23 @@ describe("serve", () => {
     assert.match(row, /chip-pop">.*pull\/4.*pull\/5/);
   });
 
-  test("a PR chip shows only its number; its state is in the title and aria-label", async () => {
+  test("a PR chip shows its number, with the repo name when it is not the ticket's repo; its state is in the title", async () => {
+    await docket(["set", "ENG-7", "repo", "acme/web"]);
     await docket(
       ["item", "put", "--stdin"],
-      JSON.stringify({
-        source: "github",
-        kind: "pr",
-        url: "https://github.com/acme/web/pull/9",
-        title: "pr 9",
-        state: "approved",
-        ticket: "ENG-7",
-      }),
+      [
+        { url: "https://github.com/acme/web/pull/9", state: "approved" },
+        { url: "https://github.com/acme/api/pull/9", state: "open" },
+      ]
+        .map((p) => JSON.stringify({ source: "github", kind: "pr", title: "pr 9", ticket: "ENG-7", ...p }))
+        .join("\n"),
     );
     const html = await (await fetch(`${server.url}/?part=1`)).text();
     assert.match(
       html,
       /<a class="chip tone-green" href="https:\/\/github.com\/acme\/web\/pull\/9" target="_blank" rel="noreferrer" title="#9 approved" aria-label="#9 approved">#9<\/a>/,
     );
+    assert.match(html, /href="https:\/\/github.com\/acme\/api\/pull\/9"[^>]*>api#9<\/a>/);
   });
 
   test("a Slack row titles the message alone and names its channel beside the author", async () => {
@@ -780,7 +780,10 @@ describe("serve", () => {
       /<div class="t-top"><span class="prio tone-grey" aria-hidden="true"><svg viewBox="0 0 16 16">(<rect x[^>]*\/>){3}<\/svg><\/span><a[^>]*>ENG-7</,
     );
     assert.doesNotMatch(html, /class="pill tone-orange">High</);
-    assert.doesNotMatch(html, /<div class="t-top">(?:(?!<\/div>)[\s\S])*>(?:In progress|To do|Triage|Backlog|Done)<\/span>/);
+    assert.doesNotMatch(
+      html,
+      /<div class="t-top">(?:(?!<\/div>)[\s\S])*>(?:In progress|To do|Triage|Backlog|Done)<\/span>/,
+    );
     setPriority("ENG-7", "Urgent");
     db.close();
     html = await (await fetch(`${server.url}/?tab=tickets&part=1`)).text();

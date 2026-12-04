@@ -883,20 +883,20 @@ function rangeControl(c: Config): string {
   );
 }
 
-function prChip(ctx: Ctx, i: ItemRow): string {
-  const ref = githubRef(i.url);
-  const label = ref ? `#${ref.split("#")[1]}` : "PR";
+function prChip(ctx: Ctx, i: ItemRow, home: string | null): string {
+  const [repo, n] = githubRef(i.url)?.split("#") ?? [];
+  const label = n === undefined ? "PR" : repo === home ? `#${n}` : `${repo?.split("/")[1]}#${n}`;
   return linker(ctx)(i.url, label, `chip tone-${prTone(i.state).tone}`, i.state ? `${label} ${i.state}` : "");
 }
 
-function prChips(ctx: Ctx, ticketId: string, prs: ItemRow[], max = MAX_PR_CHIPS): string {
+function prChips(ctx: Ctx, t: Ticket, prs: ItemRow[], max = MAX_PR_CHIPS): string {
   const shown = prs
     .slice(0, max)
-    .map((i) => prChip(ctx, i))
+    .map((i) => prChip(ctx, i, t.repo))
     .join("");
   const rest = prs.slice(max);
   if (rest.length === 0) return shown;
-  return `${shown}<details class="menu chip-more" data-key="prs-${esc(ticketId)}"><summary class="chip" title="${rest.length} more PRs">+${rest.length}</summary><div class="menu-pop chip-pop">${rest.map((i) => prChip(ctx, i)).join("")}</div></details>`;
+  return `${shown}<details class="menu chip-more" data-key="prs-${esc(t.id)}"><summary class="chip" title="${rest.length} more PRs">+${rest.length}</summary><div class="menu-pop chip-pop">${rest.map((i) => prChip(ctx, i, t.repo)).join("")}</div></details>`;
 }
 
 function doneDay(ctx: Ctx, iso: string): string {
@@ -946,7 +946,7 @@ ${recurringMeta(ctx, t, open)}
   const chips = [
     prChips(
       ctx,
-      t.id,
+      t,
       items.filter((i) => i.kind === "pr"),
     ),
     threads > 0 ? `<span class="chip tone-teal">Slack ${threads}</span>` : "",
@@ -1794,7 +1794,7 @@ function ticketLinks(ctx: Ctx, t: Ticket, items: ItemRow[]): string {
   const threads = items.filter((i) => i.kind === "thread" && !itemFinished(i) && i.url !== null);
   const parts = [
     t.tracker_url === null ? "" : link(t.tracker_url, `${trackerName(t.tracker_url)} ↗`, "head-link"),
-    prChips(ctx, t.id, prs, prs.length),
+    prChips(ctx, t, prs, prs.length),
     ...threads.map((i) => link(i.url ?? "", cut(itemTitle(i), 40), "chip tone-teal")),
   ].filter((p) => p !== "");
   return parts.length === 0 ? "" : `<dt>Links</dt><dd class="links">${parts.join("")}</dd>`;
