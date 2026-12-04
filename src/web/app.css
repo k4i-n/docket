@@ -488,6 +488,7 @@ a.need-title:hover {
   display: flex;
   align-items: center;
   gap: 6px;
+  overflow: visible;
 }
 .sub-text {
   min-width: 0;
