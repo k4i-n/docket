@@ -103,6 +103,7 @@ type Need = {
   undo: Data | null;
   later: Later | null;
   drop?: Data;
+  attach?: Data;
   stamps?: string;
   showStamps?: true;
   detach?: { id: number; ticket: string };
@@ -335,6 +336,7 @@ function rail(n: Need, pinned: boolean, target: string | null, scope: string): s
       ? [menuItem("link", "Copy link", { copy: n.href, hotkey: "C" }, "C")]
       : []),
     ...(n.id === undefined ? [] : [copyId(n.id.token)]),
+    ...(n.attach === undefined ? [] : [menuItem("link", "Attach to…", n.attach)]),
     ...(n.drop === undefined ? [] : [menuItem("ignore", "Drop", n.drop)]),
     ...(n.detach === undefined ? [] : [menuItem("ignore", "Detach", { act: "item-detach", ...n.detach })]),
   ];
@@ -721,7 +723,12 @@ function itemNeed(ctx: Ctx, i: ItemRow): Need {
     ok: { label: "Done", data: { act: "item-done", id: i.id } },
     undo: dim === null ? null : { act: itemUndo(i), id: i.id },
     later: dim === null ? { act: "item-snooze", data: { id: i.id } } : null,
-    ...(i.ignored === null ? { drop: { act: "item-ignore", id: i.id } } : {}),
+    ...(i.ignored === null
+      ? {
+          drop: { act: "item-ignore", id: i.id },
+          attach: { act: "item-attach", id: i.id, title: itemTitle(i), ask: "Attach to ticket", pick: "ticket" },
+        }
+      : {}),
     stamps: stamps(ctx, [
       ["seen", i.first_seen],
       [i.ignored !== null ? "dropped" : "done", i.closed_at],
@@ -1736,12 +1743,8 @@ export function indexBody(ctx: Ctx, live: Live, home: Home): string {
 function itemPane(ctx: Ctx, i: ItemRow): string {
   const n = itemNeed(ctx, i);
   const pinned = pins(ctx.db).has(n.key);
-  const actions =
-    i.ticket_id !== null
-      ? ""
-      : `<div class="place-actions">${button("Attach", { act: "item-attach", id: i.id, title: itemTitle(i), ask: "Attach to ticket", pick: "ticket" })}${button("Drop", { act: "item-ignore", id: i.id })}</div>`;
   const why = i.ticket_id === null ? `<p class="why">${esc(unplacedWhy(ctx, i))}</p>` : "";
-  return `<article class="tpane item-pane"><div class="page-head"><h1>${line(ctx, itemTitle(i))}</h1>${pill(i.ticket_id === null ? "Unplaced" : i.ticket_id, "blue")}</div>${why}${actions}<ul class="rows needs-list">${needRow(ctx, { ...n, fold: true }, pinned)}</ul></article>`;
+  return `<article class="tpane item-pane"><div class="page-head"><h1>${line(ctx, itemTitle(i))}</h1>${pill(i.ticket_id === null ? "Unplaced" : i.ticket_id, "blue")}</div>${why}<ul class="rows needs-list">${needRow(ctx, { ...n, fold: true }, pinned)}</ul></article>`;
 }
 
 function ticketLinks(ctx: Ctx, t: Ticket, items: ItemRow[]): string {

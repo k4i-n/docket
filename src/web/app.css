@@ -1980,15 +1980,10 @@ details.handled > summary {
   font-size: 12px;
   font-weight: 600;
 }
-.place-actions {
-  display: flex;
-  gap: 6px;
-}
 .tpane > .state,
 .tpane > .links,
 .tpane > .needs-list,
-.tpane > .why,
-.tpane > .place-actions {
+.tpane > .why {
   margin: 10px 16px;
 }
 li.hl {

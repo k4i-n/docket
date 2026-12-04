@@ -2480,7 +2480,7 @@ describe("home panes", () => {
     );
   });
 
-  test("an unplaced item opens in the right pane with Attach (to a ticket or a new one) and Drop", async () => {
+  test("an unplaced item opens in the right pane; its row and every inbox item row offer Attach to… and Drop in ⋯", async () => {
     await docket(
       ["item", "put", "--stdin"],
       [
@@ -2515,12 +2515,14 @@ describe("home panes", () => {
     const pane = rightPane(html);
     assert.match(
       pane,
-      /<article class="tpane item-pane"><div class="page-head"><h1>Retry jitter<\/h1><span class="pill tone-blue">Unplaced<\/span><\/div><p class="why">no ticket id<\/p><div class="place-actions">/,
+      /<article class="tpane item-pane"><div class="page-head"><h1>Retry jitter<\/h1><span class="pill tone-blue">Unplaced<\/span><\/div><p class="why">no ticket id<\/p><ul class="rows needs-list">/,
     );
-    assert.ok(
-      pane.includes(
-        `<button type="button" class="" data-act="item-attach" data-id="${id}" data-title="Retry jitter" data-ask="Attach to ticket" data-pick="ticket">Attach</button><button type="button" class="" data-act="item-ignore" data-id="${id}">Drop</button></div>`,
-      ),
+    const menu = `<button type="button" data-act="item-attach" data-id="${id}" data-title="Retry jitter" data-ask="Attach to ticket" data-pick="ticket">`;
+    assert.ok(pane.includes(menu));
+    assert.ok(keyRow(listBody(home.html), `l-item-${id}`).includes(menu));
+    assert.match(
+      pane,
+      new RegExp(`data-act="item-ignore" data-id="${id}"><svg[^>]*>[\\s\\S]*?</svg><span>Drop</span>`),
     );
     assert.match(pane, new RegExp(`data-key="item-${id}"[\\s\\S]*?>Retry jitter<`));
 
