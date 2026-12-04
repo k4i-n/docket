@@ -2906,6 +2906,18 @@ describe("ticket files on the dashboard", () => {
     assert.doesNotMatch(ticket, /<details data-key="folder-[^"]*" open/);
   });
 
+  test("a ticket shows Steps, Items, Notes, Answers, Files and Log in that order", async () => {
+    await docket(["ticket-new", "ENG-1", "Plan"]);
+    await docket(["step", "add", "ENG-1", "write it"]);
+    await docket(["note-save", "ENG-1", "Design", "--stdin"], "body");
+    await docket(["log", "ENG-1", "the answer", "--kind", "answer", "--question", "why?"]);
+    mkdirSync(join(dir, "files", "ENG-1"), { recursive: true });
+    writeFileSync(join(dir, "files", "ENG-1", "plan.md"), "p");
+    const ticket = await (await fetch(`${server.url}/t/ENG-1?part=1`)).text();
+    const order = [...ticket.matchAll(/<section class="([a-z -]+)"><div class="sec-head">/g)].map((m) => m[1]);
+    assert.deepEqual(order, ["steps-sec", "items-sec", "notes", "notes answers", "files-sec", "timeline"]);
+  });
+
   test("the ticket page lists files, and each opens as markdown, a frame, an image, a table, text or a download", async () => {
     await docket(["ticket-new", "ENG-1", "Plan"]);
     const folder = join(dir, "files", "ENG-1");

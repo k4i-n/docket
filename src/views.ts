@@ -1887,7 +1887,7 @@ export function ticketPane(ctx: Ctx, id: string): string {
     events.length === 0
       ? empty()
       : `<ul class="rows events" data-keep-scroll data-key="timeline-${esc(t.id)}">${events.map((e) => eventRow(ctx, e, false)).join("")}</ul>`;
-  return `<article class="tpane" data-ticket="${esc(t.id)}">${head}${state}${stepsBlock}${itemsBlock}${filesBlock}${notesBlock}${answersBlock}${section("Log", null, log, "timeline")}</article>`;
+  return `<article class="tpane" data-ticket="${esc(t.id)}">${head}${state}${stepsBlock}${itemsBlock}${notesBlock}${answersBlock}${filesBlock}${section("Log", null, log, "timeline")}</article>`;
 }
 
 export function ticketBody(ctx: Ctx, id: string, live: Live): string {
