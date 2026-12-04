@@ -563,16 +563,120 @@ function pendingUndo() {
   } catch {}
 }
 
+function appDialog() {
+  const found = document.querySelector("dialog.app-dialog");
+  if (found) return found;
+  const dialog = document.createElement("dialog");
+  dialog.className = "app-dialog";
+  dialog.innerHTML =
+    '<form method="dialog"><label class="ad-label" for="ad-input"></label><input id="ad-input" class="ad-input" autocomplete="off" spellcheck="false"><ul class="ad-list" role="listbox"></ul><div class="ad-foot"><button type="button" data-ad-cancel>Cancel</button><button class="primary">OK</button></div></form>';
+  document.body.append(dialog);
+  return dialog;
+}
+
+function pickRow(t) {
+  const li = document.createElement("li");
+  li.setAttribute("role", "option");
+  li.dataset.id = t.id;
+  const id = document.createElement("b");
+  id.className = "ad-id";
+  id.textContent = t.id;
+  const title = document.createElement("span");
+  title.className = "ad-title";
+  title.textContent = t.title ?? "";
+  li.append(id, title);
+  return li;
+}
+
+function ask(label, { value = "", input = true, pick = false } = {}) {
+  const dialog = appDialog();
+  const form = dialog.querySelector("form");
+  const field = dialog.querySelector(".ad-input");
+  const list = dialog.querySelector(".ad-list");
+  dialog.querySelector(".ad-label").textContent = label;
+  dialog.classList.toggle("is-pick", pick);
+  field.hidden = !input;
+  field.value = value;
+  list.hidden = !pick;
+  list.replaceChildren();
+  let options = [];
+  let active = 0;
+  const rows = () => [...list.children];
+  const mark = () => {
+    rows().forEach((li, i) => {
+      li.classList.toggle("on", i === active);
+      li.setAttribute("aria-selected", String(i === active));
+    });
+    rows()[active]?.scrollIntoView({ block: "nearest" });
+  };
+  const render = () => {
+    const words = field.value.toLowerCase().split(/\s+/).filter(Boolean);
+    const hits = options.filter((t) => words.every((w) => `${t.id} ${t.title ?? ""}`.toLowerCase().includes(w)));
+    active = 0;
+    list.replaceChildren(...hits.map(pickRow));
+    mark();
+  };
+  return new Promise((resolve) => {
+    const listeners = [];
+    const on = (el, type, fn) => {
+      el.addEventListener(type, fn);
+      listeners.push(() => el.removeEventListener(type, fn));
+    };
+    const finish = (result) => {
+      for (const off of listeners) off();
+      dialog.close();
+      resolve(result);
+    };
+    on(form, "submit", (e) => {
+      e.preventDefault();
+      if (!input) return finish(true);
+      if (!pick) return finish(field.value.trim() || null);
+      const row = rows()[active];
+      if (row) finish(row.dataset.id);
+    });
+    on(dialog, "cancel", (e) => {
+      e.preventDefault();
+      finish(null);
+    });
+    on(dialog, "click", (e) => {
+      const row = e.target.closest(".ad-list li");
+      if (row) finish(row.dataset.id);
+      else if (e.target === dialog || e.target.closest("[data-ad-cancel]")) finish(null);
+    });
+    if (pick) {
+      on(field, "input", render);
+      on(field, "keydown", (e) => {
+        if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+        e.preventDefault();
+        const n = rows().length;
+        if (n === 0) return;
+        active = (active + (e.key === "ArrowDown" ? 1 : -1) + n) % n;
+        mark();
+      });
+      api("GET", "/tickets")
+        .then((r) => r.json())
+        .then((list) => {
+          options = list;
+          render();
+        })
+        .catch((error) => fail(error.message));
+    }
+    dialog.showModal();
+    if (input) field.select();
+    else form.querySelector("button.primary").focus();
+  });
+}
+
 async function act(button) {
   const data = { ...button.dataset };
   const name = data.act;
   closeMenus();
   if (data.ask !== undefined) {
-    const value = prompt(data.ask, data.askValue ?? "")?.trim();
+    const value = (await ask(data.ask, { value: data.askValue ?? "", pick: data.pick === "ticket" }))?.trim();
     if (!value || value === data.askValue) return;
     data.value = value;
   }
-  if (data.confirm !== undefined && !confirm(data.confirm)) return;
+  if (data.confirm !== undefined && !(await ask(data.confirm, { input: false }))) return;
   button.classList.add("busy");
   try {
     const r = await post(name, data);

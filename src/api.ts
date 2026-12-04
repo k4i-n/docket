@@ -171,6 +171,18 @@ export const ROUTES: Route[] = [
       }),
   },
   {
+    name: "ticket_list",
+    method: "GET",
+    path: "/tickets",
+    run: (ctx) => {
+      const order = ctx.config.openDirs;
+      const open = commands
+        .openTickets(ctx)
+        .sort((a, b) => order.indexOf(a.dir ?? "") - order.indexOf(b.dir ?? "") || commands.byOrder(a, b));
+      return { text: "", json: open.map((t) => ({ id: t.id, title: t.title })) };
+    },
+  },
+  {
     name: "ticket_new",
     method: "POST",
     path: "/tickets",

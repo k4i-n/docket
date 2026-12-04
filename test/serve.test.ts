@@ -2499,7 +2499,7 @@ describe("home panes", () => {
     );
     assert.ok(
       pane.includes(
-        `<button type="button" class="" data-act="item-attach" data-id="${id}" data-ask="Attach to ticket">Attach</button>`,
+        `<button type="button" class="" data-act="item-attach" data-id="${id}" data-ask="Attach to ticket" data-pick="ticket">Attach</button>`,
       ),
     );
     assert.ok(
