@@ -59,12 +59,27 @@ export function lines(points: Point[], tones: string[], end: string): string {
   const max = Math.max(1, ...points.flatMap((p) => p.values));
   const step = points.length > 1 ? 100 / (points.length - 1) : 100;
   const y = (n: number) => round(100 - (5 + (n / max) * 85));
-  const path = (k: number) =>
+  const coords = (k: number): [number, number][] =>
     points.length === 1
-      ? `0,${y(points[0]?.values[k] ?? 0)} 100,${y(points[0]?.values[k] ?? 0)}`
-      : points.map((p, i) => `${round(i * step)},${y(p.values[k] ?? 0)}`).join(" ");
+      ? [
+          [0, y(points[0]?.values[k] ?? 0)],
+          [100, y(points[0]?.values[k] ?? 0)],
+        ]
+      : points.map((p, i) => [round(i * step), y(p.values[k] ?? 0)]);
+  const shades = tones
+    .map((t, k) => {
+      const edge = coords(k).map(([x, v]) => `${x}% ${v}%`);
+      const area = [...edge, "100% 100%", "0% 100%"].join(",");
+      return edge.length === 0 ? "" : `<i class="shade tone-${t}" style="clip-path:polygon(${area})"></i>`;
+    })
+    .join("");
   const polylines = tones
-    .map((t, k) => `<polyline class="tone-${t}" points="${path(k)}" vector-effect="non-scaling-stroke"/>`)
+    .map((t, k) => {
+      const path = coords(k)
+        .map(([x, v]) => `${x},${v}`)
+        .join(" ");
+      return `<polyline class="tone-${t}" points="${path}" vector-effect="non-scaling-stroke"/>`;
+    })
     .join("");
   const pad = points.length === 1 ? 0 : round(-step / 2);
   const hits = points
@@ -74,5 +89,5 @@ export function lines(points: Point[], tones: string[], end: string): string {
     })
     .join("");
   const first = points[0]?.label ?? "";
-  return `<div class="area lines"><div class="plot"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${polylines}</svg><div class="hits" style="left:${pad}%;right:${pad}%">${hits}</div></div><div class="axis"><span>${esc(first)}</span><span>${esc(end)}</span></div></div>`;
+  return `<div class="area lines"><div class="plot">${shades}<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${polylines}</svg><div class="hits" style="left:${pad}%;right:${pad}%">${hits}</div></div><div class="axis"><span>${esc(first)}</span><span>${esc(end)}</span></div></div>`;
 }

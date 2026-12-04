@@ -44,6 +44,10 @@ test("lines draw each series on one scale with a tip and a dot per point, a flat
     "today",
   );
   assert.match(html, /class="tone-orange" points="0,95 100,52.5"/);
+  assert.match(
+    html,
+    /<i class="shade tone-orange" style="clip-path:polygon\(0% 95%,100% 52.5%,100% 100%,0% 100%\)"><\/i>/,
+  );
   assert.match(html, /class="tone-green" points="0,10 100,95"/);
   assert.match(
     html,

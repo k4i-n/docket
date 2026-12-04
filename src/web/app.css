@@ -2720,6 +2720,12 @@ kbd {
   stroke-width: 2;
   stroke-linejoin: round;
 }
+.lines .shade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(color-mix(in srgb, var(--tone) 40%, transparent), transparent);
+  pointer-events: none;
+}
 .lines .hits > span > i {
   display: none;
   position: absolute;
