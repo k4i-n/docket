@@ -336,7 +336,16 @@ function afterRender(first, shown) {
   }
   flash();
   if (listed) seen = keys;
-  if (selected) app.querySelector(`[data-key="${CSS.escape(selected)}"]`)?.classList.add("sel");
+  const picked = selected ? app.querySelector(`[data-key="${CSS.escape(selected)}"]`) : null;
+  const open = openTicket();
+  const mark =
+    picked ??
+    (open
+      ? app.querySelector(
+          `.pane-list li[data-key="t-${CSS.escape(open)}"], .pane-list li[data-key="r-${CSS.escape(open)}"]`,
+        )
+      : null);
+  mark?.classList.add("sel");
   applyPane();
   tick();
 }
@@ -968,6 +977,8 @@ document.addEventListener("click", async (e) => {
   if (page && onHome() && /^\/(t\/[^/]+|\?.*)$/.test(page.getAttribute("href"))) {
     e.preventDefault();
     hideResults();
+    const row = page.closest(".pane-list li[data-key]");
+    if (row) select(row);
     openHref(page.getAttribute("href"), false);
     return;
   }

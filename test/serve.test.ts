@@ -406,7 +406,10 @@ describe("serve", () => {
     await docket(["ticket-new", "ENG-8", "Second todo", "--dir", "todo"]);
     await docket(["set", "ENG-42", "dir", "done"]);
     const html = await (await fetch(`${server.url}/?tab=tickets&part=1`)).text();
-    assert.match(html, /data-key="t-ENG-7" data-id="ENG-7" data-href="\/t\/ENG-7" draggable="true" data-dir="todo"/);
+    assert.match(
+      html,
+      /data-key="t-ENG-7" data-id="ENG-7" data-href="\/t\/ENG-7" data-open="\/\?tab=tickets&amp;t=ENG-7" draggable="true" data-dir="todo"/,
+    );
     assert.doesNotMatch(html, /data-key="t-ENG-42"[^>]*draggable/);
     await call("GET", "/plate");
     const drop = await fetch(`${server.url}/api/v1/tickets/ENG-7/order`, {
@@ -1124,6 +1127,16 @@ describe("serve", () => {
     const settings = await (await fetch(`${server.url}/settings?part=1`)).text();
     assert.match(settings, /<div class="search" role="search"><input type="search" data-search-box/);
     assert.doesNotMatch(settings, /data-search-all/);
+  });
+
+  test("every list row a click can open has a key and an open link, so it shows as selected", async () => {
+    await docket(["log", "ENG-7", "looked at the export"]);
+    const list = async (tab: string) => listBody(await (await fetch(`${server.url}/?tab=${tab}&part=1`)).text());
+    assert.match(
+      await list("tickets"),
+      /<li class="ticket" data-key="t-ENG-7" data-id="ENG-7" data-href="\/t\/ENG-7" data-open="\/\?tab=tickets&amp;t=ENG-7"/,
+    );
+    assert.match(await list("log"), /<li class="event" data-key="ev-\d+" data-open="\/\?tab=log&amp;t=ENG-7">/);
   });
 
   test("the overview sits above the two panes: the inbox with the oldest, in and out, stuck, handled per day", async () => {

@@ -890,7 +890,7 @@ function ticketRow(ctx: Ctx, t: Ticket, done = false, needing: Need[] = [], plac
   const drag = done
     ? ""
     : ` draggable="true" data-dir="${esc(t.dir ?? "")}"${place === undefined ? "" : ` data-place="${place}"`}`;
-  return `<li class="ticket${done ? " is-closed" : ""}" data-key="t-${esc(t.id)}" data-id="${esc(t.id)}" data-href="/t/${encodeURIComponent(t.id)}"${drag}>
+  return `<li class="ticket${done ? " is-closed" : ""}" data-key="t-${esc(t.id)}" data-id="${esc(t.id)}" data-href="/t/${encodeURIComponent(t.id)}" data-open="${esc(homeHref("tickets", { ticket: t.id }))}"${drag}>
 <div class="t-top">${priorityMark(t.tracker_priority)}${ticketLink(t.id)}<span class="t-title">${line(ctx, t.title ?? "")}</span>${needPill(needing)}${pill(DIR_LABEL[t.dir ?? ""] ?? t.dir ?? "", DIR_TONE[t.dir ?? ""] ?? "grey")}</div>
 <div class="t-meta">${progressView(ctx.config.progressStyle, p.done, p.total, false)}<span class="t-next">${line(ctx, next || "–", 160)}</span><span class="chips">${chips}</span></div>
 </li>`;
@@ -1162,7 +1162,10 @@ function eventRow(ctx: Ctx, e: EventRow, showTicket: boolean, max: number | null
   const whole = e.kind === "answer" ? e.text.replace("\n", " → ") : e.text;
   const text = max === null ? whole : cut(whole, max);
   const hover = text === whole ? "" : ` title="${esc(whole)}"`;
-  const open = tab === "" || e.ticket_id === null ? "" : ` data-open="${esc(homeHref(tab, { ticket: e.ticket_id }))}"`;
+  const open =
+    tab === "" || e.ticket_id === null
+      ? ""
+      : ` data-key="ev-${e.id}" data-open="${esc(homeHref(tab, { ticket: e.ticket_id }))}"`;
   return `<li class="event"${hover}${open}><span class="dot tone-${tone}"></span><span class="ts">${esc(e.ts.length > 10 && e.ts.startsWith(today(ctx.now, ctx.config.timezone)) ? e.ts.slice(11) : e.ts.slice(5))}</span>${showTicket ? ticketLink(e.ticket_id) : ""}<span class="e-text">${line(ctx, text)}</span>${e.ref ? link(e.ref, "↗", "e-ref") : ""}</li>`;
 }
 
