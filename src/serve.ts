@@ -29,7 +29,7 @@ import {
   type Live,
   page,
   type SyncState,
-  settingsBody,
+  settingsMain,
   ticketBody,
 } from "./views.ts";
 
@@ -606,42 +606,57 @@ export function serve(options: ServeOptions): Promise<Server> {
       return;
     }
     const draft = /^\/d\/([^/]+)\/([^/]+)$/.exec(url.pathname);
-    if (
-      req.method === "GET" &&
-      (url.pathname === "/" || url.pathname === "/settings" || url.pathname.startsWith("/t/") || draft !== null)
-    ) {
+    if (req.method === "GET" && url.pathname === "/settings") {
+      const q = new URLSearchParams(url.search);
+      q.set("panel", "settings");
+      send(res, 302, "text/plain", "", { location: `/?${q}` });
+      return;
+    }
+    if (req.method === "GET" && (url.pathname === "/" || url.pathname.startsWith("/t/") || draft !== null)) {
       const c = ctx();
       let body: string;
       let title = BRAND;
       let remembered: Record<string, string> = {};
       try {
         if (url.pathname === "/") {
-          const asked = ["tab", "t", "item", "day"].some((k) => url.searchParams.has(k));
+          const asked = ["tab", "t", "item"].some((k) => url.searchParams.has(k));
           const q = asked ? url.searchParams : lastHome(req.headers.cookie);
           remembered = homeCookie(q);
           const item = Number(q.get("item") ?? "");
-          body = indexBody(c, live(c), {
-            tab: q.get("tab") ?? (q.has("day") ? "log" : "inbox"),
-            ticket: q.get("t"),
-            item: Number.isInteger(item) && item > 0 ? item : null,
-            day: q.get("day"),
-          });
-        } else if (url.pathname === "/settings") {
-          title = `Settings · ${BRAND}`;
-          const schema = one<{ value: string }>(db, "SELECT value FROM meta WHERE key = 'schema_version'")?.value;
-          body = settingsBody(
+          const asks = url.searchParams.get("panel");
+          const panel =
+            asks === "settings" || asks === "log"
+              ? asks
+              : url.searchParams.has("day") || url.searchParams.get("tab") === "log"
+                ? "log"
+                : null;
+          const settings = () => {
+            const schema = one<{ value: string }>(db, "SELECT value FROM meta WHERE key = 'schema_version'")?.value;
+            return settingsMain(
+              c,
+              {
+                path: options.dbPath,
+                size: statSync(options.dbPath).size,
+                backupFolder: folder(),
+                backups: listBackups(folder()),
+                schema: schema ?? SCHEMA_VERSION,
+                phones: lanHost === null ? null : phones,
+              },
+              fetching(c, runner),
+              { ...awayState(c), hasUrl: away.hasUrl, command: webhookCommand(sys.platform) },
+            );
+          };
+          body = indexBody(
             c,
             live(c),
             {
-              path: options.dbPath,
-              size: statSync(options.dbPath).size,
-              backupFolder: folder(),
-              backups: listBackups(folder()),
-              schema: schema ?? SCHEMA_VERSION,
-              phones: lanHost === null ? null : phones,
+              tab: q.get("tab") ?? "inbox",
+              ticket: q.get("t"),
+              item: Number.isInteger(item) && item > 0 ? item : null,
+              day: url.searchParams.get("day"),
+              panel,
             },
-            fetching(c, runner),
-            { ...awayState(c), hasUrl: away.hasUrl, command: webhookCommand(sys.platform) },
+            settings,
           );
         } else if (draft !== null) {
           const label = decodeURIComponent(draft[2] ?? "");

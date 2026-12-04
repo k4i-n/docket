@@ -1076,10 +1076,10 @@ document.addEventListener(
 );
 
 function openDay(date) {
-  const q = new URLSearchParams({ tab: "log" });
-  const ticket = app.querySelector("main.split")?.dataset.ticket;
-  if (ticket) q.set("t", ticket);
-  if (date !== "") q.set("day", date);
+  const q = new URLSearchParams(location.search);
+  q.set("panel", "log");
+  if (date === "") q.delete("day");
+  else q.set("day", date);
   history.pushState(null, "", `/?${q}`);
   refresh();
 }
@@ -1321,6 +1321,39 @@ document.addEventListener("change", (e) => {
 
 window.addEventListener("popstate", refresh);
 
+const DRAWER_WIDTH = [50, 95];
+let drawerDrag = null;
+
+function setDrawerWidth(pct) {
+  document.documentElement.style.setProperty("--drawer", `${pct}vw`);
+}
+
+setDrawerWidth(Number(localStorage.getItem("docket.drawerWidth")) || DRAWER_WIDTH[0]);
+
+document.addEventListener("pointerdown", (e) => {
+  const grip = e.target.closest?.("[data-drawer-grip]");
+  if (!grip || e.button !== 0) return;
+  e.preventDefault();
+  grip.setPointerCapture(e.pointerId);
+  document.body.classList.add("is-resizing");
+  drawerDrag = { pct: null };
+});
+
+document.addEventListener("pointermove", (e) => {
+  if (!drawerDrag) return;
+  const pct = Math.round(((window.innerWidth - e.clientX) / window.innerWidth) * 100);
+  drawerDrag.pct = Math.min(DRAWER_WIDTH[1], Math.max(DRAWER_WIDTH[0], pct));
+  setDrawerWidth(drawerDrag.pct);
+});
+
+document.addEventListener("pointerup", () => {
+  if (!drawerDrag) return;
+  const { pct } = drawerDrag;
+  drawerDrag = null;
+  document.body.classList.remove("is-resizing");
+  if (pct !== null) localStorage.setItem("docket.drawerWidth", String(pct));
+});
+
 const LIST_WIDTH = [20, 60];
 let resizing = null;
 
@@ -1472,7 +1505,9 @@ document.addEventListener("keydown", (e) => {
     box.focus();
     box.select();
   } else if (e.key === "Escape") {
+    const close = app.querySelector("[data-drawer-close]");
     if (app.querySelector("details.menu[open]")) closeMenus();
+    else if (close) navigate(close.getAttribute("href"));
     else if (showPane === "ticket" && onHome()) {
       showPane = "list";
       applyPane();

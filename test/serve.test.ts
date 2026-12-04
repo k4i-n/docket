@@ -10,6 +10,7 @@ import { type Server, serve } from "../src/serve.ts";
 import { saveTeam } from "../src/slackteam.ts";
 import {
   draftsText,
+  drawerBody,
   eventsText,
   itemsText,
   keyRow,
@@ -391,7 +392,7 @@ describe("serve", () => {
   });
 
   test("settings show the database and save config through the same checks as the CLI", async () => {
-    const html = await (await fetch(`${server.url}/settings`)).text();
+    const html = drawerBody(await (await fetch(`${server.url}/settings`)).text());
     assert.ok(html.includes(dbFile));
     assert.match(html, /Schema<\/span><div class="set-control">v44/);
     const titles = [...html.matchAll(/<h2><button type="button" class="fold" data-fold="([^"]+)"/g)].map((m) => m[1]);
@@ -1212,8 +1213,8 @@ describe("serve", () => {
     assert.doesNotMatch(/<main[\s\S]*/.exec(wide)?.[0] ?? "", /data-search-box/);
     assert.match(await (await fetch(`${server.url}/t/ENG-42?part=1`)).text(), search);
     const settings = await (await fetch(`${server.url}/settings?part=1`)).text();
-    assert.match(settings, /<div class="search" role="search"><input type="search" data-search-box/);
-    assert.doesNotMatch(settings, /data-search-all/);
+    assert.match(settings, search);
+    assert.match(settings, /<aside class="drawer" data-drawer="settings"/);
   });
 
   test("every list row a click can open has a key and an open link, so it shows as selected", async () => {
@@ -1223,7 +1224,8 @@ describe("serve", () => {
       await list("tickets"),
       /<li class="ticket" data-key="t-ENG-7" data-id="ENG-7" data-href="\/t\/ENG-7" data-open="\/\?tab=tickets&amp;t=ENG-7"/,
     );
-    assert.match(await list("log"), /<li class="event" data-key="ev-\d+" data-open="\/\?tab=log&amp;t=ENG-7">/);
+    const log = drawerBody(await (await fetch(`${server.url}/?tab=tickets&panel=log&part=1`)).text());
+    assert.match(log, /<li class="event" data-key="ev-\d+" data-open="\/\?tab=tickets&amp;t=ENG-7">/);
   });
 
   test("the overview sits above the two panes: the inbox with the oldest, stale, throughput, handled on the days with any", async () => {
@@ -1297,7 +1299,9 @@ describe("serve", () => {
     const home = await (await fetch(`${server.url}/`)).text();
     assert.match(home, /<title>Docket<\/title>/);
     assert.match(home, /<a class="brand" href="\/"><span class="logo"><svg [^>]*>[\s\S]*?<\/svg><\/span>Docket/);
-    assert.match(await (await fetch(`${server.url}/settings`)).text(), /<title>Settings · Docket<\/title>/);
+    const settings = await fetch(`${server.url}/settings`, { redirect: "manual" });
+    assert.equal(settings.status, 302);
+    assert.equal(settings.headers.get("location"), "/?panel=settings");
   });
 
   test("intervals are sliders that show the stored value, also one between steps", async () => {
@@ -1383,7 +1387,10 @@ describe("serve", () => {
     const page = await (await fetch(`${server.url}/`)).text();
     assert.match(page, /data-search-box/);
     assert.doesNotMatch(page, /data-filter/);
-    assert.match(await (await fetch(`${server.url}/settings`)).text(), /<a class="gear on" href="\/"/);
+    assert.match(
+      await (await fetch(`${server.url}/?panel=settings`)).text(),
+      /<a class="gear on" href="\/\?tab=inbox[^"]*" title="Settings" aria-label="Settings" aria-pressed="true">/,
+    );
   });
 
   test("search puts the ticket whose id is typed first, then ids and titles that start with it", async () => {
@@ -2241,7 +2248,7 @@ describe("today", () => {
     return (await fetch(`${server.url}/?part=1${query}`)).text();
   }
 
-  const log = async (query = "") => listBody(await home(`&tab=log${query}`));
+  const log = async (query = "") => drawerBody(await home(`&panel=log${query}`));
 
   function title(html: string): string {
     return /<span class="log-day">([^<]+)<\/span>/.exec(html)?.[1] ?? "";
@@ -2312,7 +2319,7 @@ describe("today", () => {
     assert.equal([...html.matchAll(new RegExp(`data-key="(l-)?item-${id}"`, "g"))].length, 1);
   });
 
-  test("the Log tab shows one day's events newest first; arrows step over empty days", async () => {
+  test("the Log panel shows one day's events newest first; arrows step over empty days", async () => {
     event("2026-08-03 10:00", "ENG-42", "step", "step 1 done: write the migration");
     event("2026-08-03 11:00", "ENG-7", "log", "read the code");
     event("2026-08-05 09:00", "ENG-7", "decision", "cap exports at 10 a minute");
@@ -2323,7 +2330,7 @@ describe("today", () => {
     assert.doesNotMatch(monday, /cap exports/);
     assert.doesNotMatch(monday, /data-tabs=|>Open <b>|>Done <b>/);
     assert.equal(step(monday, "Next day"), "2026-08-05");
-    assert.equal(listBody(await home("&day=2026-08-03")), monday);
+    assert.equal(drawerBody(await home("&day=2026-08-03")), monday);
 
     const tuesday = await log("&day=2026-08-04");
     assert.match(tuesday, /<p class="empty">Nothing logged on 2026-08-04<\/p>/);
@@ -2367,7 +2374,7 @@ describe("today", () => {
     for (const day of ["foo", "2026-13-40", "2026-02-30", "2999-01-01"]) {
       const res = await fetch(`${server.url}/?tab=log&day=${day}`);
       assert.equal(res.status, 200, day);
-      assert.equal(title(listBody(await res.text())), "Today", day);
+      assert.equal(title(drawerBody(await res.text())), "Today", day);
     }
   });
   test("find takes an item's id in every form", async () => {
@@ -2429,7 +2436,6 @@ describe("home panes", () => {
       recurring: /<p class="empty">No recurring tickets<\/p>/,
       prs: /data-group="prs:/,
       unplaced: /<p class="empty">No unplaced items<\/p>|<li data-open="\/\?tab=unplaced/,
-      log: /<div class="log-head">/,
     };
     const lists: Record<string, string> = {};
     for (const tab of Object.keys(marks)) {
@@ -2449,7 +2455,6 @@ describe("home panes", () => {
           ["recurring", "Recurring", "/?tab=recurring&amp;t=ENG-7", tab === "recurring"],
           ["prs", "PRs", "/?tab=prs&amp;t=ENG-7", tab === "prs"],
           ["unplaced", "Unplaced", "/?tab=unplaced&amp;t=ENG-7", tab === "unplaced"],
-          ["log", "Log", "/?tab=log&amp;t=ENG-7", tab === "log"],
         ],
       );
     }
@@ -2463,7 +2468,6 @@ describe("home panes", () => {
       recurring: 0,
       prs: needRows(lists.prs ?? "").length,
       unplaced: needRows(lists.unplaced ?? "").length,
-      log: null,
     });
     assert.equal(counts.tickets, 3);
     assert.equal(counts.prs, 2);
@@ -2510,7 +2514,9 @@ describe("home panes", () => {
     assert.match(shown(back.html), / data-tab="prs" data-ticket="ENG-42"$/);
     assert.match(shown((await page("/?part=1", cookie)).html), / data-tab="prs" data-ticket="ENG-42"$/);
     assert.match(shown((await page("/")).html), / data-tab="inbox" data-ticket="ENG-7"$/);
-    assert.match(shown((await page("/?tab=log", cookie)).html), / data-tab="log" data-ticket="ENG-7"$/);
+    const oldLog = (await page("/?tab=log", cookie)).html;
+    assert.match(shown(oldLog), / data-tab="inbox" data-ticket="ENG-7"$/);
+    assert.match(oldLog, /<aside class="drawer" data-drawer="log"/);
 
     await call("POST", `/items/${encodeURIComponent("a-7")}/close`, {});
     await docket(["drop", "ENG-42/D24 - ask design about the banner (context)"]);
@@ -2759,7 +2765,7 @@ describe("lan host", () => {
     const port = new URL(lan.url).port;
     const host = `air.test:${port}`;
     const phoneRow = async () => {
-      const page = (await get(lan.url, "/settings?part=1", `127.0.0.1:${port}`)).body;
+      const page = (await get(lan.url, "/?panel=settings&part=1", `127.0.0.1:${port}`)).body;
       return /set-label">Phones<\/span><div class="set-control">(.*?)<\/div><\/div><\/div>/.exec(page)?.[1] ?? "";
     };
     const pathOf = (link: string) => new URL(link).pathname + new URL(link).search;

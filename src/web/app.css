@@ -3021,3 +3021,62 @@ span.ic-ok {
     border-top: 0;
   }
 }
+
+/* right panel: log and settings */
+.drawer {
+  position: fixed;
+  top: 57px;
+  right: 0;
+  bottom: 0;
+  z-index: 4;
+  width: var(--drawer, 50vw);
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+  box-shadow: -12px 0 32px rgb(0 0 0 / 0.14);
+}
+.drawer-grip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -4px;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.drawer-grip:hover,
+.is-resizing .drawer-grip {
+  background: color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--line);
+}
+.drawer-head h2 {
+  margin: 0;
+  font-size: 16px;
+}
+.drawer-close {
+  color: var(--muted);
+  font-size: 22px;
+  line-height: 1;
+  text-decoration: none;
+}
+.drawer-body {
+  flex: 1;
+  overflow: auto;
+  padding: 12px 20px 40px;
+}
+.drawer .grid.settings {
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0;
+}
+@media (max-width: 760px) {
+  .drawer {
+    width: 100vw;
+  }
+}

@@ -255,6 +255,7 @@ const ICON: Record<string, string> = {
   copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>',
   issue: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="1.5"/>',
   link: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
+  log: '<path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/>',
   unlink:
     '<path d="m18.8 12.3 1.7-1.7a5 5 0 0 0-7.1-7.1l-1.7 1.7"/><path d="m5.2 11.7-1.7 1.7a5 5 0 0 0 7.1 7.1l1.7-1.7"/><path d="M8 2v3"/><path d="M2 8h3"/><path d="M16 19v3"/><path d="M19 16h3"/>',
   down: '<path d="m6 9 6 6 6-6"/>',
@@ -1344,14 +1345,39 @@ function searchBox(scoped: boolean): string {
   return `<div class="search${scoped ? " scoped" : ""}" role="search"><input type="search" data-search-box placeholder="Search" aria-label="Search" autocomplete="off" spellcheck="false">${scope}<div class="search-pop" role="listbox" hidden></div></div>`;
 }
 
-function header(ctx: Ctx, live: Live, active: "home" | "settings" | "ticket", needCount = 0): string {
+function header(ctx: Ctx, live: Live, needCount = 0, home: Home | null = null): string {
+  const panelLink = (panel: Panel, label: string, cls: string) => {
+    const on = home?.panel === panel;
+    return `<a class="${cls}${on ? " on" : ""}" href="${esc(panelHref(home, on ? null : panel))}" title="${label}" aria-label="${label}" aria-pressed="${on}">${svg(panel === "log" ? "log" : "gear")}</a>`;
+  };
   return `<header class="top">
 <a class="brand" href="/"><span class="logo">${svg("logo")}</span>${BRAND}${needCount > 0 ? `<span class="count hot" title="needs you">${needCount}</span>` : ""}</a>
 <div class="sources">${statusChips(ctx, live)}</div>
-${searchBox(active !== "settings")}
+${searchBox(true)}
 ${syncControl(live.sync)}
-<a class="gear${active === "settings" ? " on" : ""}" href="${active === "settings" ? "/" : "/settings"}" title="Settings" aria-label="Settings">${svg("gear")}</a>
+${panelLink("log", "Log", "gear log-btn")}
+${panelLink("settings", "Settings", "gear")}
 </header>`;
+}
+
+function panelHref(home: Home | null, panel: Panel | null, day: string | null = null): string {
+  const q = new URLSearchParams();
+  if (home !== null) {
+    q.set("tab", home.tab);
+    if (home.item !== null) q.set("item", String(home.item));
+    else if (home.ticket !== null) q.set("t", home.ticket);
+  }
+  if (panel !== null) q.set("panel", panel);
+  if (panel === "log" && day !== null) q.set("day", day);
+  return `/?${q}`;
+}
+
+function drawer(home: Home, title: string, body: string): string {
+  return `<aside class="drawer" data-drawer="${home.panel}" aria-label="${esc(title)}">
+<div class="drawer-grip" role="separator" aria-orientation="vertical" aria-label="Resize the panel" data-drawer-grip></div>
+<div class="drawer-head"><h2>${esc(title)}</h2><a class="ic drawer-close" href="${esc(panelHref(home, null))}" title="Close · Esc" aria-label="Close" data-drawer-close>×</a></div>
+<div class="drawer-body" data-keep-scroll data-key="drawer-${home.panel}">${body}</div>
+</aside>`;
 }
 
 function field(ctx: Ctx, label: string, value: string | null, tone: Tone | null = null): string {
@@ -1503,7 +1529,7 @@ export function fileBody(ctx: Ctx, id: string, path: string, live: Live): string
   }
   if (kind === "image") content = `<img class="file-img" src="${esc(raw)}" alt="${esc(path)}">`;
   const head = `<div class="page-head">${ticketLink(t.id)}<h1>${esc(path)}</h1><a class="head-link" href="${esc(raw)}" target="_blank" rel="noreferrer">raw ↗</a></div>`;
-  return `${header(ctx, live, "ticket")}
+  return `${header(ctx, live)}
 ${head}
 <main class="file-view" data-still>${content}</main>`;
 }
@@ -1516,12 +1542,19 @@ export function draftBody(ctx: Ctx, owner: string, label: string, live: Live): s
       : one<ItemRow>(ctx.db, "SELECT * FROM item WHERE ref = ? OR url = ? ORDER BY id LIMIT 1", d.item, d.item);
   const ticket = d.ticket_id ?? item?.ticket_id ?? null;
   const head = `<div class="page-head">${ticketLink(ticket)}<h1>${line(ctx, d.label)}</h1></div>`;
-  return `${header(ctx, live, "ticket")}
+  return `${header(ctx, live)}
 ${head}
 <main class="draft-view"><ul class="rows needs-list">${draftRow(ctx, d, true)}</ul></main>`;
 }
 
-export type Home = { tab: string; ticket: string | null; item: number | null; day: string | null };
+export type Panel = "log" | "settings";
+export type Home = {
+  tab: string;
+  ticket: string | null;
+  item: number | null;
+  day: string | null;
+  panel: Panel | null;
+};
 
 const HOME_TABS = [
   { name: "inbox", label: "Inbox" },
@@ -1529,7 +1562,6 @@ const HOME_TABS = [
   { name: "recurring", label: "Recurring" },
   { name: "prs", label: "PRs" },
   { name: "unplaced", label: "Unplaced" },
-  { name: "log", label: "Log" },
 ] as const;
 
 const MAX_LOG_LINE = 200;
@@ -1617,7 +1649,7 @@ function recurringTab(ctx: Ctx, tickets: Ticket[], needing: Map<string, Need[]>)
   return `<div class="ticket-groups">${groups.join("")}</div>`;
 }
 
-function logTab(ctx: Ctx, asked: string | null): string {
+function logPanel(ctx: Ctx, asked: string | null, tab: string): string {
   const now = today(ctx.now, ctx.config.timezone);
   const shown = asked !== null && isDate(asked) && asked < now ? asked : now;
   const events = all<EventRow>(
@@ -1630,7 +1662,7 @@ function logTab(ctx: Ctx, asked: string | null): string {
   const rows =
     events.length === 0
       ? `<p class="empty">Nothing logged ${shown === now ? "today" : `on ${esc(shown)}`}</p>`
-      : `<ul class="rows events log-list" data-keep-scroll data-key="log">${events.map((e) => eventRow(ctx, e, true, MAX_LOG_LINE, "log")).join("")}</ul>`;
+      : `<ul class="rows events log-list" data-keep-scroll data-key="log">${events.map((e) => eventRow(ctx, e, true, MAX_LOG_LINE, tab)).join("")}</ul>`;
   return head + rows;
 }
 
@@ -1750,7 +1782,7 @@ function overviewSection(ctx: Ctx): string {
   return `<section class="overview"><div class="sec-head">${heading("Overview")}${rangeControl(ctx.config)}</div><div class="tiles">${tiles}</div></section>`;
 }
 
-export function indexBody(ctx: Ctx, live: Live, home: Home): string {
+export function indexBody(ctx: Ctx, live: Live, home: Home, settings: () => string = () => ""): string {
   const order = ctx.config.openDirs;
   const tickets = openTickets(ctx).sort(
     (a, b) => order.indexOf(a.dir ?? "") - order.indexOf(b.dir ?? "") || byOrder(a, b),
@@ -1775,7 +1807,6 @@ export function indexBody(ctx: Ctx, live: Live, home: Home): string {
     recurring: () => recurringTab(ctx, recurring, needing),
     prs: () => prsTab(ctx, prs),
     unplaced: () => unplacedTab(ctx, unplaced),
-    log: () => logTab(ctx, home.day),
   };
   const counts = {
     inbox: rows.length,
@@ -1783,7 +1814,6 @@ export function indexBody(ctx: Ctx, live: Live, home: Home): string {
     recurring: recurring.length,
     prs: prs.length,
     unplaced: unplaced.length,
-    log: null,
   };
   const right =
     item !== null
@@ -1792,13 +1822,19 @@ export function indexBody(ctx: Ctx, live: Live, home: Home): string {
         ? `<p class="empty pane-empty">No ticket open</p>`
         : ticketPane(ctx, ticket);
   const shown = item === null ? (ticket === null ? "" : ` data-ticket="${esc(ticket)}"`) : ` data-item="${item.id}"`;
-  return `${header(ctx, live, "home", rows.length)}
+  return `${header(ctx, live, rows.length, home)}
 <div class="overview-band">${overviewSection(ctx)}</div>
 <main class="split" style="--list: ${ctx.config.listWidth}%" data-needs-count="${rows.length}" data-tab="${tab}"${shown}>
 <section class="pane pane-list" aria-label="List">${tabNav(tab, counts, { ticket, item: item?.id ?? null })}<div class="list-body" data-keep-scroll data-key="list-${tab}">${body[tab]?.() ?? ""}</div></section>
 <div class="splitter" role="separator" aria-orientation="vertical" aria-label="Resize the list" aria-valuemin="20" aria-valuemax="60" aria-valuenow="${ctx.config.listWidth}" tabindex="0" data-splitter></div>
 <section class="pane pane-ticket" aria-label="Ticket"><button type="button" class="pane-back" data-pane-back>${svg("left")} Back</button>${right}</section>
-</main>`;
+</main>${
+    home.panel === "log"
+      ? drawer({ ...home, tab }, "Log", logPanel(ctx, home.day, tab))
+      : home.panel === "settings"
+        ? drawer({ ...home, tab }, "Settings", settings())
+        : ""
+  }`;
 }
 
 function itemPane(ctx: Ctx, i: ItemRow): string {
@@ -2008,7 +2044,7 @@ export function ticketPane(ctx: Ctx, id: string): string {
 
 export function ticketBody(ctx: Ctx, id: string, live: Live): string {
   const pane = ticketPane(ctx, id);
-  return `${header(ctx, live, "ticket")}
+  return `${header(ctx, live)}
 <main class="single">${pane}</main>`;
 }
 
@@ -2248,13 +2284,7 @@ const NO_AWAY: AwayView = {
   command: "",
 };
 
-export function settingsBody(
-  ctx: Ctx,
-  live: Live,
-  db: DbInfo,
-  fetching: Fetching[] = [],
-  away: AwayView = NO_AWAY,
-): string {
+export function settingsMain(ctx: Ctx, db: DbInfo, fetching: Fetching[] = [], away: AwayView = NO_AWAY): string {
   const c = ctx.config;
   const slackOn = slackSources(c).some((name) => c.fetch[name] === true);
   const teams = c.slackWorkspaces.length < 2 ? null : workspacesByTeam(ctx.db);
@@ -2273,9 +2303,7 @@ export function settingsBody(
     [".", "search this ticket"],
     ["Esc", "back to the list"],
   ];
-  return `${header(ctx, live, "settings")}
-<div class="page-head set-head"><h1>Settings</h1></div>
-<main class="grid settings">
+  return `<main class="grid settings">
 <div class="col">
 ${section(
   "Sources",

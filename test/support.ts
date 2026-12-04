@@ -203,6 +203,10 @@ export function listBody(html: string): string {
   return /<div class="list-body"[^>]*>([\s\S]*?)<\/div><\/section>/.exec(html)?.[1] ?? "";
 }
 
+export function drawerBody(html: string): string {
+  return /<div class="drawer-body"[^>]*>([\s\S]*?)<\/div>\n<\/aside>/.exec(html)?.[1] ?? "";
+}
+
 export function needRows(html: string): string[] {
   return [...html.matchAll(/<li(?: data-open="[^"]*")? class="need[\s\S]*?\n<\/li>/g)].map((m) => m[0]);
 }
