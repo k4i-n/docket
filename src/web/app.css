@@ -1347,11 +1347,6 @@ button.busy::after {
   display: flex;
   flex-direction: column;
 }
-.s-id {
-  color: var(--muted);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
 .s-desc {
   color: var(--muted);
   font-size: 12px;

@@ -2744,7 +2744,7 @@ describe("drop and times", () => {
     const page = await (await fetch(`${server.url}/t/ENG-7?part=1`)).text();
     assert.match(
       page,
-      /read the handler <span class="s-id">#1<\/span><\/span><\/span><span class="stamps">added [^<·]+ · done [^<]+<\/span>/,
+      /read the handler<\/span><\/span><span class="stamps">added [^<·]+ · done [^<]+<\/span>/,
     );
     assert.match(
       page,

@@ -1335,7 +1335,7 @@ function stepRow(ctx: Ctx, ticket: string, s: StepRow, place: number | undefined
   const about = firstLine(s.description);
   const desc = about === null ? "" : `<span class="s-desc">${line(ctx, about)}</span>`;
   const hover = s.description === null ? "" : ` title="${esc(s.description)}"`;
-  return `<li class="${cls}" data-key="s-${s.n}"${hidden}><span class="check" data-n="${place ?? "–"}"></span><span class="s-title"${hover}><span class="s-name">${line(ctx, s.title)} <span class="s-id">#${s.n}</span></span>${desc}</span>${doing}${on}${evidence}${times}${stepMenu(ticket, s)}</li>`;
+  return `<li class="${cls}" data-key="s-${s.n}"${hidden}><span class="check" data-n="${place ?? "–"}"></span><span class="s-title"${hover}><span class="s-name">${line(ctx, s.title)}</span>${desc}</span>${doing}${on}${evidence}${times}${stepMenu(ticket, s)}</li>`;
 }
 
 type Folder = { name: string; path: string; files: FileEntry[]; folders: Folder[] };
