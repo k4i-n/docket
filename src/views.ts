@@ -1621,7 +1621,7 @@ function flowTile(ctx: Ctx, first: string, last: string): string {
     tip: `${p.label} · arrived ${p.in} · cleared ${p.out}`,
   }));
   const key = `<ul class="legend"><li><i class="tone-orange"></i><span>Arrived</span><b>${got}</b></li><li><i class="tone-green"></i><span>Cleared</span><b>${gone}</b></li></ul>`;
-  return `<div class="tile"><div class="tile-head"><span class="tile-title">Arrived vs cleared</span></div>${key}${lines(shown, ["orange", "green"], "today")}</div>`;
+  return `<div class="tile"><div class="tile-head"><span class="tile-title">Throughput</span></div>${key}${lines(shown, ["orange", "green"], "today")}</div>`;
 }
 
 function staleTile(ctx: Ctx): string {

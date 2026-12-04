@@ -1137,7 +1137,7 @@ describe("serve", () => {
     assert.match(await list("log"), /<li class="event" data-key="ev-\d+" data-open="\/\?tab=log&amp;t=ENG-7">/);
   });
 
-  test("the overview sits above the two panes: the inbox with the oldest, stale, arrived vs cleared, handled on the days with any", async () => {
+  test("the overview sits above the two panes: the inbox with the oldest, stale, throughput, handled on the days with any", async () => {
     await askGate();
     await docket(["step", "add", "ENG-42", "write the migration"]);
     await docket(["step", "add", "ENG-42", "ship it"]);
@@ -1152,7 +1152,7 @@ describe("serve", () => {
     assert.match(top, /<a class="tile-note" href="\/\?tab=inbox&amp;t=ENG-\d+&amp;row=[^"]+">oldest /);
     assert.match(
       top,
-      /<span class="tile-title">Inbox<\/span>[\s\S]*?<span class="tile-title">Stale<\/span><\/div><div class="hero(?: is-clear)?">\d+<\/div><ul class="stale-list">[\s\S]*?<span class="tile-title">Arrived vs cleared<\/span>[\s\S]*?class="tone-orange" points=/,
+      /<span class="tile-title">Inbox<\/span>[\s\S]*?<span class="tile-title">Stale<\/span><\/div><div class="hero(?: is-clear)?">\d+<\/div><ul class="stale-list">[\s\S]*?<span class="tile-title">Throughput<\/span>[\s\S]*?class="tone-orange" points=/,
     );
     const handledTile = /<span class="tile-title">Handled<\/span>[\s\S]*$/.exec(top)?.[0] ?? "";
     assert.match(handledTile, /^<span class="tile-title">Handled<\/span><\/div><div class="hero">1<\/div>/);
@@ -1160,8 +1160,7 @@ describe("serve", () => {
     assert.equal(tips(handledTile).length, 1);
     assert.match(tips(handledTile)[0] ?? "", /^\d\d-\d\d · All 1 · Steps 1$/);
     assert.match(handledTile, /<span>today<\/span><\/div><\/div>/);
-    const flowTips = (text: string) =>
-      tips(/Arrived vs cleared[\s\S]*?<span class="tile-title">Handled/.exec(text)?.[0] ?? "");
+    const flowTips = (text: string) => tips(/Throughput[\s\S]*?<span class="tile-title">Handled/.exec(text)?.[0] ?? "");
     assert.equal(flowTips(top).length, 14);
     assert.equal((await setConfigKey("horizon", '"7d"')).status, 200);
     assert.equal(flowTips(await (await fetch(`${server.url}/?part=1`)).text()).length, 7);
