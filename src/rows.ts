@@ -6,7 +6,7 @@ import * as items from "./items.ts";
 import { findItem } from "./items.ts";
 import { draftId, rowLine, shown } from "./plate.ts";
 import * as steps from "./steps.ts";
-import { DocketError, nowIso } from "./util.ts";
+import { DocketError, nowIso, nowTs } from "./util.ts";
 import * as waits from "./waits.ts";
 
 export type Row =
@@ -189,7 +189,15 @@ export function later(ctx: Ctx, raw: string, duration: string | null): Result {
 }
 
 function logWhy(ctx: Ctx, ticket: string | null, raw: string, why: string | null): void {
-  if (ticket === null || why === null || why.trim() === "") return;
+  if (why === null || why.trim() === "") return;
+  if (ticket === null) {
+    ctx.db
+      .prepare(
+        "INSERT INTO event(ticket_id, ts, kind, text, source, created_at) VALUES (NULL, ?, 'log', ?, 'agent', ?)",
+      )
+      .run(nowTs(ctx.now, ctx.config.timezone), `dropped ${raw}: ${why.trim()}`, nowIso(ctx.now));
+    return;
+  }
   commands.log(ctx, ticket, `dropped ${raw}: ${why.trim()}`, {
     kind: "log",
     source: "agent",

@@ -14,7 +14,7 @@ import {
   type Ticket,
   type WaitRow,
 } from "./db.ts";
-import { folds, itemLabel, queued } from "./items.ts";
+import { folds, itemLabel, queued, UNPLACED, UNPLACED_HINT } from "./items.ts";
 import { handledOn } from "./reflect.ts";
 import { firstLine, places } from "./steps.ts";
 import { cut, DocketError, nowIso, nowTs, shiftDate, startOfDayIso, today } from "./util.ts";
@@ -25,7 +25,7 @@ export type GroupKey =
   | "fixpr"
   | "review"
   | "reply"
-  | "triage"
+  | "unplaced"
   | "due"
   | "scheduled"
   | "decide"
@@ -43,7 +43,7 @@ export const GROUPS: { key: GroupKey; label: string }[] = [
   { key: "fixpr", label: "Fix PR" },
   { key: "review", label: "Review" },
   { key: "reply", label: "Reply" },
-  { key: "triage", label: "Triage" },
+  { key: "unplaced", label: "Unplaced" },
   { key: "due", label: "Due" },
   { key: "scheduled", label: "Send later" },
   { key: "decide", label: "Decide" },
@@ -54,8 +54,8 @@ export const GROUPS: { key: GroupKey; label: string }[] = [
   { key: "later", label: "Later" },
   { key: "todo", label: "To do" },
 ];
-export const NEED_GROUPS: GroupKey[] = ["alerts", "ship", "fixpr", "review", "reply", "triage", "due", "decide"];
-const GROUP_HINT: Partial<Record<GroupKey, string>> = { triage: "ticket_new + attach makes one a ticket" };
+export const NEED_GROUPS: GroupKey[] = ["alerts", "ship", "fixpr", "review", "reply", "unplaced", "due", "decide"];
+const GROUP_HINT: Partial<Record<GroupKey, string>> = { unplaced: UNPLACED_HINT };
 const MOVED_FIRST: GroupKey[] = ["doing", "next"];
 const NEXT_PRIORITIES = ["urgent", "high"];
 const TIDY_FIELDS = ["status", "owner"] as const;
@@ -110,7 +110,7 @@ export function doneGroup(i: ItemRow): GroupKey {
   if (i.kind === "alert") return "alerts";
   if (i.kind === "pr") return i.state === "closed" ? "fixpr" : (prGroup(i) ?? "ship");
   if (i.kind === "review_request") return "review";
-  return i.kind === "issue" && i.ticket_id === null ? "triage" : "reply";
+  return i.kind === "issue" && i.ticket_id === null ? "unplaced" : "reply";
 }
 
 function itemGroup(i: ItemRow): GroupKey | null {
@@ -118,7 +118,7 @@ function itemGroup(i: ItemRow): GroupKey | null {
   if (i.kind === "pr") return prGroup(i);
   if (i.kind === "review_request") return "review";
   if (i.needs_me !== 1) return null;
-  return i.kind === "issue" && i.ticket_id === null ? "triage" : "reply";
+  return i.kind === "issue" && i.ticket_id === null ? "unplaced" : "reply";
 }
 
 function itemText(ctx: Ctx, i: ItemRow, drafts: DraftRow[]): string {
@@ -496,7 +496,7 @@ function itemRow(ctx: Ctx, i: ItemRow, group: GroupKey, drafts: DraftRow[], extr
 }
 
 export function rowLine(r: Pick<PlateRow, "id" | "kind" | "ticket" | "text"> & { fresh?: boolean }): string {
-  const ticket = r.ticket !== null && (r.kind === "item" || r.kind === "wait") ? `  ${r.ticket}` : "";
+  const ticket = r.kind === "item" || r.kind === "wait" ? `  ${r.ticket ?? UNPLACED}` : "";
   return `${r.id}${r.fresh ? "  new" : ""}${ticket}  ${r.text}`;
 }
 

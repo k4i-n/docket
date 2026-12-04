@@ -1,6 +1,6 @@
 import type { Ctx, Result } from "./commands.ts";
 import { all, type DraftRow, draftOwner, type ItemRow, one, type Ticket, type WaitRow } from "./db.ts";
-import { itemLine, KIND_NAME } from "./items.ts";
+import { itemLine, KIND_NAME, UNPLACED_HINT, unplacedWhy } from "./items.ts";
 import { sources as sourceList } from "./sources.ts";
 import { cut, nowTs } from "./util.ts";
 
@@ -96,11 +96,11 @@ export function syncContext(ctx: Ctx): Result {
       toJudge.map((i) => `${cut(`#${i.id} | ${i.title ?? ""} | ${i.url ?? i.ref}`, MAX_LINE)}${quoted(i.body)}`),
       true,
     ),
-    ...(kinds.length === 0 ? section("items with no ticket", []) : []),
+    ...(kinds.length === 0 ? section("unplaced", []) : [`unplaced, each: ${UNPLACED_HINT}`]),
     ...kinds.flatMap((k) =>
       section(
-        `items with no ticket, ${KIND_NAME[k.kind] ?? k.kind} (${k.items.length}, ${k.need} need you)`,
-        k.items.map(itemLine),
+        `unplaced ${KIND_NAME[k.kind] ?? k.kind} (${k.items.length}, ${k.need} need you)`,
+        k.items.map((i) => `${itemLine(i)} | why: ${unplacedWhy(ctx, i)}`),
       ),
     ),
   ];

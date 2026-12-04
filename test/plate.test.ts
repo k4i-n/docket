@@ -182,7 +182,7 @@ describe("plate", () => {
       items.alertSubject("Triggered: CPU high on web-1"),
     );
   });
-  test("an issue that needs you and has no ticket is Triage, with its state, assignee and the next step", () => {
+  test("an issue that needs you and has no ticket is Unplaced, with its state, assignee and the next step", () => {
     ticket("ENG-1", "inprogress");
     item({
       source: "linear",
@@ -199,11 +199,11 @@ describe("plate", () => {
       title: "ENG-1 Ship",
       state: "In Progress",
     });
-    assert.deepEqual(ids("triage"), ["item 1"]);
+    assert.deepEqual(ids("unplaced"), ["item 1"]);
     assert.deepEqual(ids("reply"), ["item 2"]);
     assert.match(
       plate(ctx()).text,
-      /\nTriage 1 · ticket_new \+ attach makes one a ticket\n {2}item 1 {2}PLF-3897 Export fails · Todo · assigned to Khai · High\n/,
+      /\nUnplaced 1 · attach to a ticket, ticket_new then attach, or drop with why \(not mine\)\n {2}item 1 {2}unplaced {2}PLF-3897 Export fails · Todo · assigned to Khai · High\n/,
     );
   });
 
@@ -381,7 +381,7 @@ describe("plate", () => {
     item({ url: "https://acme.slack.com/archives/C1/p1", title: "can you look?" });
     assert.equal(
       freshText(ctx(), "s1", true),
-      "docket plate: 1 need you, 1 new. The docket plate tool has the rest.\n  item 1  can you look?",
+      "docket plate: 1 need you, 1 new. The docket plate tool has the rest.\n  item 1  unplaced  can you look?",
     );
     assert.equal(freshText(ctx(), "s1", false), "");
     assert.equal(freshText(ctx(), "s2", false), "");

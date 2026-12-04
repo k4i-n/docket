@@ -1048,7 +1048,7 @@ describe("sync", () => {
     assert.match(text, /^drafts not sent:\n {2}ENG-42 \| D24/m);
     assert.match(text, /^sent, wording pending:\n {2}ENG-7 \| ask product \| #product \| Can we cap exports/m);
     assert.match(text, /^waits:\n {2}#1 ENG-7 \| product \| /m);
-    assert.match(text, /^items with no ticket: none$/m);
+    assert.match(text, /^unplaced: none$/m);
     assert.ok(text.split("\n").every((line) => line.length <= 162));
   });
 
@@ -1788,11 +1788,11 @@ describe("sources for judging", () => {
       brief,
       /to judge, the user's sent messages:\n {2}#\d+ \| #web khai: shipped it \| https:\/\/acme\.slack\.com\/archives\/C1\/p1763350000000100\n {4}> shipped it\n {4}> staging is on 1\.4\n/,
     );
-    const head = "items with no ticket, Message (1, 1 need you):";
+    const head = "unplaced Message (1, 1 need you):";
     assert.ok(brief.includes(head));
     const tracked = brief.slice(brief.indexOf(head));
     assert.doesNotMatch(tracked, /shipped it/);
-    assert.match(tracked, /on call\?/);
+    assert.match(tracked, /on call\?.* \| why: new thread$/m);
     stdin = "shipped it";
     await ok("draft", "ENG-7", "tell web", "--stdin");
     await ok("done", "ENG-7/tell web", "--ref", "https://acme.slack.com/archives/C1/p1763350000000100", "--stdin");

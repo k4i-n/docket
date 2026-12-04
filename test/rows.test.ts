@@ -85,8 +85,8 @@ describe("search", () => {
 
 describe("row actions", () => {
   test("done marks each kind done, answers with the row's line, and twice changes nothing", () => {
-    assert.equal(done(ctx(), "acme/web#7", none).text, "item 1  acme/web#7 Fix · done");
-    assert.equal(done(ctx(), "item 1", none).text, "already done\nitem 1  acme/web#7 Fix · done");
+    assert.equal(done(ctx(), "acme/web#7", none).text, "item 1  unplaced  acme/web#7 Fix · done");
+    assert.equal(done(ctx(), "item 1", none).text, "already done\nitem 1  unplaced  acme/web#7 Fix · done");
     assert.equal(done(ctx(), "wait 1", none).text, "wait 1  ENG-1  Mai · answered");
     assert.equal(done(ctx(), "ENG-1#1", { ...none, evidence: PR }).text, "ENG-1#1  write the migration · done");
     assert.equal(done(ctx(), "ENG-1#1", none).text, "already done\nENG-1#1  write the migration · done");
@@ -106,7 +106,7 @@ describe("row actions", () => {
   });
 
   test("later puts an item, a wait, a draft and a dated step off", () => {
-    assert.match(later(ctx(), "item 1", "2h").text, /^item 1 {2}acme\/web#7 Fix · until 11:00$/);
+    assert.match(later(ctx(), "item 1", "2h").text, /^item 1 {2}unplaced {2}acme\/web#7 Fix · until 11:00$/);
     assert.match(later(ctx(), "wait 1", "1d").text, /Mai · ping 12\/3 09:00$/);
     assert.match(later(ctx(), `${PR}/review`, null).text, /"review" · send 12\/3 09:00$/);
     assert.throws(() => later(ctx(), "ENG-1#1", null), /step 1 on ENG-1 has no date; step it with on to date it/);
@@ -116,13 +116,13 @@ describe("row actions", () => {
     assert.throws(() => later(ctx(), "ENG-1#1", "4h"), /on takes YYYY-MM-DD, today, tomorrow or 2d/);
   });
 
-  test("drop and reopen undo each other on every kind; why is logged on the ticket", () => {
+  test("drop and reopen undo each other on every kind; why is logged on the ticket, or alone for an unplaced item", () => {
     assert.equal(drop(ctx(), "ENG-1#1", "not needed").text, "ENG-1#1  write the migration · dropped");
     assert.equal(drop(ctx(), "ENG-1#1", null).text, "already dropped\nENG-1#1  write the migration · dropped");
     assert.equal(reopen(ctx(), "ENG-1#1").text, "ENG-1#1  write the migration · open");
-    assert.equal(drop(ctx(), "item 1", null).text, "item 1  acme/web#7 Fix · dropped");
-    assert.equal(reopen(ctx(), "item 1").text, "item 1  acme/web#7 Fix · open");
-    assert.equal(reopen(ctx(), "item 1").text, "already open\nitem 1  acme/web#7 Fix · open");
+    assert.equal(drop(ctx(), "item 1", "not mine").text, "item 1  unplaced  acme/web#7 Fix · dropped");
+    assert.equal(reopen(ctx(), "item 1").text, "item 1  unplaced  acme/web#7 Fix · open");
+    assert.equal(reopen(ctx(), "item 1").text, "already open\nitem 1  unplaced  acme/web#7 Fix · open");
     assert.equal(drop(ctx(), "wait 1", null).text, "wait 1  ENG-1  Mai · dropped");
     assert.match(reopen(ctx(), "wait 1").text, /Mai · ping 10:00$/);
     assert.equal(drop(ctx(), "ENG-1/ask product", null).text, 'ENG-1/ask product  "ask product" · dropped');
@@ -130,10 +130,16 @@ describe("row actions", () => {
     done(ctx(), "ENG-1/ask product", none);
     assert.throws(() => drop(ctx(), "ENG-1/ask product", null), /was sent; it stays as the record/);
     assert.equal(reopen(ctx(), "ENG-1/ask product").text, 'ENG-1/ask product  "ask product" · not sent');
-    const logged = all<{ text: string }>(db, "SELECT text FROM event WHERE text LIKE 'dropped %'");
+    const logged = all<{ ticket_id: string | null; text: string }>(
+      db,
+      "SELECT ticket_id, text FROM event WHERE text LIKE 'dropped %' ORDER BY id",
+    );
     assert.deepEqual(
-      logged.map((e) => e.text),
-      ["dropped ENG-1#1: not needed"],
+      logged.map((e) => [e.ticket_id, e.text]),
+      [
+        ["ENG-1", "dropped ENG-1#1: not needed"],
+        [null, "dropped item 1: not mine"],
+      ],
     );
   });
 

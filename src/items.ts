@@ -126,6 +126,17 @@ function event(ctx: Ctx, ticketId: string, text: string, ref: string): void {
   ctx.db.prepare("UPDATE ticket SET updated_at = ? WHERE id = ?").run(nowIso(ctx.now), ticketId);
 }
 
+export const UNPLACED = "unplaced";
+export const UNPLACED_HINT = "attach to a ticket, ticket_new then attach, or drop with why (not mine)";
+const THREAD_KINDS = ["thread", "message", "mail"];
+
+export function unplacedWhy(ctx: Ctx, i: Pick<ItemRow, "kind" | "title" | "url" | "ref">): string {
+  const pattern = new RegExp(ctx.config.ticketIdPattern, "gi");
+  const key = [i.title, i.url, i.ref].flatMap((t) => [...(t ?? "").matchAll(pattern)].map((m) => m[0]))[0];
+  if (key !== undefined) return `no ticket ${key.toUpperCase()}`;
+  return THREAD_KINDS.includes(i.kind) ? "new thread" : "no ticket id";
+}
+
 function matchTicket(ctx: Ctx, texts: (string | null)[]): string | null {
   const pattern = new RegExp(ctx.config.ticketIdPattern, "gi");
   for (const text of texts) {

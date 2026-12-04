@@ -160,7 +160,7 @@ const later: Field = { type: "string", about: "30m, 4h, 2d or tomorrow (default 
 
 const FIELD_ABOUT: Partial<Record<(typeof SETTABLE_FIELDS)[number], string>> = {
   priority: "Urgent, High, Medium or Low; empty clears it",
-  recurring: "yes for standing work (alerts, reviews, admin) whose items config recurring places; no ends it",
+  recurring: "yes or no: standing work whose items config recurring places",
   updated: "when the ticket last moved, YYYY-MM-DD or YYYY-MM-DD HH:MM, not in the future; for backfilled history",
 };
 
@@ -719,7 +719,7 @@ export const ROUTES: Route[] = [
     method: "GET",
     path: "/sources",
     about:
-      "What a sync needs: the sources docket fetches itself (never read those), each source's cursor and error, open tickets, drafts to match, the user's sent messages to judge, and items with no ticket.",
+      "What a sync needs: the sources docket fetches itself (never read those), each source's cursor and error, open tickets, drafts to match, the user's sent messages to judge, and Unplaced items with why.",
     run: (ctx) => syncContext(ctx),
   },
   {
@@ -776,7 +776,7 @@ export const ROUTES: Route[] = [
     method: "GET",
     path: "/plate",
     about:
-      "Everything open now, in one read, by group: Alerts, Ready to ship, Fix PR, Review, Reply, Triage, Due, Decide, Doing, Next, Fix ticket; an Also line counts the rest. Each row starts with the id done, later, drop and reopen take; rows new since your last look say new.",
+      "Everything open now, in one read, by group: Alerts, Ready to ship, Fix PR, Review, Reply, Unplaced, Due, Decide, Doing, Next, Fix ticket; an Also line counts the rest. Each row starts with the id done, later, drop and reopen take; rows new since your last look say new.",
     query: {
       all: { type: "boolean", about: "also every To do ticket and what waits for later" },
       agent: { type: "string", about: "session id whose last look marks rows new" },

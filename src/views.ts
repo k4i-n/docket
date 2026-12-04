@@ -398,7 +398,7 @@ function itemVerb(i: ItemRow): { verb: string; tone: Tone; rank: number } {
   if (i.kind === "review_request") return { verb: "Review", tone: "violet", rank: 1 };
   if (i.kind === "message" || i.kind === "thread" || i.kind === "mail") return { verb: "Reply", tone: "teal", rank: 2 };
   if (i.kind === "pr") return { ...prTone(i.state), rank: 4 };
-  if (i.kind === "issue") return { verb: "Triage", tone: "blue", rank: 5 };
+  if (i.kind === "issue") return { verb: i.ticket_id === null ? "Unplaced" : "Issue", tone: "blue", rank: 5 };
   return { verb: KIND_NAME[i.kind] ?? i.kind, tone: "grey", rank: 9 };
 }
 
@@ -809,11 +809,11 @@ const GROUPS: Group[] = [
     tone: "orange",
     verbs: ["Fix PR", "Approved", "Comments", "In review", "Draft", "Merged", "Closed", "Linked"],
   },
-  { key: "triage", label: "Triage", tone: "blue", verbs: ["Triage"] },
+  { key: "unplaced", label: "Unplaced", tone: "blue", verbs: ["Unplaced"] },
   { key: "waiting", label: "Waiting on", tone: "orange", verbs: ["Ping"] },
   { key: "decide", label: "Decide", tone: "amber", verbs: ["Approve?"] },
 ];
-const ON_PLATE = new Set(["alerts", "review", "reply", "triage", "decide"]);
+const ON_PLATE = new Set(["alerts", "review", "reply", "unplaced", "decide"]);
 const PINNED_GROUP: Group = { key: "pinned", label: "Pinned", tone: "violet", verbs: [] };
 const OTHER_GROUP: Group = { key: "other", label: "Other", tone: "grey", verbs: [] };
 
@@ -1018,7 +1018,7 @@ const NEED_TONE: Record<string, string> = {
   alerts: "red",
   ship: "green",
   fixpr: "orange",
-  triage: "blue",
+  unplaced: "blue",
   review: "violet",
   reply: "teal",
   due: "green",
