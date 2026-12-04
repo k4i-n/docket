@@ -857,8 +857,7 @@ function needPill(list: Need[]): string {
 }
 
 function recurringMeta(ctx: Ctx, t: Ticket, items: ItemRow[]): string {
-  const rules = ctx.config.recurring.filter((r) => r.ticket === t.id).map(ruleText);
-  const what = rules.length > 0 ? `places ${rules.join("; ")}` : (t.status ?? "");
+  const what = listSteps(ctx.db, t.id).find((s) => s.done_at === null)?.title ?? "";
   const last = one<{ at: string | null }>(
     ctx.db,
     "SELECT max(first_seen) AS at FROM item WHERE ticket_id = ?",
