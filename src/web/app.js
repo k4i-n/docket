@@ -1462,19 +1462,19 @@ document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") e.target.blur();
     return;
   }
-  if (e.key === "ArrowRight" || e.key === "l") {
+  if (e.key === "ArrowRight") {
     if (app.querySelector(".pane-ticket")) switchSide("ticket");
     return;
   }
-  if (e.key === "ArrowLeft" || e.key === "h") {
+  if (e.key === "ArrowLeft") {
     switchSide("list");
     return;
   }
   const list = rows();
   const current = list.findIndex((li) => li.dataset.key === selected);
   const li = list[current];
-  if (e.key === "j" || e.key === "ArrowDown") select(list[Math.min(current + 1, list.length - 1)] ?? list[0]);
-  else if (e.key === "k" || e.key === "ArrowUp") select(list[Math.max(current - 1, 0)]);
+  if (e.key === "ArrowDown") select(list[Math.min(current + 1, list.length - 1)] ?? list[0]);
+  else if (e.key === "ArrowUp") select(list[Math.max(current - 1, 0)]);
   else if (e.key === "Enter" && li?.dataset.open) navigate(li.dataset.open, "ticket");
   else if ((e.key === "Enter" || e.key === "o") && li) openHref(li.dataset.href, true);
   else if (e.key === " " && li?.dataset.foldKey && !li.contains(e.target.closest("button, a, summary")))

@@ -85,7 +85,7 @@ The tab title and icon carry the Inbox count, which also sits next to the Docket
 
 The search box in the header finds tickets, items, steps, notes, drafts, log lines and text in ticket files as you type (an item also by its id: `1013`, `#1013`, `item 1013`; a wait, step, draft or gate by the id an agent takes: `wait 13`, `ENG-42#3`, `ENG-42/label`, `gate ENG-42`). The Everywhere switch inside the box picks where: on searches everything, off only the open ticket (its steps, items, drafts, files and log). `/` turns it on and focuses the box, `.` turns it off. Results drop down under the box; arrows pick, Enter opens the result's ticket on the right (a file result opens that file, an unplaced item opens alone), Esc clears. The ↗ next to an item opens it on GitHub, Linear or Slack in a new tab. Settings has no ticket, so its box has no switch.
 
-Keys: `j`/`k` (or ↑/↓) move, ←/→ switch between the list and the ticket's rows, `Enter` opens the row's ticket, `o` opens its link, `Space` unfolds, `e` handled, `y`/`n` yes or no, `p` pin, `c` copy the row's id, `C` copy its link, `t` copy an item's text, `u` undo, `/` search everywhere, `.` search the open ticket, `Esc` back to the list.
+Keys: ↑/↓ move, ←/→ switch between the list and the ticket's rows, `Enter` opens the row's ticket, `o` opens its link, `Space` unfolds, `e` handled, `y`/`n` yes or no, `p` pin, `c` copy the row's id, `C` copy its link, `t` copy an item's text, `u` undo, `/` search everywhere, `.` search the open ticket, `Esc` back to the list.
 
 ### Header, sync and settings
 
