@@ -2079,9 +2079,9 @@ main.single > .tpane {
   display: flex;
   align-items: flex-start;
   gap: 16px;
-  padding: 10px 0;
+  padding: 5px 0;
   border-top: 1px solid var(--line);
-  min-height: 52px;
+  min-height: 42px;
 }
 .set-row:first-child {
   border-top: 0;
@@ -2092,7 +2092,7 @@ main.single > .tpane {
 .set-label {
   width: 130px;
   flex: none;
-  line-height: 36px;
+  line-height: 32px;
   color: var(--muted);
 }
 .set-control {
@@ -2101,7 +2101,7 @@ main.single > .tpane {
   gap: 8px;
   flex: 1;
   min-width: 0;
-  min-height: 36px;
+  min-height: 32px;
   flex-wrap: wrap;
 }
 .seg {
@@ -2305,9 +2305,9 @@ textarea.text {
 .set-control.src-grid {
   display: grid;
   grid-template-columns: 40px minmax(0, 1fr) auto;
-  grid-template-rows: 36px;
+  grid-template-rows: 32px;
   column-gap: 12px;
-  row-gap: 4px;
+  row-gap: 2px;
   align-items: center;
 }
 .src-grid > :not(.switch, .src-status, .src-actions) {

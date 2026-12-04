@@ -2350,7 +2350,6 @@ ${section(
   "set-sec",
 )}
 ${section("Away", null, awayRows(ctx, away), "set-sec")}
-${db.phones === null ? "" : section("Phone", null, row("Phones", phoneRow(ctx, db.phones)), "set-sec")}
 ${section(
   "Database",
   null,
@@ -2374,7 +2373,15 @@ ${section(
 ${section(
   "Behavior",
   null,
-  row("Notifications", toggle("notifyNew", c.notifyNew)) +
+  row(
+    "Theme",
+    segmented("theme", c.theme, [
+      ["system", "System"],
+      ["light", "Light"],
+      ["dark", "Dark"],
+    ]),
+  ) +
+    row("Notifications", toggle("notifyNew", c.notifyNew)) +
     row("Sound", toggle("notifySound", c.notifySound)) +
     row(
       "Slack",
@@ -2389,21 +2396,8 @@ ${section(
         ["browser", "Browser"],
         ["app", "Linear app"],
       ]),
-    ),
-  "set-sec",
-)}
-${section(
-  "Dashboard",
-  null,
-  row(
-    "Theme",
-    segmented("theme", c.theme, [
-      ["system", "System"],
-      ["light", "Light"],
-      ["dark", "Dark"],
-    ]),
-  ) +
-    row("Time zone", `<input class="text" data-config-input="timezone" value="${esc(c.timezone)}" spellcheck="false">`),
+    ) +
+    (db.phones === null ? "" : row("Phones", phoneRow(ctx, db.phones))),
   "set-sec",
 )}
 ${section("Keyboard", null, `<dl class="keys">${shortcuts.map(([k, v]) => `<dt><kbd>${esc(k)}</kbd></dt><dd>${esc(v)}</dd>`).join("")}</dl>`, "set-sec")}
