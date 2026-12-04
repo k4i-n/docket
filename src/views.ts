@@ -587,8 +587,14 @@ function needs(ctx: Ctx, tickets: Ticket[]): Need[] {
       later: null,
     });
   }
-  const pinned = pins(ctx.db);
-  const byPin = (a: Need, b: Need) => {
+  const byPin = pinOrder(pins(ctx.db));
+  return list.sort(
+    (a, b) => byPin(a, b) || a.rank - b.rank || a.since.localeCompare(b.since) || a.key.localeCompare(b.key),
+  );
+}
+
+function pinOrder(pinned: Map<string, string>): (a: Need, b: Need) => number {
+  return (a, b) => {
     const pa = pinned.get(a.key);
     const pb = pinned.get(b.key);
     if (pa === pb) return 0;
@@ -596,9 +602,10 @@ function needs(ctx: Ctx, tickets: Ticket[]): Need[] {
     if (pb === undefined) return -1;
     return pa < pb ? -1 : 1;
   };
-  return list.sort(
-    (a, b) => byPin(a, b) || a.rank - b.rank || a.since.localeCompare(b.since) || a.key.localeCompare(b.key),
-  );
+}
+
+function pinnedFirst(pinned: Map<string, string>, rows: Need[]): Need[] {
+  return rows.toSorted(pinOrder(pinned));
 }
 
 function draftUrl(ctx: Ctx, d: DraftRow): string | null {
@@ -803,8 +810,9 @@ function needRow(ctx: Ctx, n: Need, pinned: boolean, showVerb: boolean | "inline
   const dimLabel = n.dim === null ? "" : `<span class="dim-label">${esc(n.dim)}</span>`;
   const folds = n.fold === true || n.body !== undefined || n.drafts !== undefined;
   const finished = n.dim !== null && ["done", "answered", "dropped", "sent", "yes", "no"].includes(n.dim);
-  const pin = pinned ? `<span class="pinmark" title="Pinned">${svg("pin")}</span>` : "";
-  const cls = `need tone-${n.tone}${n.opened && folds ? " open" : ""}${oneLine ? " one-line" : ""}${n.dim === null ? "" : " is-dim"}${finished ? " is-done" : ""}${pinned ? " pinned" : ""}`;
+  const pinOn = pinned && !finished;
+  const pin = pinOn ? `<span class="pinmark" title="Pinned">${svg("pin")}</span>` : "";
+  const cls = `need tone-${n.tone}${n.opened && folds ? " open" : ""}${oneLine ? " one-line" : ""}${n.dim === null ? "" : " is-dim"}${finished ? " is-done" : ""}${pinOn ? " pinned" : ""}`;
   const panel =
     n.panel === undefined ? "" : ` data-tab-panel="${n.panel}"${n.panel.split(" ").includes("open") ? "" : " hidden"}`;
   const fold = folds ? ` data-fold-key="nfold-${esc(scope + n.key)}"` : "";
@@ -831,7 +839,7 @@ ${showVerb === true ? `<span class="verb">${esc(n.verb)}</span>` : ""}
 ${main}
 <span class="need-ticket">${ticketLink(n.ticket)}</span>
 <span class="need-age"${n.stamps ? ` title="${esc(n.stamps)}"` : ""}>${esc(ago(ctx, n.since))}</span>
-${rail(n, pinned, target, scope)}
+${rail(finished ? { ...n, pin: false } : n, pinOn, target, scope)}
 ${ask}${more}
 </li>`;
 }
@@ -1178,7 +1186,13 @@ function ticketsSection(ctx: Ctx, tickets: Ticket[], needing: Map<string, Need[]
 
 function unplacedTab(ctx: Ctx, items: ItemRow[]): string {
   if (items.length === 0) return `<p class="empty">No unplaced items</p>`;
-  const rows = items.map((i) => listRow(ctx, "unplaced", itemNeed(ctx, i), false, false)).join("");
+  const pinned = pins(ctx.db);
+  const rows = pinnedFirst(
+    pinned,
+    items.map((i) => itemNeed(ctx, i)),
+  )
+    .map((n) => listRow(ctx, "unplaced", n, pinned.has(n.key), false))
+    .join("");
   return `<ul class="rows needs-list">${rows}</ul>`;
 }
 
@@ -1614,7 +1628,7 @@ function attention(ctx: Ctx, list: Need[]): Need[] {
       const { oneLine: _, ...twoLines } = listed;
       return twoLines;
     });
-  return [...rows.filter((n) => pinned.has(n.key)), ...rows.filter((n) => !pinned.has(n.key))];
+  return pinnedFirst(pinned, rows);
 }
 
 function inboxTab(ctx: Ctx, rows: Need[]): string {
@@ -1634,7 +1648,10 @@ function prsTab(ctx: Ctx, rows: Need[]): string {
   if (rows.length === 0) return `<p class="empty">No open PRs</p>`;
   const pinned = pins(ctx.db);
   return PR_LANES.map((lane) => {
-    const mine = rows.filter((n) => lane.verbs.includes(n.verb));
+    const mine = pinnedFirst(
+      pinned,
+      rows.filter((n) => lane.verbs.includes(n.verb)),
+    );
     if (mine.length === 0) return "";
     return `<details class="tgroup" data-group="prs:${esc(lane.label)}" open><summary><span class="g-label">${esc(lane.label)}</span><span class="count">${mine.length}</span></summary><ul class="rows needs-list">${mine.map((n) => listRow(ctx, "prs", n, pinned.has(n.key))).join("")}</ul></details>`;
   }).join("");
@@ -1952,10 +1969,10 @@ export function ticketPane(ctx: Ctx, id: string): string {
 
   const answered = new Set(items.flatMap((i) => [i.ref, i.url].filter((r) => r !== null)));
   const loose = drafts.filter((d) => d.item === null || !answered.has(d.item));
-  const live = [
+  const live = pinnedFirst(pinned, [
     ...items.filter((i) => !itemFinished(i)).map((i) => itemNeed(ctx, i)),
     ...waits.filter((w) => w.closed_at === null).map((w) => waitNeed(ctx, w)),
-  ];
+  ]);
   const openRowsHtml = [
     ...live.map((n) =>
       needRow(

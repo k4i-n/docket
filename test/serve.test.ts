@@ -2647,6 +2647,35 @@ describe("home panes", () => {
     assert.ok(!keyRow(listBody(home.html), `l-item-${placed}`).includes('data-act="item-attach"'));
   });
 
+  test("a pinned row goes first in every list that shows it; a finished row shows no pin", async () => {
+    const put = (rows: object[]) =>
+      docket(["item", "put", "--stdin"], rows.map((r) => JSON.stringify({ needs_me: true, ...r })).join("\n"));
+    await put([
+      { source: "grafana", kind: "alert", ref: "u-1", title: "loose one" },
+      { source: "grafana", kind: "alert", ref: "u-2", title: "loose two" },
+      { source: "grafana", kind: "alert", ref: "t-1", title: "own one", ticket: "ENG-7" },
+      { source: "grafana", kind: "alert", ref: "t-2", title: "own two", ticket: "ENG-7" },
+    ]);
+    const keyOf = (row: string | undefined) => /data-key="(?:l-)?(item-\d+)"/.exec(row ?? "")?.[1] ?? "";
+    const unplaced = async () => needRows(listBody((await page("/?tab=unplaced&part=1")).html));
+    const owned = async () =>
+      needRows(/<section class="items-sec">[\s\S]*?<\/section>/.exec((await page("/t/ENG-7?part=1")).html)?.[0] ?? "");
+    for (const list of [unplaced, owned]) {
+      const last = keyOf((await list()).at(-1));
+      assert.notEqual(keyOf((await list())[0]), last);
+      assert.equal((await call("PUT", `/pins/${last}`, { on: true })).status, 200);
+      const first = (await list())[0];
+      assert.equal(keyOf(first), last);
+      assert.match(first ?? "", /\bpinned\b/);
+    }
+    const loose = query<{ id: number }>("SELECT id FROM item WHERE title = 'loose two'")[0]?.id;
+    assert.equal((await call("PUT", `/pins/item-${loose}`, { on: true })).status, 200);
+    assert.equal((await call("POST", `/items/${loose}/close`, {})).status, 200);
+    const done = (await unplaced()).find((r) => r.includes(`l-item-${loose}"`)) ?? "";
+    assert.match(done, /is-done/);
+    assert.doesNotMatch(done, /\bpinned\b|class="pinmark"|data-act="pin"/);
+  });
+
   test("search with a ticket returns only that ticket's hits", async () => {
     await docket(["step", "add", "ENG-7", "measure webhook latency"]);
     await docket(["step", "add", "ENG-42", "webhook retries for sessions"]);
