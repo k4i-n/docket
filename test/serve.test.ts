@@ -719,7 +719,11 @@ describe("serve", () => {
       row,
       /data-fold-key="nfold-l-send-ENG-7-ask ops">\s*<button type="button" class="n-caret" data-fold-toggle aria-expanded="false"[\s\S]*?<span class="need-main">[\s\S]*?<span class="need-ticket">[\s\S]*?<span class="need-age"[^>]*>[\s\S]*?<span class="rail">[\s\S]*?<div class="n-ask">[\s\S]*?<div class="n-more"><div class="n-body md"><p>a long body<\/p><\/div><\/div>\s*<\/li>/,
     );
-    assert.match(row, /class="chip-btn" data-copy="a long body">Copy</);
+    assert.match(
+      row,
+      /<span class="rail"><button type="button" class="ic ic-copy"[^>]*data-copy="a long body" data-hotkey="t">/,
+    );
+    assert.doesNotMatch(row, />Copy</);
     assert.match(row, /class="chip-btn primary" data-act="sent" data-ticket="ENG-7" data-label="ask ops">Sent</);
     await docket(
       ["item", "put", "--stdin"],
@@ -821,7 +825,11 @@ describe("serve", () => {
     assert.ok(
       row.includes(`<a class="chip tone-teal" href="/d/${encodeURIComponent(pr)}/review" title="draft">review</a>`),
     );
-    assert.match(row, /class="chip-btn" data-copy="LGTM">Copy</);
+    assert.match(
+      row,
+      /<span class="rail"><button type="button" class="ic ic-copy"[^>]*data-copy="LGTM" data-hotkey="t">/,
+    );
+    assert.doesNotMatch(row, />Copy</);
     assert.match(
       row,
       new RegExp(`class="chip-btn primary" data-act="sent" data-ticket="${pr}" data-label="review">Sent<`),
@@ -977,7 +985,7 @@ describe("serve", () => {
     writeFileSync(file, JSON.stringify([{ path: "src/limit.ts", line: 12, body: "Make it configurable." }]));
     await docket(["draft", pr, "review", "--stdin", "--verdict", "request_changes", "--comments", file], "Close.");
     const comment =
-      /<li><code class="d-path" title="src\/limit\.ts:12"><bdi dir="ltr">src\/limit\.ts:12<\/bdi><\/code><div class="d-cbody md"><p>Make it configurable\.<\/p><\/div><button type="button" class="chip-btn" data-copy="Make it configurable\.">Copy<\/button><\/li>/;
+      /<li><code class="d-path" title="src\/limit\.ts:12"><bdi dir="ltr">src\/limit\.ts:12<\/bdi><\/code><div class="d-cbody md"><p>Make it configurable\.<\/p><\/div><button type="button" class="ic ic-copy" title="Copy" aria-label="Copy" data-copy="Make it configurable\."><svg[^>]*>[\s\S]*?<\/svg><\/button><\/li>/;
     const home = await (await fetch(`${server.url}/?part=1`)).text();
     const send = keyRow(listBody(home), `l-send-${pr}-review`);
     assert.match(send, /<span class="pill tone-orange">request changes<\/span>/);
@@ -1966,7 +1974,7 @@ describe("send later", () => {
     assert.equal((await setConfigKey("issueRepo", '""')).status, 200);
   });
 
-  test("a Send row opens its thread and has Copy & open; one with no thread says no link", async () => {
+  test("a Send row's title opens its thread and its copy icon copies the draft; one with no thread says no link", async () => {
     await docket(
       ["draft", "ENG-7", "reply owners", "--stdin", "--item", "https://acme.slack.com/archives/C1/p1700000000000100"],
       "Done, see #12.",
@@ -1977,8 +1985,9 @@ describe("send later", () => {
     assert.match(linked, /<a class="need-title" href="https:\/\/acme.slack.com\/archives\/C1\/p1700000000000100"/);
     assert.match(
       linked,
-      /<button type="button" class="chip-btn" data-copy="Done, see #12." data-open="https:\/\/acme.slack.com\/archives\/C1\/p1700000000000100">Copy &amp; open<\/button>/,
+      /<span class="rail"><button type="button" class="ic ic-copy"[^>]*data-copy="Done, see #12." data-hotkey="t">/,
     );
+    assert.doesNotMatch(linked, /Copy &amp; open/);
     assert.doesNotMatch(linked, /no link/);
     const bare = keyRow(reply, "l-send-ENG-7-post in ops");
     assert.match(
@@ -1988,14 +1997,25 @@ describe("send later", () => {
     assert.doesNotMatch(bare, /Copy &amp; open/);
   });
 
-  test("a draft on an item row has Copy & open to the item", async () => {
+  test("an item row with one draft copies the draft; with two, each draft has its own copy icon", async () => {
     await docket(
       ["item", "put", "--stdin"],
       '{"source":"github","kind":"review_request","url":"https://github.com/acme/web/pull/77","title":"Cap exports","needs_me":true}',
     );
     await docket(["draft", "https://github.com/acme/web/pull/77", "review", "--stdin"], "LGTM");
-    const html = await (await fetch(`${server.url}/?part=1`)).text();
-    assert.match(html, /data-copy="LGTM" data-open="https:\/\/github.com\/acme\/web\/pull\/77">Copy &amp; open</);
+    let html = await (await fetch(`${server.url}/?part=1`)).text();
+    const row = () => needRows(listBody(html)).find((r) => r.includes(">Cap exports<")) ?? "";
+    assert.match(
+      row(),
+      /<span class="rail"><button type="button" class="ic ic-copy"[^>]*data-copy="LGTM" data-hotkey="t">/,
+    );
+    await docket(["draft", "https://github.com/acme/web/pull/77", "nit", "--stdin"], "rename it");
+    html = await (await fetch(`${server.url}/?part=1`)).text();
+    assert.match(row(), /<span class="ask">[\s\S]*?data-copy="LGTM"><svg[\s\S]*?data-copy="rename it"><svg/);
+    assert.match(
+      row(),
+      /<span class="rail"><button type="button" class="ic ic-copy"[^>]*data-copy="Cap exports" data-hotkey="t">/,
+    );
   });
 
   test("plate lists what the human did on the dashboard since the last look, once", async () => {

@@ -292,9 +292,9 @@ function iconButton(name: string, label: string, key: string, data: Data | null)
   return `<button type="button" class="ic ic-${name}" title="${esc(label)} · ${key}" aria-label="${esc(label)}"${dataAttrs({ ...data, hotkey: key })}>${svg(name)}</button>`;
 }
 
-function copyButton(text: string | null | undefined): string {
+function copyButton(text: string | null | undefined, key: string | null = "t"): string {
   if (!text?.trim()) return `<span class="ic ic-copy" aria-hidden="true"></span>`;
-  return `<button type="button" class="ic ic-copy" title="Copy" aria-label="Copy"${dataAttrs({ copy: text, hotkey: "t" })}>${svg("copy")}</button>`;
+  return `<button type="button" class="ic ic-copy" title="Copy" aria-label="Copy"${dataAttrs({ copy: text, ...(key === null ? {} : { hotkey: key }) })}>${svg("copy")}</button>`;
 }
 
 function menuItem(icon: string, label: string, data: Data, key = ""): string {
@@ -626,8 +626,9 @@ function sendNeed(ctx: Ctx, d: DraftRow): Need {
     sub,
     ...(oneLine ? { oneLine: sourceText(source) } : {}),
     body: d.body,
+    text: d.sent_text ?? d.body,
     ...more,
-    ask: askChips("", [verdictPill(d), draftButtons(ctx, d, "chip-btn", url), oneLine ? "" : noLink]),
+    ask: askChips("", [verdictPill(d), draftButtons(d, "chip-btn", false), oneLine ? "" : noLink]),
     ticket: d.ticket_id,
     href: url,
     dim: later ? `send ${when(ctx, d.send_at ?? now)}` : null,
@@ -702,6 +703,7 @@ function itemNeed(ctx: Ctx, i: ItemRow): Need {
   const folded = i.kind === "alert" ? folds(ctx.db, i) : null;
   const url = folded?.url ?? i.url ?? (/^https?:/.test(i.ref) ? i.ref : null);
   const drafts = itemDrafts(ctx, i, dim === null);
+  const draft = drafts.length === 1 ? drafts[0] : undefined;
   const ws = i.source === "slack" ? workspace(ctx, url) : null;
   const source = [
     slackParts(i)?.where ?? githubRef(url) ?? i.source,
@@ -725,14 +727,14 @@ function itemNeed(ctx: Ctx, i: ItemRow): Need {
     ...(oneLine ? { oneLine: sourceText([...source, ...drafts.map((d) => `draft ${d.label}`)]) } : {}),
     ...threadText(ctx, i),
     ...draftMore(ctx, drafts, true),
-    ask: itemAsk(ctx, i) + draftChips(ctx, drafts, url, !oneLine),
+    ask: itemAsk(ctx, i) + draftChips(ctx, drafts, !oneLine),
     ticket: i.ticket_id,
     href: url,
     dim,
     ok: { label: "Done", data: { act: "item-done", id: i.id } },
     undo: dim === null ? null : { act: itemUndo(i), id: i.id },
     later: dim === null ? { act: "item-snooze", data: { id: i.id } } : null,
-    text: i.body?.trim() || itemTitle(i),
+    text: draft === undefined ? i.body?.trim() || itemTitle(i) : (draft.sent_text ?? draft.body),
     ...(i.ignored === null ? { drop: { act: "item-ignore", id: i.id } } : {}),
     ...(i.ticket_id !== null
       ? { detach: { id: i.id, ticket: i.ticket_id } }
@@ -971,7 +973,7 @@ function openRows(open: number): string {
   return open === 0 ? `<li class="empty" data-tab-panel="open">—</li>` : "";
 }
 
-function draftButtons(ctx: Ctx, d: DraftRow, cls = "", open: string | null = null): string {
+function draftButtons(d: DraftRow, cls = "", copy = true): string {
   const which = { ticket: draftOwner(d), label: d.label };
   const mark =
     d.status === "draft"
@@ -979,11 +981,7 @@ function draftButtons(ctx: Ctx, d: DraftRow, cls = "", open: string | null = nul
       : d.status === "dropped"
         ? ""
         : button("Not sent", { act: "draft-unsent", ...which }, { cls });
-  const copyOpen =
-    open === null || d.status !== "draft"
-      ? ""
-      : button("Copy & open", { copy: d.body, open: appHref(ctx, open).href }, { cls });
-  return `${button("Copy", { copy: d.sent_text ?? d.body }, { cls })}${copyOpen}${mark}`;
+  return `${copy ? copyButton(d.sent_text ?? d.body, null) : ""}${mark}`;
 }
 
 const VERDICT: Record<string, { word: string; tone: Tone }> = {
@@ -1014,7 +1012,7 @@ function commentList(ctx: Ctx, comments: CommentRow[]): string {
   if (comments.length === 0) return "";
   const rows = comments.map(
     (c) =>
-      `<li><code class="d-path" title="${esc(c.path)}:${c.line}"><bdi dir="ltr">${esc(c.path)}:${c.line}</bdi></code><div class="d-cbody md">${markdown(ctx, c.body)}</div>${button("Copy", { copy: c.body }, { cls: "chip-btn" })}</li>`,
+      `<li><code class="d-path" title="${esc(c.path)}:${c.line}"><bdi dir="ltr">${esc(c.path)}:${c.line}</bdi></code><div class="d-cbody md">${markdown(ctx, c.body)}</div>${copyButton(c.body, null)}</li>`,
   );
   return `<ul class="d-comments">${rows.join("")}</ul>`;
 }
@@ -1062,7 +1060,7 @@ function draftMore(ctx: Ctx, drafts: DraftRow[], withBody: boolean): { drafts?: 
   return html === "" ? {} : { drafts: html };
 }
 
-function draftChips(ctx: Ctx, drafts: DraftRow[], open: string | null, labels: boolean): string {
+function draftChips(ctx: Ctx, drafts: DraftRow[], labels: boolean): string {
   if (drafts.length === 0) return "";
   return drafts
     .map((d) =>
@@ -1071,7 +1069,7 @@ function draftChips(ctx: Ctx, drafts: DraftRow[], open: string | null, labels: b
           ? `<a class="chip tone-${d.status === "draft" ? "teal" : "grey"}" href="${esc(draftHref(d))}" title="draft">${line(ctx, d.label, 40)}</a>`
           : "",
         verdictPill(d),
-        draftButtons(ctx, d, "chip-btn", open),
+        draftButtons(d, "chip-btn", drafts.length > 1),
       ]),
     )
     .join("");
@@ -1101,7 +1099,7 @@ function draftEnd(d: DraftRow): string[] {
 }
 
 function draftRow(ctx: Ctx, d: DraftRow): string {
-  return `<li class="draft${d.status === "dropped" ? " is-dropped" : ""}" data-key="td-${esc(ticketDraftKey(d))}"><div class="d-head">${itemLink(ctx, d.item)}<span class="d-label">${line(ctx, d.label)}</span>${verdictPill(d)}${pill(d.status, DRAFT_TONE[d.status] ?? "green")}${d.channel ? pill(d.channel, "teal") : ""}${stampSpan(draftStamps(ctx, d))}<span class="d-actions">${draftButtons(ctx, d, "", draftUrl(ctx, d))}${moreMenu(
+  return `<li class="draft${d.status === "dropped" ? " is-dropped" : ""}" data-key="td-${esc(ticketDraftKey(d))}"><div class="d-head">${itemLink(ctx, d.item)}<span class="d-label">${line(ctx, d.label)}</span>${verdictPill(d)}${pill(d.status, DRAFT_TONE[d.status] ?? "green")}${d.channel ? pill(d.channel, "teal") : ""}${stampSpan(draftStamps(ctx, d))}<span class="d-actions">${draftButtons(d)}${moreMenu(
     `menu-td-${ticketDraftKey(d)}`,
     [
       copyId(`${draftOwner(d)}/${d.label}`),
@@ -2258,7 +2256,7 @@ ${db.phones === null ? "" : section("Phone", null, row("Phones", phoneRow(ctx, d
 ${section(
   "Database",
   null,
-  row("Path", `<code class="path">${esc(db.path)}</code>${button("Copy", { copy: db.path })}`) +
+  row("Path", `<code class="path">${esc(db.path)}</code>${copyButton(db.path, null)}`) +
     row("Size", esc(size(db.size))) +
     row("Schema", `v${esc(db.schema)}`) +
     row("Backup", toggle("autoBackup", c.autoBackup)) +

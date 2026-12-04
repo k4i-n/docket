@@ -1421,7 +1421,11 @@ summary {
 .note-actions .ic-more,
 .d-actions .ic-more,
 .steps .ic-copy,
-.note-actions .ic-copy {
+.note-actions .ic-copy,
+.d-actions .ic-copy,
+.ask .ic-copy,
+.d-comments .ic-copy,
+.set-sec .ic-copy {
   width: 26px;
   height: 26px;
 }
