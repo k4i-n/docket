@@ -863,6 +863,44 @@ describe("items", () => {
     assert.match(await eventsOf("ENG-42", "-n", "1"), /Attached Alert API 5xx above 2%$/);
   });
 
+  test("recurring rules place items no ticket id claims, by source, kind, channel and author", async () => {
+    await imported();
+    const rules = JSON.stringify([
+      { ticket: "ENG-42", source: "slack", kind: "alert", channel: "#alerts" },
+      { ticket: "ENG-7", source: "github", kind: "review_request" },
+      { ticket: "NOPE-1", author: "bot" },
+    ]);
+    await ok("config", "recurring", rules);
+    assert.match(await ok("set", "ENG-42", "recurring", "yes"), /ENG-42 recurring set/);
+    assert.match(await ok("ticket", "ENG-42"), /\| recurring$/m);
+    stdin = [
+      { source: "slack-acme", kind: "alert", ref: "a1", title: "#alerts · grafana: API 5xx", needs_me: true },
+      { source: "slack-acme", kind: "alert", ref: "a2", title: "#other · grafana: API 5xx", needs_me: true },
+      { source: "github", kind: "review_request", url: "https://github.com/acme/web/pull/131", title: "fix" },
+      { source: "github", kind: "review_request", url: "https://github.com/acme/web/pull/132", title: "ENG-42 fix" },
+      { source: "mail", kind: "mail", ref: "m1", title: "hi", author: "Bot" },
+    ]
+      .map((i) => JSON.stringify(i))
+      .join("\n");
+    await ok("item", "put", "--stdin");
+    const placed = sql<{ ref: string; ticket_id: string | null }>(
+      "SELECT ref, ticket_id FROM item WHERE ref IN ('a1', 'a2', 'm1') OR ref LIKE '%/pull/13_' ORDER BY id",
+    );
+    assert.deepEqual(
+      placed.map((i) => [i.ref, i.ticket_id]),
+      [
+        ["a1", "ENG-42"],
+        ["a2", null],
+        ["https://github.com/acme/web/pull/131", "ENG-7"],
+        ["https://github.com/acme/web/pull/132", "ENG-42"],
+        ["m1", null],
+      ],
+    );
+    assert.match((await docket("config", "recurring", '[{"ticket":"ENG-42"}]')).err, /matches nothing/);
+    assert.match((await docket("config", "recurring", '[{"ticket":"ENG-42","room":"x"}]')).err, /unknown key room/);
+    assert.match((await docket("set", "ENG-42", "recurring", "maybe")).err, /recurring is yes or no/);
+  });
+
   test("item put refuses a bad line and writes nothing from the batch", async () => {
     await imported();
     const good = JSON.stringify({ source: "slack", kind: "thread", url: "https://acme.slack.com/archives/C1/p1" });
@@ -1286,7 +1324,7 @@ describe("db", () => {
     db.close();
     assert.throws(
       () => serve({ dbPath: dbFile, port: 0, now: () => now, env: {}, fetchers: [] }),
-      /has schema v1, this docket needs v40: move the file aside and re-import/,
+      /has schema v1, this docket needs v41: move the file aside and re-import/,
     );
     server = await serve({ dbPath: join(dir, "other.db"), port: 0, now: () => now, env: {}, fetchers: [] });
   });

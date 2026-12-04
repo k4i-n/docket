@@ -4,7 +4,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { DEFAULTS, REVIEW_ASK, WORKSPACE } from "./config.ts";
 import { DocketError, nowIso, nowTs } from "./util.ts";
 
-export const SCHEMA_VERSION = "40";
+export const SCHEMA_VERSION = "41";
 
 export type Ticket = {
   id: string;
@@ -28,6 +28,7 @@ export type Ticket = {
   position: number | null;
   created_at: string | null;
   updated_at: string | null;
+  recurring: number;
 };
 
 export type EventRow = {
@@ -173,6 +174,7 @@ export const SETTABLE_FIELDS = [
   "gate",
   "owner",
   "priority",
+  "recurring",
   "updated",
 ] as const;
 export const PRIORITIES = ["Urgent", "High", "Medium", "Low"] as const;
@@ -237,7 +239,7 @@ CREATE TABLE ticket(
   title TEXT, dir TEXT, path TEXT,
   status TEXT, repo TEXT, worktree TEXT, branch TEXT, gate TEXT, owner TEXT, updated TEXT,
   tracker_state TEXT, tracker_priority TEXT, tracker_assignee TEXT, tracker_url TEXT, tracker_updated TEXT, tracker_json TEXT,
-  team TEXT, position INTEGER, created_at TEXT, updated_at TEXT);
+  team TEXT, position INTEGER, created_at TEXT, updated_at TEXT, recurring INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE event(id INTEGER PRIMARY KEY, ticket_id TEXT, ts TEXT, kind TEXT, text TEXT, source TEXT, ref TEXT, created_at TEXT);
 CREATE INDEX event_ticket ON event(ticket_id, ts);
 CREATE TABLE note(id INTEGER PRIMARY KEY, ticket_id TEXT, title TEXT, body TEXT, kind TEXT, position INTEGER, updated_at TEXT,
@@ -387,6 +389,11 @@ DELETE FROM meta WHERE key IN ('brief_at', 'brief_event') OR key LIKE 'look:%';`
   },
   "38": { to: "39", sql: ITEM_REPLY },
   "39": { to: "40", sql: dropNext },
+  "40": {
+    to: "41",
+    sql: (db) =>
+      hasColumn(db, "ticket", "recurring") ? "" : "ALTER TABLE ticket ADD COLUMN recurring INTEGER NOT NULL DEFAULT 0;",
+  },
 };
 
 function hasColumn(db: DatabaseSync, table: string, column: string): boolean {

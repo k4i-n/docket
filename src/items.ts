@@ -2,6 +2,7 @@ import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import type { Ctx, Result } from "./commands.ts";
 import { type Config, type GithubQueryKey, githubQuery, MAX_ASK, REVIEW_ASK, repoTerms } from "./config.ts";
 import { all, type DraftRow, draftOwner, getTicket, type ItemRow, one, type ReplyRow, transaction } from "./db.ts";
+import { recurringTicket } from "./recurring.ts";
 import { SOURCE_NAME } from "./sources.ts";
 import { cut, DocketError, githubRef, laterTime, linkKind, linkSource, nowIso, nowTs } from "./util.ts";
 
@@ -134,6 +135,12 @@ function matchTicket(ctx: Ctx, texts: (string | null)[]): string | null {
     }
   }
   return null;
+}
+
+function byRule(ctx: Ctx, i: Pick<ItemInput, "source" | "kind" | "title" | "author">): string | null {
+  const id = recurringTicket(ctx.config.recurring, i);
+  if (id === null) return null;
+  return one<{ id: string }>(ctx.db, "SELECT id FROM ticket WHERE id = ? COLLATE NOCASE", id)?.id ?? null;
 }
 
 const REPO_KINDS = ["review_request", "pr"];
@@ -322,7 +329,8 @@ function writeItem(ctx: Ctx, given: ItemInput, withEvents: boolean): Upsert {
   }
   if (!existing) {
     const ignored = repoExcluded(ctx.config, input) ? "repo" : null;
-    const ticketId = input.ticket_id ?? matchTicket(ctx, [input.title, input.url, input.ref, input.context]);
+    const ticketId =
+      input.ticket_id ?? matchTicket(ctx, [input.title, input.url, input.ref, input.context]) ?? byRule(ctx, input);
     const reviewAsk = input.kind === "review_request" && ignored === null;
     if (withEvents && ticketId !== null && ignored === null) event(ctx, ticketId, `New ${describe(input)}`, ref);
     const made = db
@@ -368,7 +376,13 @@ function writeItem(ctx: Ctx, given: ItemInput, withEvents: boolean): Upsert {
       existing.ticket_id ??
       (existing.detached
         ? null
-        : matchTicket(ctx, [input.title, input.url, existing.title, existing.ref, input.context])),
+        : (matchTicket(ctx, [input.title, input.url, existing.title, existing.ref, input.context]) ??
+          byRule(ctx, {
+            ...existing,
+            ...input,
+            title: input.title ?? existing.title,
+            author: input.author ?? existing.author,
+          }))),
     detached: input.ticket_id === null ? existing.detached : 0,
     needs_me: input.needs_me === null ? existing.needs_me : input.needs_me ? 1 : 0,
     auto: input.handled ?? (input.needs_me === true ? null : existing.auto),
