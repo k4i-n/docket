@@ -1,9 +1,11 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { params, ROUTES } from "../src/api.ts";
 import type { DraftRow, EventRow, ItemRow, WaitRow } from "../src/db.ts";
 import { itemLine } from "../src/items.ts";
 import { listSteps, stepLine } from "../src/steps.ts";
-import { cut, nowTs } from "../src/util.ts";
+import { cut, nowTs, today } from "../src/util.ts";
 
 export type Target = { url: string; token: string };
 
@@ -217,4 +219,18 @@ export function keyRow(html: string, key: string): string {
 
 export function rightPane(html: string): string {
   return /<section class="pane pane-ticket"[^>]*>([\s\S]*?)<\/section>\n<\/main>/.exec(html)?.[1] ?? "";
+}
+
+export function seed(dbFile: string, now: Date, timezone = "Asia/Tokyo"): void {
+  const sql = readFileSync(join(import.meta.dirname, "fixtures", "seed.sql"), "utf8")
+    .replaceAll("{{now}}", now.toISOString())
+    .replaceAll("{{ts}}", nowTs(now, timezone))
+    .replaceAll("{{today}}", today(now, timezone));
+  const db = new DatabaseSync(dbFile);
+  try {
+    db.exec("PRAGMA busy_timeout = 5000;");
+    db.exec(`BEGIN; ${sql} COMMIT;`);
+  } finally {
+    db.close();
+  }
 }

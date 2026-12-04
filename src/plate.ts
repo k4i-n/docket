@@ -106,13 +106,6 @@ function prGroup(i: ItemRow): GroupKey | null {
   return COMMENTED_PR.test(state) || i.needs_me === 1 ? "fixpr" : null;
 }
 
-export function doneGroup(i: ItemRow): GroupKey {
-  if (i.kind === "alert") return "alerts";
-  if (i.kind === "pr") return i.state === "closed" ? "fixpr" : (prGroup(i) ?? "ship");
-  if (i.kind === "review_request") return "review";
-  return i.kind === "issue" && i.ticket_id === null ? "unplaced" : "reply";
-}
-
 function itemGroup(i: ItemRow): GroupKey | null {
   if (i.kind === "alert") return i.needs_me === 1 ? "alerts" : null;
   if (i.kind === "pr") return prGroup(i);
@@ -543,7 +536,7 @@ export function freshText(ctx: Ctx, agent: string, start: boolean): string {
   const fresh = p.rows.filter((r) => r.fresh);
   if (!start && fresh.length === 0 && p.fromYou.length === 0) return "";
   const head = start
-    ? `docket plate: ${p.need} need you${fresh.length > 0 ? `, ${fresh.length} new` : ""}. The docket plate tool has the rest.`
+    ? `docket plate: ${p.need} need you${fresh.length > 0 ? `, ${fresh.length} new` : ""}. docket plate has the rest.`
     : "docket, new since your last look:";
   const you = p.fromYou.slice(-MAX_FROM_YOU).map((e) => `  you: ${e.text}${e.ticket_id ? ` ${e.ticket_id}` : ""}`);
   const rows = fresh.slice(0, MAX_FROM_YOU).map((r) => `  ${rowLine({ ...r, fresh: false })}`);

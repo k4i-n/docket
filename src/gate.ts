@@ -12,10 +12,8 @@ type ToolUse = { id: string; name: string; command: string | null };
 type Transcript = { uses: ToolUse[]; results: Map<string, string> };
 
 const SHOWN = 3;
-const WRITE_TOOL =
-  /docket__(log|ticket_set|ticket_new|link|step_add|step_done|draft_save|draft_later|posted|match|day_set|plan_(?:add|edit|move|done|undo|drop)|note_save|wait_add|wait_close|wait_pinged|item_attach|item_put)$/;
 const WRITE_COMMAND =
-  /(^|[\s;&|(/])docket\s+(log|set|ticket-new|link|step\s+(add|done)|draft|draft-later|posted|match|day\s+set|plan\s+(add|edit|move|done|undo|drop)|note|wait(?!\s+reopen\b)|item\s+(attach|put))(?=[\s;&|)]|$)/m;
+  /(^|[\s;&|(/])docket\s+(log|set|ticket-new|step\s+(add|edit)|draft|note-save|wait|ask|attach|item\s+put|done|match)(?=[\s;&|)]|$)/m;
 const PR_URL = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/g;
 const HEREDOC = /<<-?\s*(['"]?)(\w+)\1([^\n]*)\n[\s\S]*?\n[ \t]*\2[ \t]*(?=\n|$)/g;
 
@@ -85,10 +83,6 @@ export function gate(
   const { uses, results } = read(readFileSync(path, "utf8"));
   let pending: ToolUse[] = [];
   for (const use of uses) {
-    if (WRITE_TOOL.test(use.name)) {
-      pending = [];
-      continue;
-    }
     if (use.name !== "Bash" || use.command === null) continue;
     const command = withoutHeredocs(use.command);
     if (actions.some((action) => action.test(command))) pending.push(use);
@@ -100,7 +94,7 @@ export function gate(
   const reason = [
     "Nothing was recorded in docket after:",
     ...shown,
-    "Record them before stopping: log or link them on their ticket, then mark its step done or add the next step. If they belong to no ticket, open one with ticket_new and its first step.",
+    "Record them before stopping: log or link them on their ticket, then mark its step done or add the next step. If they belong to no ticket, open one with docket ticket-new and its first step.",
   ].join("\n");
   return JSON.stringify({ decision: "block", reason });
 }

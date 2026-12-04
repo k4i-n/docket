@@ -15,10 +15,7 @@ export type Config = {
   openDirs: string[];
   ticketGroups: GroupRule[];
   recurring: RecurringRule[];
-  stateFields: string[];
   limits: Record<string, number>;
-  sections: Record<string, string>;
-  trackerSyncMarkers: string[];
   trackerHosts: string[];
   syncCommand: string[];
   openSlackIn: string;
@@ -166,17 +163,14 @@ export const DEFAULTS: Config = {
   openDirs: ["inprogress", "todo", "triage", "backlog", "unfiled"],
   ticketGroups: [],
   recurring: [],
-  stateFields: ["Status", "Repo", "Gate", "Next", "Owner", "Order", "Linear"],
   limits: { status: 240, repo: 240, gate: 240, owner: 120 },
-  sections: { body: "Ticket body as filed", detail: "Detail", log: "Log", messages: "Messages" },
-  trackerSyncMarkers: ["<!-- linear-sync:start", "<!-- linear-sync:end"],
   trackerHosts: ["linear.app"],
   syncCommand: [
     "claude",
     "-p",
     "/docket:docket-sync",
     "--allowedTools",
-    "mcp__plugin_docket_docket,Bash(gh search:*),Bash(gh pr view:*)",
+    "Bash(docket:*),Bash(gh search:*),Bash(gh pr view:*)",
   ],
   openSlackIn: "browser",
   openLinearIn: "browser",
@@ -349,9 +343,6 @@ function semanticError(key: Key, value: unknown): string | undefined {
   }
   if (key === "backupDir" && !/^($|~$|~\/|\/)/.test(String(value))) {
     return 'backupDir is an absolute folder or ~/..., or "" for backups/ next to the database';
-  }
-  if (key === "trackerSyncMarkers" && Array.isArray(value) && value.length !== 2) {
-    return "trackerSyncMarkers takes exactly two strings: start and end";
   }
   return undefined;
 }

@@ -731,5 +731,3 @@ export function link(ctx: Ctx, id: string, url: string, options: LinkOptions): R
   ctx.db.prepare("UPDATE ticket SET updated_at = ? WHERE id = ?").run(nowIso(ctx.now), id);
   return { text: `${id} link ${source}/${kind} ${url}`, json: { ticket_id: id, url, source, kind } };
 }
-
-export type ItemsFilter = { needsMe: boolean; source: string | null; ticket: string | null; all: boolean };

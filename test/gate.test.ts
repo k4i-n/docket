@@ -40,10 +40,19 @@ function stop(...uses: object[]): string {
   return gate({ hook_event_name: "Stop", transcript_path: transcript(...uses) }, ACTIONS);
 }
 
-test("an action followed by a docket write passes", () => {
-  assert.equal(stop(bash("git push -u origin feat/x"), tool("link"), tool("ticket_set")), "");
+test("an action followed by a docket write passes; a tool call named like one does not count", () => {
+  assert.equal(stop(bash("git push -u origin feat/x"), bash("docket set ENG-7 status 'PR open'")), "");
   assert.equal(stop(bash("gh pr create --title x"), bash("docket log ENG-7 'opened the PR'")), "");
-  assert.equal(stop(bash("git push && docket link ENG-7 https://example.com/pr/1")), "");
+  assert.equal(stop(bash("git push && docket log ENG-7 --ref https://example.com/pr/1")), "");
+  for (const write of [
+    "step add ENG-7 x",
+    "draft ENG-7 reply --stdin",
+    "done ENG-7#2",
+    "attach 12 ENG-7",
+    "item put --stdin",
+  ])
+    assert.equal(stop(bash("git push"), bash(`docket ${write}`)), "", write);
+  assert.notEqual(stop(bash("git push"), tool("log")), "");
 });
 
 test("an action with no docket write after it blocks, naming the last commands", () => {
@@ -66,7 +75,7 @@ test("an action with no docket write after it blocks, naming the last commands",
       "- gh pr comment 1 --body ok",
       "- gh pr merge 1",
       "- gh issue close 2",
-      "Record them before stopping: log or link them on their ticket, then mark its step done or add the next step. If they belong to no ticket, open one with ticket_new and its first step.",
+      "Record them before stopping: log or link them on their ticket, then mark its step done or add the next step. If they belong to no ticket, open one with docket ticket-new and its first step.",
     ].join("\n"),
   );
 });

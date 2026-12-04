@@ -381,7 +381,7 @@ describe("plate", () => {
     item({ url: "https://acme.slack.com/archives/C1/p1", title: "can you look?" });
     assert.equal(
       freshText(ctx(), "s1", true),
-      "docket plate: 1 need you, 1 new. The docket plate tool has the rest.\n  item 1  unplaced  can you look?",
+      "docket plate: 1 need you, 1 new. docket plate has the rest.\n  item 1  unplaced  can you look?",
     );
     assert.equal(freshText(ctx(), "s1", false), "");
     assert.equal(freshText(ctx(), "s2", false), "");

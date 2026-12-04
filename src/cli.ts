@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { type Args, COMMAND_KEYS, params, ROUTES } from "./api.ts";
@@ -30,8 +29,8 @@ export type Io = {
 };
 
 const USAGE = `usage: docket <command> [args] [--json] [--db <path>]
-read:   plate [--all] | ticket <id> [-n <log lines>] [--full] [--draft <label>] | item <item> | note <id> <title>
-        search <words> [-n 10] | day [YYYY-MM-DD|yesterday] [--show work|attention|auto|all] | sources
+read:   plate [--all] | ticket <id> [-n <log lines>] [--full] [--all] [--draft <label>] | item <item> | note <id> <title>
+        search <words> [-n 10] | sources
 rows:   done <row id> [--file <sent text> | --stdin] [--ref <permalink>] [--channel <c>] [--at <when>] [--evidence <url>] [--answer <reply>]
         later <row id> [--for 1d] | drop <row id> [--why <text>] | reopen <row id> | start <row id>
         (row ids as plate shows them: item 1913, wait 13, ENG-42#3, ENG-42/<draft label>)
@@ -46,17 +45,15 @@ sync:   item put --stdin | fetch [source] | source <name> [--cursor <c>] [--erro
         match <id> <label> --ref <url> (--file | --stdin) | backup
 setup:  config [key] [json] | source add <name> --every 5m -- <program> [args] | source remove <name>
         source set <name> [--on | --off] [--every 5m] | slack add|remove <workspace>
-        backups | restore <name> | import --root <dir> [--apply] | file import-refs --from <root> [--apply]
+        backups | restore <name>
 serve:  serve [--port 7420] [--lan-host <name>.local] | service install [--port 7420] [--lan-host <name>.local, kept on reinstall, "" removes it] | service status | service uninstall
-hooks:  plate --hook | record-gate --hook | record --hook | mcp-headers`;
+hooks:  plate --hook | record-gate --hook | record --hook`;
 
 const OPTIONS = {
   json: { type: "boolean" },
-  apply: { type: "boolean" },
   full: { type: "boolean" },
   stdin: { type: "boolean" },
   db: { type: "string" },
-  root: { type: "string" },
   kind: { type: "string" },
   source: { type: "string" },
   ref: { type: "string" },
@@ -75,7 +72,6 @@ const OPTIONS = {
   on: { type: "boolean" },
   off: { type: "boolean" },
   as: { type: "string" },
-  from: { type: "string" },
   hook: { type: "boolean" },
   cursor: { type: "string" },
   error: { type: "string" },
@@ -87,7 +83,6 @@ const OPTIONS = {
   date: { type: "string" },
   after: { type: "string" },
   description: { type: "string" },
-  show: { type: "string" },
   why: { type: "string" },
   answer: { type: "string" },
   draft: { type: "string" },
@@ -96,11 +91,9 @@ const OPTIONS = {
 
 type Values = {
   json?: boolean;
-  apply?: boolean;
   full?: boolean;
   stdin?: boolean;
   db?: string;
-  root?: string;
   kind?: string;
   source?: string;
   ref?: string;
@@ -119,7 +112,6 @@ type Values = {
   on?: boolean;
   off?: boolean;
   as?: string;
-  from?: string;
   hook?: boolean;
   cursor?: string;
   error?: string;
@@ -131,7 +123,6 @@ type Values = {
   date?: string;
   after?: string;
   description?: string;
-  show?: string;
   why?: string;
   answer?: string;
   draft?: string;
@@ -180,11 +171,6 @@ function jsonFile(path: string): unknown {
   }
 }
 
-function root(values: Values): string {
-  if (values.root === undefined) throw new DocketError("give the markdown folder with --root <dir>");
-  return values.root;
-}
-
 function lines(text: string): unknown[] {
   return text
     .split("\n")
@@ -231,15 +217,14 @@ const COMMANDS: Record<string, Handler> = {
   plate: (_a, v) => c("plate", { all: v.all === true, ...(v.as === undefined ? {} : { agent: v.as }) }),
   ticket: (a, v) =>
     c("ticket", {
-      id: arg(a, 0, "ticket <id> [-n <log lines>] [--full] [--draft <label>]"),
+      id: arg(a, 0, "ticket <id> [-n <log lines>] [--full] [--all] [--draft <label>]"),
       ...(v.n === undefined ? {} : { log: count(v.n, 5) }),
       full: v.full === true,
+      all: v.all === true,
       ...(v.draft === undefined ? {} : { draft: v.draft }),
     }),
   note: (a) => c("note", { id: arg(a, 0, "note <id> <title>"), title: arg(a, 1, "note <id> <title>") }),
   search: (a, v) => c("search", { q: a.join(" "), n: count(v.n, 10) }),
-  day: (a, v) =>
-    c("day", { ...(a[0] === undefined ? {} : { date: a[0] }), ...(v.show === undefined ? {} : { show: v.show }) }),
   sources: () => c("sources"),
   done: (a, v, io) =>
     c("done", {
@@ -359,13 +344,6 @@ const COMMANDS: Record<string, Handler> = {
   },
   backups: () => c("backups"),
   restore: (a) => c("restore", { name: arg(a, 0, "restore <backup name>") }),
-  import: (_a, v) => c("import", { root: root(v), apply: v.apply === true }),
-  file: (a, v) => {
-    if (a[0] !== "import-refs") throw new DocketError("usage: docket file import-refs --from <root> [--apply]");
-    if (v.from === undefined)
-      throw new DocketError("give the folder the notes' paths are relative to with --from <root>");
-    return c("file_import_refs", { from: resolve(v.from), apply: v.apply === true });
-  },
 };
 
 function port(values: Values): number {
@@ -533,17 +511,6 @@ async function request(call: Call, values: Values, io: Io): Promise<number> {
   return Number(response.headers.get("x-docket-exit") ?? "0");
 }
 
-function mcpHeaders(values: Values, io: Io): number {
-  const base = io.env.DOCKET_URL ?? DEFAULT_URL;
-  try {
-    io.stdout(JSON.stringify({ Authorization: `Bearer ${readToken(tokenPath(dbPath(values.db, io.env)), base)}` }));
-    return 0;
-  } catch (error) {
-    report(io, error);
-    return 1;
-  }
-}
-
 async function hook(values: Values, io: Io): Promise<number> {
   try {
     const input = JSON.parse(io.readStdin()) as { session_id?: unknown; hook_event_name?: unknown };
@@ -617,7 +584,6 @@ export async function run(argv: string[], io: Io): Promise<number> {
   const [command, ...args] = parsed.positionals;
   if (command === "serve") return startServer(parsed.values, io);
   if (command === "service") return runService(args, parsed.values, io);
-  if (command === "mcp-headers") return mcpHeaders(parsed.values, io);
   if (command === "plate" && parsed.values.hook) return hook(parsed.values, io);
   if (command === "record-gate" && parsed.values.hook) return recordGate(parsed.values, io);
   if (command === "record" && parsed.values.hook) return recordHook(parsed.values, io);

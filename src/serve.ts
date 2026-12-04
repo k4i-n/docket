@@ -5,7 +5,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { dirname, extname, join, resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { type Args, checkFields, findRoute, openapi, queryArgs, runRoute } from "./api.ts";
+import { type Args, checkFields, findRoute, queryArgs, runRoute } from "./api.ts";
 import { Away, awayState, webhookCommand } from "./away.ts";
 import { type Backup, backup, backupDir, checkRestorable, listBackups, replaceDb } from "./backup.ts";
 import type { Ctx, Result } from "./commands.ts";
@@ -16,7 +16,6 @@ import { FETCHERS } from "./fetchers/index.ts";
 import { resolveChannels, workspaceFetchers } from "./fetchers/slack.ts";
 import { fileHref, filesRoot, insideFolder, looksText, reindex, show } from "./files.ts";
 import { type System, system } from "./keys.ts";
-import { handleRpc } from "./mcp.ts";
 import { isPaired, loadPhones, newPhone, phoneName, phonesPath, savePhones } from "./phones.ts";
 import { qrSvg } from "./qr.ts";
 import { loadToken, tokenPath } from "./token.ts";
@@ -67,7 +66,6 @@ const AWAY_CHECK_MS = 60_000;
 
 const VERSION = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string })
   .version;
-const OPENAPI = JSON.stringify(openapi(VERSION));
 
 const STATIC: Record<string, { type: string; body: string }> = {
   "/app.css": { type: "text/css", body: readFileSync(new URL("./web/app.css", import.meta.url), "utf8") },
@@ -496,7 +494,7 @@ export function serve(options: ServeOptions): Promise<Server> {
     }
     const found = findRoute(req.method ?? "", url.pathname.slice(API.length));
     if (found === undefined) {
-      json(404, { error: `no route ${url.pathname} (${API}/openapi.json lists them)` });
+      json(404, { error: `no route ${url.pathname}` });
       return;
     }
     if (found === "no-method") {
@@ -526,34 +524,6 @@ export function serve(options: ServeOptions): Promise<Server> {
       if (!(error instanceof DocketError)) throw error;
       json(400, { error: error.message });
     }
-  }
-
-  async function mcp(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const json = (status: number, value: unknown) => send(res, status, "application/json", JSON.stringify(value));
-    const origin = req.headers.origin;
-    if (origin !== undefined && origin !== `http://127.0.0.1:${port}` && origin !== `http://localhost:${port}`) {
-      json(403, { error: "forbidden origin" });
-      return;
-    }
-    if (!authorized(req)) {
-      json(401, { error: "missing or wrong token: send Authorization: Bearer <the token file next to the database>" });
-      return;
-    }
-    if (req.method !== "POST") {
-      res.writeHead(405, { allow: "POST" }).end();
-      return;
-    }
-    let message: unknown;
-    try {
-      message = JSON.parse(await readText(req));
-    } catch (error) {
-      const text = error instanceof DocketError ? error.message : "parse error";
-      json(400, { jsonrpc: "2.0", id: null, error: { code: -32700, message: text } });
-      return;
-    }
-    const reply = await handleRpc(message, ctx, hooks);
-    if (reply === null) res.writeHead(202).end();
-    else json(200, reply);
   }
 
   const hooks = {
@@ -688,14 +658,6 @@ export function serve(options: ServeOptions): Promise<Server> {
         return;
       }
       send(res, 200, "text/html", part ? body : page(c, title, body, token), remembered);
-      return;
-    }
-    if (url.pathname === `${API}/openapi.json` && req.method === "GET") {
-      send(res, 200, "application/json", OPENAPI);
-      return;
-    }
-    if (url.pathname === "/mcp") {
-      await mcp(req, res);
       return;
     }
     if (url.pathname.startsWith(`${API}/`)) {

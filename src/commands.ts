@@ -156,7 +156,7 @@ function lastEvents(ctx: Ctx, id: string, limit: number): EventRow[] {
   return all<EventRow>(ctx.db, "SELECT * FROM event WHERE ticket_id = ? ORDER BY ts DESC, id DESC LIMIT ?", id, limit);
 }
 
-export type TicketOptions = { log?: number; full?: boolean; draft?: string };
+export type TicketOptions = { log?: number; full?: boolean; all?: boolean; draft?: string };
 
 function itemRowLine(ctx: Ctx, i: ItemRow): string {
   const snoozed = i.snoozed_until !== null && i.snoozed_until > nowIso(ctx.now);
@@ -211,6 +211,16 @@ export function ticket(ctx: Ctx, id: string, options: TicketOptions = {}): Resul
   );
   const waits = all<WaitRow>(ctx.db, "SELECT * FROM wait WHERE ticket_id = ? AND closed_at IS NULL ORDER BY id", t.id);
   const stepRows = listSteps(ctx.db, t.id);
+  const doneSteps = stepRows.filter((s) => s.done_at !== null);
+  const shownSteps = options.all === true ? stepRows : stepRows.filter((s) => s.done_at === null);
+  const lastDone = doneSteps
+    .map((s) => s.done_at ?? "")
+    .sort()
+    .at(-1);
+  const doneFold =
+    options.all === true || lastDone === undefined
+      ? []
+      : [`  ${doneSteps.length} done, last ${today(new Date(lastDone), ctx.config.timezone)} (--all lists them)`];
   const place = places(ctx.db, t.id);
   const steps = progress(ctx.db, t.id);
   const notes = all<{ title: string }>(
@@ -236,7 +246,8 @@ export function ticket(ctx: Ctx, id: string, options: TicketOptions = {}): Resul
     `tracker: ${v(t.tracker_state)} | ${v(t.tracker_priority)} | ${v(t.tracker_url)}`,
     `path: ${v(t.path)}`,
     `steps: ${steps.done}/${steps.total}`,
-    ...stepRows.flatMap((s) => [
+    ...doneFold,
+    ...shownSteps.flatMap((s) => [
       `  ${stepLine(s, place.at.get(s.n) ?? null)}`,
       ...(s.description === null ? [] : s.description.split("\n").map((l) => `      ${l}`)),
     ]),

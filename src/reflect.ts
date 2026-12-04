@@ -1,7 +1,7 @@
-import type { Ctx, Result } from "./commands.ts";
-import { all, type DraftRow, draftOwner, type EventRow, type ItemRow, one, type Ticket } from "./db.ts";
+import type { Ctx } from "./commands.ts";
+import { all, type DraftRow, draftOwner, type EventRow, type ItemRow, one } from "./db.ts";
 import { itemLabel } from "./items.ts";
-import { cut, DocketError, isDate, shiftDate, startOfDayIso, today } from "./util.ts";
+import { shiftDate, startOfDayIso, today } from "./util.ts";
 
 export type DayLine = {
   ticket: string | null;
@@ -51,10 +51,6 @@ export function rangeLines(ctx: Ctx, first: string, last: string): DayLine[] {
   return [...events, ...sent].sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`));
 }
 
-export function dayLines(ctx: Ctx, date: string): DayLine[] {
-  return rangeLines(ctx, date, date);
-}
-
 function eventDates(ctx: Ctx, where: string, date: string, order: "ASC" | "DESC"): string[] {
   return all<{ d: string }>(
     ctx.db,
@@ -85,8 +81,6 @@ export function neighbours(ctx: Ctx, date: string): { prev: string | undefined; 
   return { prev: prevs.sort().at(-1), next: nexts.sort()[0] };
 }
 
-export type DayGroup = { label: string; lines: DayLine[] };
-
 const ITEM_GROUP: [RegExp, string][] = [
   [/^(?:done|dropped): alert |^Alert /, "Alerts"],
   [/^(?:done|dropped): review_request |^answered: .*Review this\?|^Review request /, "Review"],
@@ -102,44 +96,6 @@ export function groupOf(l: Pick<DayLine, "kind" | "text">): string {
   const item = ITEM_GROUP.find(([re]) => re.test(l.text));
   if (item !== undefined) return item[1];
   return /^(?:done|dropped): /.test(l.text) || l.kind === "sync" ? "Reply" : "Other";
-}
-
-const DAY_GROUPS = ["Alerts", "Review", "Reply", "Sent", "Decided", "Steps done", "PRs", "Tickets moved", "Other"];
-
-export function dayGroups(lines: DayLine[]): DayGroup[] {
-  return DAY_GROUPS.map((label) => ({ label, lines: lines.filter((l) => groupOf(l) === label) })).filter(
-    (g) => g.lines.length > 0,
-  );
-}
-
-export type TicketDay = { ticket: string | null; title: string | null; lines: DayLine[] };
-
-export function byTicket(ctx: Ctx, lines: DayLine[]): TicketDay[] {
-  const groups = new Map<string | null, DayLine[]>();
-  for (const l of lines) groups.set(l.ticket, [...(groups.get(l.ticket) ?? []), l]);
-  return [...groups].map(([ticket, mine]) => ({
-    ticket,
-    title:
-      ticket === null
-        ? null
-        : (one<Pick<Ticket, "title">>(ctx.db, "SELECT title FROM ticket WHERE id = ?", ticket)?.title ?? null),
-    lines: mine,
-  }));
-}
-
-export const DAY_SHOWS = ["work", "attention", "auto", "all"] as const;
-export type DayShow = (typeof DAY_SHOWS)[number];
-const WORK_GROUPS = new Set(["Sent", "Decided", "Steps done", "PRs", "Tickets moved"]);
-const ATTENTION_GROUPS = new Set(["Alerts", "Review", "Reply", "Sent", "Decided"]);
-
-export function autoItems(ctx: Ctx, date: string): ItemRow[] {
-  const zone = ctx.config.timezone;
-  return all<ItemRow>(
-    ctx.db,
-    "SELECT * FROM item WHERE auto IS NOT NULL AND changed_at >= ? AND changed_at < ? ORDER BY changed_at, id",
-    startOfDayIso(date, zone),
-    startOfDayIso(shiftDate(date, 1), zone),
-  );
 }
 
 export type Handled = {
@@ -198,60 +154,4 @@ export function handledOn(ctx: Ctx, date: string): Handled[] {
     }),
   );
   return [...replies, ...sent].sort((a, b) => b.at.localeCompare(a.at));
-}
-
-function shownLines(lines: DayLine[], show: DayShow): DayLine[] {
-  if (show === "all") return lines;
-  const keep = show === "work" ? WORK_GROUPS : ATTENTION_GROUPS;
-  return lines.filter((l) => keep.has(groupOf(l)));
-}
-
-function plural(n: number, word: string): string {
-  return `${n} ${word}${n === 1 ? "" : "s"}`;
-}
-
-export function day(ctx: Ctx, asked: string | undefined, show: string = "work"): Result {
-  const now = today(ctx.now, ctx.config.timezone);
-  const date = asked === undefined || asked === "today" ? now : asked === "yesterday" ? shiftDate(now, -1) : asked;
-  if (!isDate(date)) throw new DocketError(`date is YYYY-MM-DD, today or yesterday, not ${asked}`);
-  if (date > now) throw new DocketError(`${date} has not happened yet; the plate shows what is open now`);
-  if (!(DAY_SHOWS as readonly string[]).includes(show))
-    throw new DocketError(`show is ${DAY_SHOWS.join(", ")}, not ${show}`);
-  const every = dayLines(ctx, date);
-  const auto = autoItems(ctx, date);
-  if (show === "auto") return autoDay(date, auto);
-  const lines = shownLines(every, show as DayShow);
-  const groups = byTicket(ctx, lines);
-  const weekday = new Date(`${date}T00:00:00Z`).toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" });
-  const near = neighbours(ctx, date);
-  const head = `${date} (${weekday}) · ${lines.length === 0 ? "nothing recorded" : `${lines.length} on ${groups.length} ticket${groups.length === 1 ? "" : "s"}`}`;
-  const body = groups.flatMap((g) => [
-    g.ticket === null ? "(no ticket)" : `${g.ticket} ${g.title ?? ""}`.trim(),
-    ...g.lines.map((l) => `  ${l.time} ${cut(l.text, MAX_TEXT)}`),
-  ]);
-  const nav = [
-    near.prev === undefined ? null : `prev ${near.prev}`,
-    near.next === undefined ? null : `next ${near.next}`,
-  ]
-    .filter((p) => p !== null)
-    .join(" · ");
-  const handled = show === "work" ? every.length - lines.length : 0;
-  const counts = [
-    handled > 0
-      ? `${plural(handled, "more line")}: alerts, reviews and replies handled, other log (show: attention or all)`
-      : null,
-    auto.length > 0 ? `${auto.length} handled automatically (show: auto)` : null,
-  ].filter((p) => p !== null);
-  return {
-    text: [head, ...body, ...counts, ...(nav === "" ? [] : [nav])].join("\n"),
-    json: { date, show, groups, hidden: handled, auto: auto.length, prev: near.prev ?? null, next: near.next ?? null },
-  };
-}
-
-function autoDay(date: string, auto: ItemRow[]): Result {
-  const head = `${date} · ${auto.length === 0 ? "nothing handled automatically" : `${auto.length} handled automatically`}`;
-  const rows = auto.map(
-    (i) => `  item ${i.id} ${i.ticket_id ?? "-"} ${cut(itemLabel(i, MAX_TEXT), MAX_TEXT)} · ${i.auto}`,
-  );
-  return { text: [head, ...rows].join("\n"), json: { date, show: "auto", items: auto } };
 }

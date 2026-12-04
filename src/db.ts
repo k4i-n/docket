@@ -4,7 +4,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { DEFAULTS, REVIEW_ASK, WORKSPACE } from "./config.ts";
 import { DocketError, nowIso, nowTs } from "./util.ts";
 
-export const SCHEMA_VERSION = "42";
+export const SCHEMA_VERSION = "43";
 
 export type Ticket = {
   id: string;
@@ -163,7 +163,6 @@ export type StepRow = {
   description: string | null;
 };
 
-export const LIMITED_FIELDS = ["status", "repo", "gate", "owner"] as const;
 export const SETTABLE_FIELDS = [
   "title",
   "status",
@@ -399,6 +398,13 @@ DELETE FROM meta WHERE key IN ('brief_at', 'brief_event') OR key LIKE 'look:%';`
       ].join("\n"),
   },
   "41": { to: "42", sql: "DELETE FROM config WHERE key IN ('layout', 'hiddenBlocks');" },
+  "42": {
+    to: "43",
+    sql: `UPDATE config SET value = replace(value, '"mcp__plugin_docket_docket,', '"Bash(docket:*),') WHERE key = 'syncCommand';
+UPDATE config SET value = replace(value, ',mcp__plugin_docket_docket"', ',Bash(docket:*)"') WHERE key = 'syncCommand';
+UPDATE config SET value = replace(value, ',mcp__plugin_docket_docket,', ',Bash(docket:*),') WHERE key = 'syncCommand';
+DELETE FROM config WHERE key IN ('stateFields', 'sections', 'trackerSyncMarkers');`,
+  },
 };
 
 function hasColumn(db: DatabaseSync, table: string, column: string): boolean {

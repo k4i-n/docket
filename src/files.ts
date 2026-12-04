@@ -12,7 +12,7 @@ import {
   rmSync,
   statSync,
 } from "node:fs";
-import { basename, dirname, extname, isAbsolute, join, posix, resolve, sep } from "node:path";
+import { dirname, extname, isAbsolute, join, posix, resolve, sep } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { all } from "./db.ts";
 import { DocketError } from "./util.ts";
@@ -127,19 +127,6 @@ function moveAcross(src: string, dest: string): void {
     cpSync(src, dest, { recursive: true, errorOnExist: true, force: false, preserveTimestamps: true });
     rmSync(src, { recursive: true });
   }
-}
-
-export function addFile(root: string, id: string, src: string, as: string | null, move: boolean): string {
-  if (!isAbsolute(src)) throw new DocketError(`${src} must be an absolute path`);
-  if (!existsSync(src)) throw new DocketError(`no file or folder ${src}`);
-  const rel = relPath(as ?? basename(src));
-  const dest = join(ticketFolder(root, id), rel);
-  if (existsSync(dest))
-    throw new DocketError(`${rel} already exists on ${id}: remove it first or add with --as <path>`);
-  mkdirSync(dirname(dest), { recursive: true });
-  if (move) moveAcross(src, dest);
-  else cpSync(src, dest, { recursive: true, errorOnExist: true, force: false, preserveTimestamps: true });
-  return rel;
 }
 
 export function checkFolderFree(root: string, id: string): void {

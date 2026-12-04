@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, test } from "node:test";
-import { ROUTES } from "../src/api.ts";
 import { type Io, run } from "../src/cli.ts";
 import { type Server, serve } from "../src/serve.ts";
 import { saveTeam } from "../src/slackteam.ts";
@@ -17,11 +16,10 @@ import {
   listBody,
   needRows,
   rightPane,
+  seed,
   verbRows,
   waitsText,
 } from "./support.ts";
-
-const ROOT = join(import.meta.dirname, "fixtures", "root");
 
 let dir = "";
 let dbFile = "";
@@ -113,7 +111,7 @@ beforeEach(async () => {
   dbFile = join(dir, "docket.db");
   server = await serve({ dbPath: dbFile, port: 0, now: () => new Date(), env: process.env, fetchers: [] });
   await docket(["config", "trackerHosts", '["tracker.example.com"]']);
-  await docket(["import", "--root", ROOT, "--apply"]);
+  seed(dbFile, new Date());
 });
 
 afterEach(async () => {
@@ -383,7 +381,7 @@ describe("serve", () => {
   test("settings show the database and save config through the same checks as the CLI", async () => {
     const html = await (await fetch(`${server.url}/settings`)).text();
     assert.ok(html.includes(dbFile));
-    assert.match(html, /Schema<\/span><div class="set-control">v42/);
+    assert.match(html, /Schema<\/span><div class="set-control">v43/);
     const titles = [...html.matchAll(/<h2><button type="button" class="fold" data-fold="([^"]+)"/g)].map((m) => m[1]);
     assert.deepEqual(titles, ["Sources", "Agent", "Away", "Database", "Behavior", "Dashboard", "Keyboard"]);
     assert.equal(html.match(/<div class="col">/g)?.length, 1);
@@ -1772,19 +1770,14 @@ describe("serve", () => {
 });
 
 describe("api v1", () => {
-  test("every route needs the token except the OpenAPI document, which lists them all", async () => {
+  test("every route needs the token, and the OpenAPI document and MCP endpoint are gone", async () => {
     const bare = await fetch(`${server.url}/api/v1/tickets`);
     assert.equal(bare.status, 401);
     assert.match(((await bare.json()) as { error: string }).error, /Authorization: Bearer/);
-    const doc = (await (await fetch(`${server.url}/api/v1/openapi.json`)).json()) as {
-      paths: Record<
-        string,
-        Record<string, { operationId: string; parameters?: { in: string; description?: string }[] }>
-      >;
-    };
-    const ops = Object.values(doc.paths).flatMap((p) => Object.values(p));
-    assert.deepEqual(ops.map((o) => o.operationId).sort(), ROUTES.map((r) => r.name).sort());
-    for (const o of ops) for (const p of o.parameters ?? []) assert.ok(p.description, `${o.operationId} ${p.in} param`);
+    assert.equal((await fetch(`${server.url}/api/v1/openapi.json`)).status, 401);
+    const auth = { authorization: `Bearer ${server.token}` };
+    assert.equal((await fetch(`${server.url}/api/v1/openapi.json`, { headers: auth })).status, 404);
+    assert.equal((await fetch(`${server.url}/mcp`, { method: "POST", headers: auth, body: "{}" })).status, 404);
   });
 
   test("reads return the CLI's JSON, or its text with Accept: text/plain", async () => {
@@ -1836,128 +1829,6 @@ describe("api v1", () => {
     assert.equal((await call("POST", "/waits", { ticket: "ENG-42", who: "ana", url, ping_after: "1d" })).status, 200);
     assert.equal((await call("POST", `/waits/${encodeURIComponent(url)}/close`, {})).status, 200);
     assert.match(waitsText(dbFile, new Date()), /no open waits|^$/);
-  });
-});
-
-describe("mcp", () => {
-  async function rpc(method: string, params?: unknown, id: number | null = 1): Promise<Response> {
-    return fetch(`${server.url}/mcp`, {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${server.token}`,
-        "content-type": "application/json",
-        accept: "application/json, text/event-stream",
-      },
-      body: JSON.stringify({ jsonrpc: "2.0", method, ...(id === null ? {} : { id }), ...(params ? { params } : {}) }),
-    });
-  }
-  type Tool = {
-    name: string;
-    inputSchema: { properties: Record<string, unknown>; required?: string[] };
-    annotations: Record<string, boolean>;
-  };
-  const result = async <T>(r: Response) => ((await r.json()) as { result: T }).result;
-
-  test("initialize answers the asked protocol version, and a notification gets 202", async () => {
-    const init = await result<{ protocolVersion: string; serverInfo: { name: string }; instructions: string }>(
-      await rpc("initialize", {
-        protocolVersion: "2025-06-18",
-        capabilities: {},
-        clientInfo: { name: "t", version: "1" },
-      }),
-    );
-    assert.equal(init.protocolVersion, "2025-06-18");
-    assert.equal(init.serverInfo.name, "docket");
-    assert.match(init.instructions, /Never answer a gate/);
-    const note = await rpc("notifications/initialized", undefined, null);
-    assert.equal(note.status, 202);
-    assert.equal(await note.text(), "");
-  });
-
-  test("the tools are the 26 agent tools: no dashboard routes, no human answers, no near-twins", async () => {
-    const { tools } = await result<{ tools: Tool[] }>(await rpc("tools/list"));
-    assert.deepEqual(
-      tools.map((t) => t.name),
-      [
-        "plate",
-        "ticket",
-        "item",
-        "note",
-        "search",
-        "day",
-        "sources",
-        "done",
-        "later",
-        "drop",
-        "reopen",
-        "start",
-        "ticket_new",
-        "ticket_set",
-        "step",
-        "log",
-        "note_save",
-        "draft_save",
-        "wait_add",
-        "ask",
-        "attach",
-        "item_put",
-        "fetch",
-        "source_status",
-        "match",
-        "backup",
-      ],
-    );
-    const tool = (name: string) => tools.find((t) => t.name === name) as Tool;
-    assert.equal(tool("match").inputSchema.properties.answer, undefined);
-    assert.equal(tool("plate").inputSchema.properties.agent, undefined);
-    assert.deepEqual(tool("done").inputSchema.required, ["row"]);
-    assert.equal(tool("plate").annotations.readOnlyHint, true);
-    assert.equal(tool("note_save").annotations.destructiveHint, true);
-    assert.equal(tool("log").annotations.destructiveHint, false);
-    assert.ok(JSON.stringify(tools).length < 16_000);
-  });
-
-  test("a tool call writes through the same functions, and a refusal is a tool error", async () => {
-    const ok = await result<{ content: { text: string }[]; isError: boolean }>(
-      await rpc("tools/call", { name: "log", arguments: { id: "ENG-42", text: "from mcp" } }),
-    );
-    assert.equal(ok.isError, false);
-    assert.match(await eventsOf("ENG-42", "-n", "1"), /from mcp$/);
-    const bad = await result<{ content: { text: string }[]; isError: boolean }>(
-      await rpc("tools/call", { name: "ticket_set", arguments: { id: "ENG-42", status: "x".repeat(300) } }),
-    );
-    assert.equal(bad.isError, true);
-    assert.match(bad.content[0]?.text ?? "", /status is 300 chars/);
-    const answer = await result<{ isError: boolean; content: { text: string }[] }>(
-      await rpc("tools/call", { name: "match", arguments: { id: "ENG-42", label: "x", answer: "yes" } }),
-    );
-    assert.match(answer.content[0]?.text ?? "", /unknown argument field answer/);
-    const unknown = (await (await rpc("tools/call", { name: "gate", arguments: {} })).json()) as {
-      error: { code: number };
-    };
-    assert.equal(unknown.error.code, -32602);
-    const method = (await (await rpc("resources/list")).json()) as { error: { code: number } };
-    assert.equal(method.error.code, -32601);
-  });
-
-  test("mcp needs the token, refuses a foreign Origin and takes POST only", async () => {
-    assert.equal((await fetch(`${server.url}/mcp`, { method: "POST", body: "{}" })).status, 401);
-    const foreign = await fetch(`${server.url}/mcp`, {
-      method: "POST",
-      headers: { authorization: `Bearer ${server.token}`, origin: "https://evil.example" },
-      body: "{}",
-    });
-    assert.equal(foreign.status, 403);
-    assert.equal(
-      (await fetch(`${server.url}/mcp`, { headers: { authorization: `Bearer ${server.token}` } })).status,
-      405,
-    );
-    const garbled = await fetch(`${server.url}/mcp`, {
-      method: "POST",
-      headers: { authorization: `Bearer ${server.token}` },
-      body: "{not json",
-    });
-    assert.equal(((await garbled.json()) as { error: { code: number } }).error.code, -32700);
   });
 });
 

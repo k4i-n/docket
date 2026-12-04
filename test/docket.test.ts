@@ -1,16 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  utimesSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -19,9 +9,8 @@ import { type Io, run } from "../src/cli.ts";
 import { openDb, SCHEMA_VERSION } from "../src/db.ts";
 import { intervalText, ladder } from "../src/intervals.ts";
 import { type Server, serve } from "../src/serve.ts";
-import { draftsText, eventsText, human, itemsText, stepsText, waitsOpen } from "./support.ts";
+import { draftsText, eventsText, human, itemsText, seed, stepsText, waitsOpen } from "./support.ts";
 
-const ROOT = join(import.meta.dirname, "fixtures", "root");
 const NOW = new Date("2026-07-31T05:20:00Z");
 
 type Out = { code: number; out: string; err: string };
@@ -89,41 +78,10 @@ async function configure(): Promise<void> {
 
 async function imported(): Promise<void> {
   await configure();
-  await ok("import", "--root", ROOT, "--apply");
+  seed(dbFile, now);
 }
 
-function checksums(path: string): string {
-  return readdirSync(path, { recursive: true, encoding: "utf8" })
-    .sort()
-    .filter((p) => p.endsWith(".md"))
-    .map(
-      (p) =>
-        `${p} ${createHash("sha256")
-          .update(readFileSync(join(path, p)))
-          .digest("hex")}`,
-    )
-    .join("\n");
-}
-
-type Counts = {
-  tickets: number;
-  events: number;
-  notes: number;
-  drafts: number;
-  links: number;
-};
-type ImportJson = {
-  counts: Counts;
-  report: {
-    oversize: { id: string; field: string; length: number }[];
-    folded: { id: string; paths: string[] }[];
-    noTicket: string[];
-    fileTitles: { id: string; title: string }[];
-  };
-  changes: number | null;
-};
-
-const EXPECTED: Counts = { tickets: 2, events: 5, notes: 10, drafts: 2, links: 2 };
+const EXPECTED = { links: 2, drafts: 2 };
 
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "docket-test-"));
@@ -136,166 +94,6 @@ beforeEach(async () => {
 afterEach(async () => {
   await server.close();
   rmSync(dir, { recursive: true, force: true });
-});
-
-describe("import", () => {
-  test("dry run counts every entity, reports the oversize Status and writes nothing", async () => {
-    await configure();
-    const result = await json<ImportJson>("import", "--root", ROOT);
-    assert.deepEqual(result.counts, EXPECTED);
-    assert.equal(result.changes, null);
-    assert.deepEqual(result.report.oversize, [{ id: "ENG-42", field: "status", length: 1000 }]);
-    assert.equal(sql<{ n: number }>("SELECT count(*) AS n FROM ticket")[0]?.n, 0);
-  });
-
-  test("apply then re-run gives identical counts and changes nothing", async () => {
-    await configure();
-    const first = await json<ImportJson>("import", "--root", ROOT, "--apply");
-    const second = await json<ImportJson>("import", "--root", ROOT, "--apply");
-    assert.deepEqual(first.counts, EXPECTED);
-    assert.deepEqual(second.counts, EXPECTED);
-    assert.ok((first.changes ?? 0) > 0);
-    assert.equal(second.changes, 0);
-    const rows = (table: string) => sql<{ n: number }>(`SELECT count(*) AS n FROM ${table}`)[0]?.n;
-    assert.deepEqual(["ticket", "event", "note", "draft", "item"].map(rows), [
-      EXPECTED.tickets,
-      EXPECTED.events,
-      EXPECTED.notes,
-      EXPECTED.drafts,
-      EXPECTED.links,
-    ]);
-  });
-
-  test("a ticket file with no title heading is titled from its name without the id, and the report lists it", async () => {
-    await configure();
-    const root = mkdtempSync(join(tmpdir(), "docket-root-"));
-    try {
-      mkdirSync(join(root, "tasks", "todo"), { recursive: true });
-      writeFileSync(join(root, "tasks", "todo", "ENG-9-retire-old_watch.md"), "Status: open\n");
-      writeFileSync(join(root, "tasks", "todo", "ENG-8-x.md"), "# ENG-8 - Real title\n");
-      const dry = await json<ImportJson>("import", "--root", root);
-      assert.deepEqual(dry.report.fileTitles, [{ id: "ENG-9", title: "retire old watch" }]);
-      assert.match(
-        await ok("import", "--root", root, "--apply"),
-        /^title from file name .*: ENG-9 "retire old watch"$/m,
-      );
-      assert.deepEqual(sql<{ id: string; title: string }>("SELECT id, title FROM ticket ORDER BY id"), [
-        { id: "ENG-8", title: "Real title" },
-        { id: "ENG-9", title: "retire old watch" },
-      ]);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-
-  test("files sharing a ticket id or inside its folder fold into the ticket as notes, and the dry run says so", async () => {
-    await configure();
-    const dry = await json<ImportJson>("import", "--root", ROOT);
-    assert.deepEqual(dry.report.folded, [
-      { id: "ENG-42", paths: ["tasks/inprogress/ENG-42-baseline.md", "tasks/inprogress/ENG-42-trace.txt"] },
-      {
-        id: "ENG-7",
-        paths: [
-          "tasks/todo/ENG-7-notes-draft.md",
-          "tasks/done/ENG-7-scripts/notes.md",
-          "tasks/done/ENG-7-scripts/run.sh",
-        ],
-      },
-    ]);
-    assert.deepEqual(dry.report.noTicket, ["tasks/todo/README.md"]);
-    const text = await ok("import", "--root", ROOT);
-    assert.match(
-      text,
-      /^folded 5 files into 2 tickets \(as notes\): ENG-42 \(tasks\/inprogress\/ENG-42-baseline\.md, /m,
-    );
-    assert.match(text, /^not imported, no ticket: tasks\/todo\/README\.md$/m);
-    await ok("import", "--root", ROOT, "--apply");
-    assert.deepEqual(
-      sql<{ id: string }>("SELECT id FROM ticket ORDER BY id").map((t) => t.id),
-      ["ENG-42", "ENG-7"],
-    );
-    const notes = sql<{ title: string; body: string }>("SELECT title, body FROM note WHERE ticket_id = 'ENG-7'");
-    assert.match(notes.find((n) => n.title === "tasks/done/ENG-7-scripts/notes.md")?.body ?? "", /Run run.sh/);
-    assert.equal(notes.find((n) => n.title === "Other files")?.body, "- tasks/done/ENG-7-scripts/run.sh");
-  });
-
-  test("oversize field keeps limit chars plus a suffix, the full text goes to a state_notes note", async () => {
-    await imported();
-    const [ticket] = sql<{ status: string }>("SELECT status FROM ticket WHERE id = 'ENG-42'");
-    assert.equal(ticket?.status.length, 240 + " (see State notes)".length);
-    assert.ok(ticket?.status.endsWith(" (see State notes)"));
-    const [note] = sql<{ title: string; body: string }>(
-      "SELECT title, body FROM note WHERE ticket_id = 'ENG-42' AND kind = 'state_notes'",
-    );
-    assert.equal(note?.title, "State notes (migrated 2026-07-31)");
-    assert.equal(note?.body.length, "Status: ".length + 1000);
-  });
-
-  test("a later re-import reuses the existing state notes title", async () => {
-    await imported();
-    now = new Date("2026-08-07T05:20:00Z");
-    assert.equal((await json<ImportJson>("import", "--root", ROOT, "--apply")).changes, 0);
-  });
-
-  test("every section of a ticket file lands in the DB and the source files stay byte-identical", async () => {
-    const before = checksums(ROOT);
-    await imported();
-    assert.equal(checksums(ROOT), before);
-    const notes = sql<{ title: string; kind: string }>(
-      "SELECT title, kind FROM note WHERE ticket_id = 'ENG-42' ORDER BY position",
-    );
-    assert.deepEqual(notes, [
-      { title: "Ticket body as filed", kind: "ticket_body" },
-      { title: "Detail", kind: "detail" },
-      { title: "Inventory", kind: "other" },
-      { title: "State notes (migrated 2026-07-31)", kind: "state_notes" },
-      { title: "tasks/inprogress/ENG-42-baseline.md", kind: "other" },
-      { title: "Other files", kind: "other" },
-    ]);
-    const [t] = sql<Record<string, string>>("SELECT * FROM ticket WHERE id = 'ENG-42'");
-    assert.deepEqual(sql<{ id: string; position: number | null }>("SELECT id, position FROM ticket ORDER BY id"), [
-      { id: "ENG-42", position: 2 },
-      { id: "ENG-7", position: null },
-    ]);
-    assert.equal(t?.repo, "acme/web");
-    assert.equal(t?.worktree, "~/wt/eng-42");
-    assert.equal(t?.branch, "feat/session-sync");
-    assert.equal(t?.owner, "me");
-    assert.equal(t?.updated, "2026-07-30");
-    assert.equal(t?.tracker_state, "In Review");
-    assert.equal(t?.tracker_priority, "High");
-    assert.equal(t?.tracker_assignee, "Sam Owner");
-    assert.equal(t?.tracker_url, "https://tracker.example.com/acme/issue/ENG-42");
-    const trackerJson = JSON.parse(t?.tracker_json ?? "{}") as Record<string, unknown>;
-    assert.match(String(trackerJson.raw), /\*\*Attachments:\*\*/);
-    const drafts = sql<{ label: string; status: string; posted_at: string | null; sent_text: string | null }>(
-      "SELECT label, status, posted_at, sent_text FROM draft WHERE ticket_id = 'ENG-42' ORDER BY id",
-    );
-    assert.deepEqual(drafts, [
-      {
-        label: "Posted 2026-07-24",
-        status: "posted",
-        posted_at: "2026-07-24",
-        sent_text: "Posted in #web: the rollout starts Monday.",
-      },
-      { label: "D24 - ask design about the banner (context)", status: "draft", posted_at: null, sent_text: null },
-    ]);
-    const events = sql<{ ts: string; text: string }>(
-      "SELECT ts, text FROM event WHERE ticket_id = 'ENG-42' AND kind = 'log' ORDER BY id",
-    );
-    assert.deepEqual(events, [
-      { ts: "2026-07-30 14:2x", text: "read the session middleware\nit keys sessions by device id" },
-      { ts: "2026-07-30 15:00", text: "drafted the schema" },
-      { ts: "2026-07-31", text: "decided on a shared table" },
-      { ts: "2026-07-30", text: "next (removed): write the migration for the sessions table" },
-    ]);
-  });
-
-  test("a missing root is an error", async () => {
-    const result = await docket("import", "--root", join(dir, "nope"));
-    assert.equal(result.code, 1);
-    assert.match(result.err, /is not a folder/);
-  });
 });
 
 describe("writes", () => {
@@ -627,86 +425,6 @@ describe("files", () => {
       "plan (from ENG-1).md",
       "plan.md",
     ]);
-  });
-});
-
-describe("file import-refs", () => {
-  const block = (...paths: string[]) =>
-    `Plan files (source of truth stays in .claude/plan):\n\n${paths.map((p) => `- \`${p}\``).join("\n")}`;
-  async function setup(): Promise<string> {
-    const root = join(dir, "dev");
-    const plan = join(root, ".claude", "plan");
-    for (const sub of ["a", "b", "g/research", "s"]) mkdirSync(join(plan, sub), { recursive: true });
-    writeFileSync(join(plan, "a", "README.md"), "a readme");
-    writeFileSync(join(plan, "b", "README.md"), "b readme");
-    writeFileSync(join(plan, "g", "research", "x.md"), "x");
-    writeFileSync(join(plan, "s", "brand.md"), "brand");
-    for (const id of ["ZN-1", "ZN-2", "ZN-3"]) await ok("ticket-new", id, id);
-    const notes: [string, string][] = [
-      [
-        "ZN-1",
-        `Intro text.\n\n${block(".claude/plan/a/README.md", ".claude/plan/b/README.md", ".claude/plan/g/research/")}\n\nSteps are tracked in docket.`,
-      ],
-      ["ZN-2", block(".claude/plan/s/brand.md")],
-      ["ZN-3", `Brand work.\n\n${block(".claude/plan/s/brand.md")}`],
-    ];
-    for (const [id, body] of notes) {
-      stdin = body;
-      await ok("note-save", id, "Detail", "--stdin");
-    }
-    return root;
-  }
-  const noteBody = (id: string) => sql<{ body: string }>("SELECT body FROM note WHERE ticket_id = ?", id)[0]?.body;
-
-  test("dry run lists each move, the shared path and the clash fix, and changes nothing", async () => {
-    const root = await setup();
-    const out = await ok("file", "import-refs", "--from", root);
-    assert.match(out, /^\.claude\/plan\/a\/README\.md -> ZN-1\/README\.md$/m);
-    assert.match(out, /^\.claude\/plan\/b\/README\.md -> ZN-1\/b\/README\.md$/m);
-    assert.match(out, /^\.claude\/plan\/g\/research -> ZN-1\/research$/m);
-    assert.match(out, /^\.claude\/plan\/s\/brand\.md -> ZN-2\/brand\.md$/m);
-    assert.match(out, /^shared: \.claude\/plan\/s\/brand\.md goes to ZN-2; ZN-3 get/m);
-    assert.match(out, /^4 paths into 2 tickets; 1 notes removed, 2 edited$/m);
-    assert.match(out, /^dry run:/m);
-    assert.equal(existsSync(join(root, ".claude", "plan", "a", "README.md")), true);
-    assert.equal(existsSync(join(dir, "files")), false);
-    assert.match(noteBody("ZN-2") ?? "", /Plan files/);
-  });
-
-  test("apply moves the files, drops the blocks, deletes an emptied note, and a re-run finds nothing", async () => {
-    const root = await setup();
-    await ok("file", "import-refs", "--from", root, "--apply");
-    assert.deepEqual(
-      readdirSync(join(dir, "files", "ZN-1"), { recursive: true, encoding: "utf8" })
-        .filter((p) => p.endsWith(".md"))
-        .sort(),
-      ["README.md", "b/README.md", "research/x.md"],
-    );
-    assert.equal(readFileSync(join(dir, "files", "ZN-2", "brand.md"), "utf8"), "brand");
-    assert.deepEqual(readdirSync(join(root, ".claude", "plan", "g")), []);
-    assert.equal(existsSync(join(root, ".claude", "plan", "s", "brand.md")), false);
-    assert.equal(noteBody("ZN-1"), "Intro text.\n\nSteps are tracked in docket.");
-    assert.equal(noteBody("ZN-2"), undefined);
-    assert.equal(noteBody("ZN-3"), "Brand work.\n\nsee ZN-2/files/brand.md");
-    assert.match(await eventsOf("ZN-1", "-n", "1"), /file added: research \(moved from \.claude\/plan\/g\/research\)$/);
-    assert.match(
-      await ok("file", "import-refs", "--from", root, "--apply"),
-      /^0 paths into 0 tickets; 0 notes removed, 0 edited$/m,
-    );
-  });
-
-  test("a path missing on disk is listed and apply refuses until it is fixed", async () => {
-    const root = await setup();
-    await ok("ticket-new", "ZN-4", "Gone");
-    stdin = block(".claude/plan/gone.md");
-    await ok("note-save", "ZN-4", "Detail", "--stdin");
-    assert.match(
-      await ok("file", "import-refs", "--from", root),
-      /^missing on disk: \.claude\/plan\/gone\.md \(ZN-4\)$/m,
-    );
-    assert.match((await docket("file", "import-refs", "--from", root, "--apply")).err, /fix the missing paths/);
-    assert.equal(existsSync(join(dir, "files")), false);
-    assert.match((await docket("file", "import-refs")).err, /--from <root>/);
   });
 });
 
@@ -1324,7 +1042,7 @@ describe("db", () => {
     db.close();
     assert.throws(
       () => serve({ dbPath: dbFile, port: 0, now: () => now, env: {}, fetchers: [] }),
-      /has schema v1, this docket needs v42: move the file aside and re-import/,
+      /has schema v1, this docket needs v43: move the file aside and re-import/,
     );
     server = await serve({ dbPath: join(dir, "other.db"), port: 0, now: () => now, env: {}, fetchers: [] });
   });
@@ -1937,7 +1655,7 @@ describe("plate hook", () => {
     await ok("item", "put", "--stdin");
     later(1);
     stdin = JSON.stringify({ session_id: "abc-1", hook_event_name: "SessionStart" });
-    assert.equal(await ok("plate", "--hook"), "docket plate: 2 need you. The docket plate tool has the rest.");
+    assert.equal(await ok("plate", "--hook"), "docket plate: 2 need you. docket plate has the rest.");
     later(1);
     stdin = JSON.stringify({ session_id: "abc-1", hook_event_name: "UserPromptSubmit", prompt: "go" });
     const quiet = await docket("plate", "--hook");
@@ -1984,11 +1702,6 @@ describe("client", () => {
     assert.match(errors[0] ?? "", /serves .*docket\.db, not .*elsewhere\.db: point DOCKET_DB or --db at it/);
   });
 
-  test("mcp-headers prints the bearer header from the token next to the database", async () => {
-    const token = readFileSync(join(dir, "token"), "utf8").trim();
-    assert.deepEqual(JSON.parse(await ok("mcp-headers")), { Authorization: `Bearer ${token}` });
-  });
-
   test("syncCommand is written from the terminal straight to the database", async () => {
     assert.match(await ok("config", "syncCommand", '["true"]'), /^syncCommand = \["true"\]$/);
     assert.equal(await ok("config", "syncCommand"), 'syncCommand = ["true"]');
@@ -1996,6 +1709,59 @@ describe("client", () => {
 });
 
 describe("cli", () => {
+  test("every command agents use works through the server, with no MCP tool needed", async () => {
+    await imported();
+    const item = "https://github.com/acme/web/pull/150";
+    stdin = JSON.stringify({
+      source: "github",
+      kind: "review_request",
+      url: item,
+      title: "cap exports",
+      needs_me: true,
+    });
+    const runs: string[][] = [
+      ["plate"],
+      ["ticket", "ENG-42"],
+      ["search", "banner"],
+      ["sources"],
+      ["item", "put", "--stdin"],
+      ["item", item],
+      ["ticket-new", "ENG-60", "Export retries", "--dir", "todo"],
+      ["set", "ENG-60", "status", "reading the handler", "owner", "me", "recurring", "no"],
+      ["step", "add", "ENG-60", "read the handler"],
+      ["start", "ENG-60#1"],
+      ["log", "ENG-60", "read it", "--kind", "reading"],
+      ["done", "ENG-60#1"],
+      ["wait", "ENG-60", "Mai", "https://acme.slack.com/archives/C1/p1", "--ping-after", "1d"],
+      ["attach", item, "ENG-60"],
+      ["ask", item, "Take it?"],
+      ["later", "wait 1", "--for", "2h"],
+      ["drop", "wait 1", "--why", "asked elsewhere"],
+      ["reopen", "wait 1"],
+      ["source", "mail", "--cursor", "2026-07-31T00:00:00Z"],
+      ["backup"],
+    ];
+    for (const argv of runs) await ok(...argv);
+    stdin = "the plan";
+    await ok("note-save", "ENG-60", "Plan", "--stdin");
+    assert.equal(await ok("note", "ENG-60", "Plan"), "the plan");
+    stdin = "can you look?";
+    await ok("draft", "ENG-60", "ask qa", "--stdin");
+    await ok("match", "ENG-60", "ask qa", "--ref", "https://acme.slack.com/archives/C1/p2", "--stdin");
+    assert.match(await ok("ticket", "ENG-60"), /^open rows: [1-9]/m);
+  });
+
+  test("ticket folds done steps into one line; --all lists them", async () => {
+    await imported();
+    for (const title of ["one", "two", "three"]) await ok("step", "add", "ENG-7", title);
+    await ok("done", "ENG-7#1");
+    await ok("done", "ENG-7#2");
+    const folded = await ok("ticket", "ENG-7");
+    assert.match(folded, /^steps: 2\/3\n {2}2 done, last 2026-07-31 \(--all lists them\)\n {2}3\. #3 \[ \] three\n/m);
+    assert.doesNotMatch(folded, /\[x\]/);
+    assert.match(await ok("ticket", "ENG-7", "--all"), /^steps: 2\/3\n {2}1\. #1 \[x\] one/m);
+  });
+
   test("unknown command prints usage and exits 2", async () => {
     const result = await docket("frobnicate");
     assert.equal(result.code, 2);
