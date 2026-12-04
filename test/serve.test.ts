@@ -2742,10 +2742,7 @@ describe("drop and times", () => {
     await docket(["step", "add", "ENG-7", "read the handler"]);
     await docket(["done", "ENG-7#1"]);
     const page = await (await fetch(`${server.url}/t/ENG-7?part=1`)).text();
-    assert.match(
-      page,
-      /read the handler<\/span><\/span><span class="stamps">added [^<·]+ · done [^<]+<\/span>/,
-    );
+    assert.match(page, /read the handler<\/span><\/span><span class="stamps">added [^<·]+ · done [^<]+<\/span>/);
     assert.match(
       page,
       /<span class="dim-label">dropped<\/span> · [\s\S]*?<span class="stamps">seen [^<·]+ · dropped [^<]+<\/span>/,
