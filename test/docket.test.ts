@@ -1430,6 +1430,12 @@ describe("drafts on items", () => {
     assert.equal(sql<{ n: number }>("SELECT count(*) AS n FROM draft WHERE label = 'nit'")[0]?.n, 1);
     assert.match(await draftsOf(review), /^nit \| draft \| ENG-7$/m);
     await ok("draft", "ENG-42", "nit", "--stdin", "--item", review);
+    sql(
+      "INSERT INTO draft(ticket_id, item, label, body, status, created_at, updated_at) VALUES (NULL, ?, 'nit', '', 'draft', 'x', 'x')",
+      review,
+    );
+    assert.match(await ok("drop", `${review}/nit`), /dropped/);
+    sql("DELETE FROM draft WHERE ticket_id IS NULL AND label = 'nit'");
     assert.match(
       (await docket("draft", review, "nit", "--stdin")).err,
       /2 drafts "nit" on .*: name the ticket \(.*ENG-7/,

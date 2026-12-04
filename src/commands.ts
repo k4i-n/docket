@@ -99,6 +99,8 @@ function findDraft(ctx: Ctx, owner: Owner, label: string): DraftRow | undefined 
     return one<DraftRow>(ctx.db, "SELECT * FROM draft WHERE ticket_id = ? AND label = ?", owner.ticket, label);
   }
   const rows = all<DraftRow>(ctx.db, "SELECT * FROM draft WHERE item = ? AND label = ?", owner.item, label);
+  const own = rows.find((d) => d.ticket_id === null);
+  if (own !== undefined) return own;
   if (rows.length > 1) {
     throw new DocketError(
       `${rows.length} drafts "${label}" on ${owner.item}: name the ticket (${rows.map(draftOwner).join(", ")})`,
