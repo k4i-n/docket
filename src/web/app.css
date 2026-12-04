@@ -667,7 +667,8 @@ li.leaving > :not(.rail) {
 .rows:has(> li.leaving) > .empty {
   display: none;
 }
-.rows > li.sel {
+.rows > li.sel,
+.steps > li.sel {
   background: color-mix(in srgb, var(--accent) 9%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
 }

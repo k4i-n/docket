@@ -2248,6 +2248,7 @@ export function settingsBody(
   const teams = c.slackWorkspaces.length < 2 ? null : workspacesByTeam(ctx.db);
   const shortcuts: [string, string][] = [
     ["j / k", "next / previous row"],
+    ["← / →", "move between the list and the ticket"],
     ["Enter", "open its ticket"],
     ["o", "open its link"],
     ["e", "done, answered"],

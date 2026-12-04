@@ -42,6 +42,8 @@ const UNDO = {
 let seen = null;
 const unflashed = new Set();
 let selected = null;
+let side = "list";
+let listSelected = null;
 let lastUndo = null;
 
 const NEED_ROWS = ".plate-list > li[data-key]:not(.leaving):not(.is-dim)";
@@ -986,11 +988,23 @@ function openHref(href, newTab) {
   else location.href = href;
 }
 
-function rows() {
-  const scope = app.querySelector(".pane-list .list-body") ?? app;
+function rows(pane = side) {
+  const scope =
+    (pane === "ticket" ? app.querySelector(".pane-ticket") : app.querySelector(".pane-list .list-body")) ?? app;
   return [
-    ...scope.querySelectorAll(".needs-list > li[data-key], .ticket-list > li[data-key], .log-list > li[data-open]"),
+    ...scope.querySelectorAll(
+      ".needs-list > li[data-key], .ticket-list > li[data-key], .log-list > li[data-open], .steps > li[data-key]",
+    ),
   ].filter((li) => li.checkVisibility());
+}
+
+function switchSide(to) {
+  if (to === side) return;
+  if (side === "list") listSelected = selected;
+  side = to;
+  const list = rows();
+  const back = to === "list" && listSelected ? list.find((li) => li.dataset.key === listSelected) : undefined;
+  select(back ?? list[0]);
 }
 
 function select(li) {
@@ -1178,6 +1192,11 @@ document.addEventListener("click", async (e) => {
     return;
   }
   if (e.target.closest("a, button, input, textarea, summary")) return;
+  const picked = e.target.closest(".pane-ticket li[data-key]");
+  if (picked && rows("ticket").includes(picked)) {
+    side = "ticket";
+    select(picked);
+  }
   const head = e.target.closest("li[data-fold-key]:not([data-open])");
   if (head && !e.target.closest(".n-ask, .n-more, .chip, .pill") && getSelection().isCollapsed) {
     toggleFolded(head);
@@ -1185,6 +1204,7 @@ document.addEventListener("click", async (e) => {
   }
   const row = e.target.closest(".pane-list li[data-open]");
   if (row && getSelection().isCollapsed) {
+    side = "list";
     select(row);
     navigate(row.dataset.open, "ticket");
     return;
@@ -1407,6 +1427,14 @@ document.addEventListener("keydown", (e) => {
   const typing = e.target.closest("input, textarea");
   if (typing) {
     if (e.key === "Escape") e.target.blur();
+    return;
+  }
+  if (e.key === "ArrowRight" || e.key === "l") {
+    if (app.querySelector(".pane-ticket")) switchSide("ticket");
+    return;
+  }
+  if (e.key === "ArrowLeft" || e.key === "h") {
+    switchSide("list");
     return;
   }
   const list = rows();
