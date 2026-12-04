@@ -328,7 +328,7 @@ function afterRender(first, shown) {
   const keys = needKeys();
   const section = app.querySelector("[data-needs-count]");
   badge(section ? Number(section.dataset.needsCount) : 0);
-  const listed = app.querySelector('main.split[data-tab="needs"]') !== null;
+  const listed = app.querySelector('main.split[data-tab="inbox"]') !== null;
   if (seen !== null && !first && listed) {
     const fresh = needRows().filter((li) => (!li.hidden || li.closest(".plate-list")) && !seen.has(rowKey(li)));
     for (const li of fresh) unflashed.add(rowKey(li));
@@ -348,7 +348,7 @@ let refreshAfterDrag = false;
 
 async function refresh() {
   if (app.querySelector("[data-still]")) return;
-  if (dragging) {
+  if (dragging || resizing) {
     refreshAfterDrag = true;
     return;
   }
@@ -370,7 +370,7 @@ async function refresh() {
     );
     const box = app.querySelector("[data-search-box]");
     const query = box?.value ?? "";
-    const scope = app.querySelector("[data-search-scope]")?.value;
+    const everywhere = app.querySelector("[data-search-all]")?.checked;
     const boxFocused = document.activeElement === box;
     const caret = box?.selectionStart ?? null;
     const focusKey = document.activeElement?.closest?.("[data-key]")?.dataset.key;
@@ -386,8 +386,8 @@ async function refresh() {
       if (open.has(d.dataset.key)) d.open = open.get(d.dataset.key);
     for (const li of app.querySelectorAll("li[data-fold-key]")) if (folds.has(li.dataset.foldKey)) setFolded(li, true);
     for (const e of app.querySelectorAll("[data-keep-scroll][data-key]")) e.scrollTop = scroll.get(e.dataset.key) ?? 0;
-    const newScope = app.querySelector("[data-search-scope]");
-    if (newScope && scope) newScope.value = scope;
+    const newSwitch = app.querySelector("[data-search-all]");
+    if (newSwitch && everywhere !== undefined) newSwitch.checked = everywhere;
     const newBox = app.querySelector("[data-search-box]");
     if (newBox && query !== "") {
       newBox.value = query;
@@ -570,7 +570,7 @@ async function act(button) {
     const result = await r.json().catch(() => ({}));
     if (data.after !== undefined) {
       await post(data.after, { ...data, ticket: data.value });
-      navigate(`/?${new URLSearchParams({ tab: homeState().tab || "needs", t: data.value })}`, "ticket");
+      navigate(`/?${new URLSearchParams({ tab: homeState().tab || "inbox", t: data.value })}`, "ticket");
       return;
     }
     const steps = undoSteps(name, data, result);
@@ -755,6 +755,10 @@ function hideResults() {
   if (pop) pop.hidden = true;
 }
 
+function openTicket() {
+  return app.querySelector("main.split")?.dataset.ticket ?? app.querySelector("article.tpane")?.dataset.ticket ?? null;
+}
+
 async function runSearch(q, keepActive = false) {
   const seq = ++searchSeq;
   if (q.trim() === "") {
@@ -762,9 +766,9 @@ async function runSearch(q, keepActive = false) {
     hideResults();
     return;
   }
-  const scope = app.querySelector("[data-search-scope]")?.value;
-  const ticket = app.querySelector("main.split")?.dataset.ticket;
-  const only = scope === "ticket" && ticket ? `&ticket=${encodeURIComponent(ticket)}` : "";
+  const everywhere = app.querySelector("[data-search-all]")?.checked ?? true;
+  const ticket = openTicket();
+  const only = !everywhere && ticket ? `&ticket=${encodeURIComponent(ticket)}` : "";
   const r = await api("GET", `/find?q=${encodeURIComponent(q)}${only}`).catch(() => null);
   if (!r || seq !== searchSeq) return;
   if (!keepActive) activeHit = 0;
@@ -814,7 +818,7 @@ function navigate(href, pane = showPane) {
 }
 
 function ticketHref(id) {
-  const q = new URLSearchParams({ tab: homeState().tab || "needs", t: id });
+  const q = new URLSearchParams({ tab: homeState().tab || "inbox", t: id });
   return `/?${q}`;
 }
 
@@ -960,7 +964,7 @@ document.addEventListener("click", async (e) => {
     applyPane();
     return;
   }
-  const page = e.target.closest('a[href^="/t/"], a.hit[href^="/?"]');
+  const page = e.target.closest('a[href^="/t/"], a[href^="/?"]');
   if (page && onHome() && /^\/(t\/[^/]+|\?.*)$/.test(page.getAttribute("href"))) {
     e.preventDefault();
     hideResults();
@@ -1143,6 +1147,54 @@ document.addEventListener("change", (e) => {
 
 window.addEventListener("popstate", refresh);
 
+const LIST_WIDTH = [20, 60];
+let resizing = null;
+
+function listWidth(main, x) {
+  const box = main.getBoundingClientRect();
+  const inner = box.width - 48;
+  const pct = Math.round(((x - box.left - 24) / inner) * 100);
+  return Math.min(LIST_WIDTH[1], Math.max(LIST_WIDTH[0], pct));
+}
+
+function setListWidth(main, pct) {
+  main.style.setProperty("--list", `${pct}%`);
+  main.querySelector("[data-splitter]")?.setAttribute("aria-valuenow", String(pct));
+}
+
+function saveListWidth(pct) {
+  post("config", { key: "listWidth", value: String(pct) }).catch((error) => fail(error.message));
+}
+
+document.addEventListener("pointerdown", (e) => {
+  const handle = e.target.closest?.("[data-splitter]");
+  if (!handle || e.button !== 0) return;
+  e.preventDefault();
+  handle.setPointerCapture(e.pointerId);
+  handle.classList.add("dragging");
+  document.body.classList.add("is-resizing");
+  resizing = { handle, main: handle.closest("main.split"), pct: null };
+});
+
+document.addEventListener("pointermove", (e) => {
+  if (!resizing) return;
+  resizing.pct = listWidth(resizing.main, e.clientX);
+  setListWidth(resizing.main, resizing.pct);
+});
+
+document.addEventListener("pointerup", () => {
+  if (!resizing) return;
+  const { handle, pct } = resizing;
+  resizing = null;
+  handle.classList.remove("dragging");
+  document.body.classList.remove("is-resizing");
+  if (pct !== null) saveListWidth(pct);
+  if (refreshAfterDrag) {
+    refreshAfterDrag = false;
+    refresh();
+  }
+});
+
 document.addEventListener("input", (e) => {
   const el = e.target.closest("[data-config-slider]");
   if (!el) return;
@@ -1164,6 +1216,13 @@ document.addEventListener("change", (e) => {
   saveConfig(el.dataset.configInput, value, el);
 });
 
+document.addEventListener("change", (e) => {
+  if (!e.target.matches("[data-search-all]")) return;
+  const box = app.querySelector("[data-search-box]");
+  if (box?.value.trim()) runSearch(box.value);
+  box?.focus();
+});
+
 document.addEventListener("input", (e) => {
   if (!e.target.matches("[data-search-box]")) return;
   clearTimeout(searchTimer);
@@ -1178,6 +1237,15 @@ document.addEventListener("focusin", (e) => {
 document.addEventListener("keydown", (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (document.querySelector("dialog[open]")) return;
+  if (e.target.matches?.("[data-splitter]") && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+    e.preventDefault();
+    const main = e.target.closest("main.split");
+    const now = Number(e.target.getAttribute("aria-valuenow"));
+    const pct = Math.min(LIST_WIDTH[1], Math.max(LIST_WIDTH[0], now + (e.key === "ArrowLeft" ? -2 : 2)));
+    setListWidth(main, pct);
+    saveListWidth(pct);
+    return;
+  }
   if (e.target.matches?.("[data-search-box]")) {
     searchKey(e);
     return;
@@ -1217,8 +1285,8 @@ document.addEventListener("keydown", (e) => {
   } else if (e.key === "/" || e.key === ".") {
     const box = app.querySelector("[data-search-box]");
     if (!box) return;
-    const scope = app.querySelector("[data-search-scope]");
-    if (scope) scope.value = e.key === "." && app.querySelector("main.split")?.dataset.ticket ? "ticket" : "all";
+    const all = app.querySelector("[data-search-all]");
+    if (all) all.checked = e.key === "/" || !openTicket();
     box.focus();
     box.select();
   } else if (e.key === "Escape") {

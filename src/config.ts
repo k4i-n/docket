@@ -52,6 +52,7 @@ export type Config = {
   backupDir: string;
   backupKeep: number;
   laterHour: number;
+  listWidth: number;
   recordActions: string[];
 };
 
@@ -153,6 +154,8 @@ export function moveRepoTerms(db: DatabaseSync, key: GithubQueryKey, now: Date):
 export const RETIRED_KEYS = ["layout", "hiddenBlocks"];
 export const RETIRED_TEXT = "ignored: the dashboard layout is fixed";
 
+export const LIST_WIDTH = [20, 60] as const;
+
 export const MAX_ASK = 200;
 export const REVIEW_ASK = "Review this?";
 
@@ -225,6 +228,7 @@ export const DEFAULTS: Config = {
   backupDir: "",
   backupKeep: 14,
   laterHour: 9,
+  listWidth: 30,
   recordActions: [
     "\\bgit\\s+push\\b",
     "\\bgh\\s+pr\\s+(create|merge|comment|review|close|edit)\\b",
@@ -319,6 +323,12 @@ function semanticError(key: Key, value: unknown): string | undefined {
   }
   if (key === "judgePrompt" && String(value).trim() === "") {
     return "judgePrompt holds the rules for what is worth a ping";
+  }
+  if (
+    key === "listWidth" &&
+    !(Number.isInteger(value) && Number(value) >= LIST_WIDTH[0] && Number(value) <= LIST_WIDTH[1])
+  ) {
+    return `listWidth is the list's share of the page in percent, from ${LIST_WIDTH[0]} to ${LIST_WIDTH[1]}`;
   }
   if (key === "laterHour" && !(Number.isInteger(value) && Number(value) >= 0 && Number(value) <= 23)) {
     return "laterHour is an hour from 0 to 23";

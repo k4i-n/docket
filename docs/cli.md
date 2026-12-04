@@ -125,6 +125,7 @@ Config lives in the database. `docket config` lists every key with its value:
 | `slackGroupChannels` | `[]` | the only Slack channels where a mention of a user group you are in is pulled; empty pulls none; same form as `slackAlertChannels` |
 | `slackWatchChannels` | `[]` | Slack channels whose every new message from others needs you (Reply), with or without a mention; same form as `slackAlertChannels` |
 | `laterHour` | `9` | the hour "later until tomorrow" means |
+| `listWidth` | `30` | the dashboard list's share of the page in percent, 20 to 60; dragging the line between list and ticket sets it |
 | `recordActions` | `git push`, `gh pr create\|merge\|comment\|review\|close\|edit`, `gh issue create\|comment\|close\|edit` | regular expressions for shell commands a session must record in docket before it stops, and whose printed PR the PostToolUse hook links to the ticket on the current branch; `[]` switches the Stop hook off |
 | `awayPing` | `false` | page a webhook while you are away when someone is blocked on you or an incident is happening (see Dashboard) |
 | `awayAfter` | `"10m"` | idle time that counts as away, 1m to 60m; a locked screen is away at once |

@@ -651,7 +651,7 @@ export function serve(options: ServeOptions): Promise<Server> {
           remembered = homeCookie(q);
           const item = Number(q.get("item") ?? "");
           body = indexBody(c, live(c), {
-            tab: q.get("tab") ?? (q.has("day") ? "log" : "needs"),
+            tab: q.get("tab") ?? (q.has("day") ? "log" : "inbox"),
             ticket: q.get("t"),
             item: Number.isInteger(item) && item > 0 ? item : null,
             day: q.get("day"),

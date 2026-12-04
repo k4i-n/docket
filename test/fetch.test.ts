@@ -2324,7 +2324,7 @@ describe("script sources", () => {
     assert.match(await fails("fetch", "inc"), /no source inc to fetch/);
   });
 
-  test("a script source's items show under Needs me and on the plate, and it takes no section", async () => {
+  test("a script source's items show under Inbox and on the plate, and it takes no section", async () => {
     await docket("source", "add", "oncall", "--every", "5m", "--", "oncall-items");
     answers["oncall-items"] = () => ({
       code: 0,
