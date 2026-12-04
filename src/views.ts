@@ -104,6 +104,7 @@ type Need = {
   later: Later | null;
   drop?: Data;
   attach?: Data;
+  question?: string;
   text?: string;
   stamps?: string;
   showStamps?: true;
@@ -552,10 +553,11 @@ function needs(ctx: Ctx, tickets: Ticket[]): Need[] {
         text: t.gate ?? "",
         fold: true,
         sub: line(ctx, t.title ?? "", 80),
-        ask: askChips("", [
+        question: askChips("", [
           answerChip("Yes", { act: "gate", ticket: t.id, answer: "yes" }, "y"),
           answerChip("No", { act: "gate", ticket: t.id, answer: "no" }, "n"),
         ]),
+        ask: "",
         ticket: t.id,
         id: { shown: null, token: `gate ${t.id}` },
         href: page,
@@ -666,10 +668,11 @@ function matchNeed(ctx: Ctx, d: DraftRow): Need {
     fold: true,
     sub: pr === null ? "" : `“${text}”`,
     ...(pr === null ? { oneLine: "" } : {}),
-    ask: askChips(`Your draft ${line(ctx, d.label)}${esc(where)}?${verdictClash(d)}`, [
+    question: askChips(`Your draft ${line(ctx, d.label)}${esc(where)}?${verdictClash(d)}`, [
       answerChip("Yes", { ...proposal, answer: "yes" }, "y"),
       answerChip("No", { ...proposal, answer: "no" }, "n"),
     ]),
+    ask: "",
     ticket: d.ticket_id,
     href: d.match_ref,
     dim: null,
@@ -731,7 +734,8 @@ function itemNeed(ctx: Ctx, i: ItemRow): Need {
     ...(oneLine ? { oneLine: sourceText([...source, ...drafts.map((d) => `draft ${d.label}`)]) } : {}),
     ...threadText(ctx, i),
     ...draftMore(ctx, drafts, true),
-    ask: itemAsk(ctx, i) + draftChips(ctx, drafts, !oneLine, sendable === undefined),
+    question: itemAsk(ctx, i),
+    ask: draftChips(ctx, drafts, !oneLine, sendable === undefined),
     ticket: i.ticket_id,
     href: url,
     dim,
@@ -809,12 +813,15 @@ function needRow(ctx: Ctx, n: Need, pinned: boolean, showVerb: boolean | "inline
   const hover = n.oneLine ? ` title="${esc(n.oneLine)}"` : "";
   const shownStamps = n.showStamps === true ? stampSpan(n.stamps ?? "") : "";
   const subText = [dimLabel, n.sub, shownStamps].filter((part) => part !== "").join(" · ");
-  const subBody = n.id?.shown
-    ? `<span class="sub-text">${subText}</span><span class="row-id">${esc(n.id.shown)}</span>`
-    : subText;
+  const question = n.question ?? "";
+  const subBody =
+    n.id?.shown || question !== ""
+      ? `<span class="sub-text">${subText}</span>${n.id?.shown ? `<span class="row-id">${esc(n.id.shown)}</span>` : ""}${question}`
+      : subText;
   const sub = oneLine ? "" : `<span class="need-sub">${subBody}</span>`;
   const main = `<span class="need-main"${hover}><span class="need-line">${pin}${verb}${n.title}${oneLine ? dimLabel + shownStamps : ""}</span>${sub}</span>`;
-  const ask = n.ask === "" ? "" : `<div class="n-ask">${n.ask}</div>`;
+  const asks = oneLine ? question + n.ask : n.ask;
+  const ask = asks === "" ? "" : `<div class="n-ask">${asks}</div>`;
   const body = n.body === undefined ? "" : `<div class="n-body md">${markdown(ctx, n.body)}</div>`;
   const more = folds && body + (n.drafts ?? "") !== "" ? `<div class="n-more">${body}${n.drafts ?? ""}</div>` : "";
   const ws = n.ws === undefined ? "" : ` data-ws="${esc(n.ws)}"`;

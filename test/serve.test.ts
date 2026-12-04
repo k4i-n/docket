@@ -1114,7 +1114,7 @@ describe("serve", () => {
     assert.match(html, /<span class="need-title">use <code>retry_after<\/code> or <strong>backoff<\/strong>\?<\/span>/);
     assert.match(
       html,
-      /data-fold-key="nfold-l-gate-ENG-7">\s*<button type="button" class="n-caret" data-fold-toggle aria-expanded="false"[^>]*><svg[^>]*>[\s\S]*?<\/svg><\/button>\s*<span class="need-main"><span class="need-line"><span class="verb verb-inline">Approve\?<\/span><span class="need-title">use <code>retry_after[\s\S]*?<\/span><\/span><span class="need-sub"><a class="tid" href="\/t\/ENG-7" title="ENG-7">ENG-7<\/a> · [^<]*<\/span><\/span>/,
+      /data-fold-key="nfold-l-gate-ENG-7">\s*<button type="button" class="n-caret" data-fold-toggle aria-expanded="false"[^>]*><svg[^>]*>[\s\S]*?<\/svg><\/button>\s*<span class="need-main"><span class="need-line"><span class="verb verb-inline">Approve\?<\/span><span class="need-title">use <code>retry_after[\s\S]*?<\/span><\/span><span class="need-sub"><span class="sub-text"><a class="tid" href="\/t\/ENG-7" title="ENG-7">ENG-7<\/a> · [^<]*<\/span><span class="ask"><button[^>]*data-act="gate"[^>]*data-answer="yes"[\s\S]*?<\/span><\/span><\/span>/,
     );
     const page = await (await fetch(`${server.url}/t/ENG-7?part=1`)).text();
     assert.match(

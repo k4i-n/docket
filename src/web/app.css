@@ -484,8 +484,9 @@ a.need-title:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.need-sub:has(.row-id) {
+.need-sub:has(.row-id, .ask) {
   display: flex;
+  align-items: center;
   gap: 6px;
 }
 .sub-text {
@@ -608,6 +609,11 @@ a.need-title:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.need-sub > .ask {
+  flex: none;
+  max-width: 60%;
+  margin: -4px 0 -4px auto;
 }
 .pinmark {
   display: inline-flex;
