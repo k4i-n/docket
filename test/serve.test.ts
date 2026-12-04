@@ -1946,6 +1946,11 @@ describe("send later", () => {
     assert.match(reply, /data-act="sent" data-ticket="ENG-7" data-label="due now"/);
     assert.match(reply, /data-act="draft-later" data-ticket="ENG-7" data-label="due now" data-for="tomorrow"/);
     assert.match(reply, /<li data-open="[^"]*" class="need tone-teal" data-key="l-send-ENG-7-due now"/);
+    assert.equal((await call("PUT", `/pins/${encodeURIComponent("send-ENG-7-due now")}`, { on: true })).status, 200);
+    assert.match(
+      verbRows(await (await fetch(`${server.url}/?part=1`)).text(), "Send"),
+      /class="need tone-teal pinned"/,
+    );
     assert.doesNotMatch(listBody(html), /for later/);
     const items = async () =>
       /<section class="items-sec">[\s\S]*?<\/section>/.exec(
