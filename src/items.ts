@@ -4,7 +4,7 @@ import { type Config, type GithubQueryKey, githubQuery, MAX_ASK, REVIEW_ASK, rep
 import { all, type DraftRow, draftOwner, getTicket, type ItemRow, one, type ReplyRow, transaction } from "./db.ts";
 import { recurringTicket } from "./recurring.ts";
 import { SOURCE_NAME } from "./sources.ts";
-import { cut, DocketError, githubRef, laterTime, linkKind, linkSource, nowIso, nowTs } from "./util.ts";
+import { cut, DocketError, githubName, githubRef, laterTime, linkKind, linkSource, nowIso, nowTs } from "./util.ts";
 
 export const ITEM_KINDS = [
   "pr",
@@ -74,8 +74,13 @@ export function itemByRef(db: DatabaseSync, ref: string): ItemRow | undefined {
 
 const GITHUB_REF = /^([\w.-]+\/[\w.-]+)#(\d+)$/;
 
+export function itemName(i: Pick<ItemRow, "title" | "url" | "ref">): string {
+  return i.title ?? githubName(i.url ?? i.ref) ?? i.url ?? i.ref;
+}
+
 export function itemLabel(i: Pick<ItemRow, "title" | "url" | "ref">, max: number): string {
-  const title = cut(i.title ?? i.url ?? i.ref, max);
+  if (i.title === null) return cut(itemName(i), max);
+  const title = cut(i.title, max);
   const ref = githubRef(i.url);
   return ref === null ? title : `${ref} ${title}`;
 }
@@ -113,8 +118,8 @@ export const KIND_NAME: Record<string, string> = {
   other: "Link",
 };
 
-function describe(i: { kind: string; title: string | null; ref: string }): string {
-  return `${KIND_NAME[i.kind] ?? i.kind} ${cut(i.title ?? i.ref, 120)}`;
+function describe(i: Pick<ItemRow, "kind" | "title" | "url" | "ref">): string {
+  return `${KIND_NAME[i.kind] ?? i.kind} ${cut(itemName(i), 120)}`;
 }
 
 function event(ctx: Ctx, ticketId: string, text: string, ref: string): void {
@@ -663,7 +668,7 @@ export function show(ctx: Ctx, key: string): Result {
   ].filter((p) => p !== null);
   const lines = [
     head,
-    i.title ?? i.ref,
+    itemName(i),
     ...(i.url === null ? [] : [i.url]),
     facts.join(" · "),
     ...(i.detail === null ? [] : [`detail: ${i.detail}`]),
@@ -698,6 +703,8 @@ export function itemLine(i: ItemRow): string {
     .join(" | ");
 }
 
+const LINK_TITLE = 200;
+
 export type LinkOptions = { kind: string | null; title: string | null };
 
 export function link(ctx: Ctx, id: string, url: string, options: LinkOptions): Result {
@@ -714,7 +721,7 @@ export function link(ctx: Ctx, id: string, url: string, options: LinkOptions): R
       source,
       ref: url,
       kind,
-      title: options.title,
+      title: existing?.title ?? (options.title === null ? null : cut(options.title, LINK_TITLE)),
       url,
       state: null,
       author: null,

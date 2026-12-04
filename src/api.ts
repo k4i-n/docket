@@ -125,7 +125,7 @@ function logLine(ctx: Ctx, id: string, a: Args): Result {
   const linkKind = kind !== null && LINK_KINDS.includes(kind) ? kind : null;
   const lineKind = kind !== null && linkKind === null ? kind : kind === "pr" ? "pr" : "log";
   return transaction(ctx.db, () => {
-    const linked = url === null ? null : items.link(ctx, id, url, { kind: linkKind, title: null });
+    const linked = url === null ? null : items.link(ctx, id, url, { kind: linkKind, title: text });
     if (text === null) return linked as Result;
     const line = commands.log(ctx, id, text, {
       kind: lineKind,

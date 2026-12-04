@@ -24,7 +24,7 @@ import {
 } from "./db.ts";
 import * as files from "./files.ts";
 import { span } from "./horizon.ts";
-import { itemByGithubRef, itemLabel, prBodyTitle } from "./items.ts";
+import { itemByGithubRef, itemLabel, itemName, prBodyTitle } from "./items.ts";
 import { fileTitle } from "./parse.ts";
 import { listSteps, places, progress, stepLine } from "./steps.ts";
 import { cut, DocketError, nowIso, nowTs, pastTime, sendTime, today } from "./util.ts";
@@ -161,7 +161,7 @@ export type TicketOptions = { log?: number; full?: boolean; all?: boolean; draft
 function itemRowLine(ctx: Ctx, i: ItemRow): string {
   const snoozed = i.snoozed_until !== null && i.snoozed_until > nowIso(ctx.now);
   const state = [i.state, i.needs_me === 1 ? "needs you" : null, snoozed ? "snoozed" : null].filter(Boolean);
-  return `item ${i.id}  ${cut(i.title ?? i.url ?? i.ref, 100)}${state.length > 0 ? ` · ${state.join(" · ")}` : ""}`;
+  return `item ${i.id}  ${cut(itemName(i), 100)}${state.length > 0 ? ` · ${state.join(" · ")}` : ""}`;
 }
 
 function waitRowLine(ctx: Ctx, w: WaitRow): string {
