@@ -383,7 +383,7 @@ describe("serve", () => {
   test("settings show the database and save config through the same checks as the CLI", async () => {
     const html = await (await fetch(`${server.url}/settings`)).text();
     assert.ok(html.includes(dbFile));
-    assert.match(html, /Schema<\/span><div class="set-control">v41/);
+    assert.match(html, /Schema<\/span><div class="set-control">v42/);
     const titles = [...html.matchAll(/<h2><button type="button" class="fold" data-fold="([^"]+)"/g)].map((m) => m[1]);
     assert.deepEqual(titles, ["Sources", "Agent", "Away", "Database", "Behavior", "Dashboard", "Keyboard"]);
     assert.equal(html.match(/<div class="col">/g)?.length, 1);
@@ -1182,7 +1182,7 @@ describe("serve", () => {
     assert.equal((await setConfigKey("progressStyle", '"pie"')).status, 400);
   });
 
-  test("layout and hiddenBlocks are refused as ignored, and stored ones are listed as ignored", async () => {
+  test("layout and hiddenBlocks are refused: the dashboard layout is fixed", async () => {
     for (const [key, value] of [
       ["layout", '{"top":["overview"],"left":["activity"],"right":[]}'],
       ["hiddenBlocks", '["activity"]'],
@@ -1198,23 +1198,11 @@ describe("serve", () => {
         now: () => new Date(),
       };
       assert.equal(await run(["config", key, value], io), 1);
-      assert.equal(err, `${key} is ignored: the dashboard layout is fixed`);
+      assert.equal(err, `${key} is gone: the dashboard layout is fixed`);
       const api = await setConfigKey(key, value);
       assert.equal(api.status, 400);
-      assert.match(await api.text(), new RegExp(`${key} is ignored: the dashboard layout is fixed`));
+      assert.match(await api.text(), new RegExp(`${key} is gone: the dashboard layout is fixed`));
     }
-    const db = new DatabaseSync(dbFile);
-    db.prepare("INSERT INTO config(key, value) VALUES ('layout', '{}'), ('hiddenBlocks', '[]')").run();
-    db.close();
-    const listed = await docket(["config"]);
-    assert.match(
-      listed,
-      /\nhiddenBlocks ignored: the dashboard layout is fixed\nlayout ignored: the dashboard layout is fixed$/,
-    );
-    assert.doesNotMatch(listed, /^(layout|hiddenBlocks) = /m);
-    assert.equal((await fetch(`${server.url}/?part=1`)).status, 200);
-    const settings = await (await fetch(`${server.url}/settings?part=1`)).text();
-    assert.doesNotMatch(settings, /hiddenBlocks|data-config="layout"|>Blocks<|>Layout</);
   });
 
   test("pages carry the Docket name and logo", async () => {

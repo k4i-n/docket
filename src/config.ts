@@ -151,8 +151,7 @@ export function moveRepoTerms(db: DatabaseSync, key: GithubQueryKey, now: Date):
   return moved;
 }
 
-export const RETIRED_KEYS = ["layout", "hiddenBlocks"];
-export const RETIRED_TEXT = "ignored: the dashboard layout is fixed";
+const RETIRED_KEYS = ["layout", "hiddenBlocks"];
 
 export const LIST_WIDTH = [20, 60] as const;
 
@@ -375,7 +374,7 @@ export function loadConfig(db: DatabaseSync): Config {
 }
 
 export function setConfig(db: DatabaseSync, key: string, raw: string, now: Date): void {
-  if (RETIRED_KEYS.includes(key)) throw new DocketError(`${key} is ${RETIRED_TEXT}`);
+  if (RETIRED_KEYS.includes(key)) throw new DocketError(`${key} is gone: the dashboard layout is fixed`);
   if (!isKey(key)) throw new DocketError(`unknown config key ${key} (${Object.keys(DEFAULTS).join(", ")})`);
   let value: unknown;
   try {

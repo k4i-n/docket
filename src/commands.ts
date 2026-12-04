@@ -1,6 +1,6 @@
 import { basename } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { type Config, DEFAULTS, loadConfig, RETIRED_KEYS, RETIRED_TEXT, setConfig } from "./config.ts";
+import { type Config, DEFAULTS, loadConfig, setConfig } from "./config.ts";
 import {
   all,
   type CommentRow,
@@ -1265,12 +1265,7 @@ export function config(ctx: Ctx, key: string | undefined, value: string | undefi
   const current = ctx.config;
   if (key === undefined) {
     const lines = Object.entries(current).map(([k, v]) => `${k} = ${JSON.stringify(v)}`);
-    const retired = all<{ key: string }>(
-      ctx.db,
-      `SELECT key FROM config WHERE key IN (${RETIRED_KEYS.map(() => "?").join(", ")}) ORDER BY key`,
-      ...RETIRED_KEYS,
-    ).map((r) => `${r.key} ${RETIRED_TEXT}`);
-    return { text: [...lines, ...retired].join("\n"), json: current };
+    return { text: lines.join("\n"), json: current };
   }
   if (!Object.hasOwn(DEFAULTS, key)) {
     throw new DocketError(`unknown config key ${key} (${Object.keys(DEFAULTS).join(", ")})`);

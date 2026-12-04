@@ -1324,7 +1324,7 @@ describe("db", () => {
     db.close();
     assert.throws(
       () => serve({ dbPath: dbFile, port: 0, now: () => now, env: {}, fetchers: [] }),
-      /has schema v1, this docket needs v41: move the file aside and re-import/,
+      /has schema v1, this docket needs v42: move the file aside and re-import/,
     );
     server = await serve({ dbPath: join(dir, "other.db"), port: 0, now: () => now, env: {}, fetchers: [] });
   });
@@ -1338,6 +1338,7 @@ describe("schema upgrade", () => {
     db.exec(
       "ALTER TABLE ticket ADD COLUMN prs TEXT; ALTER TABLE ticket ADD COLUMN decide TEXT; ALTER TABLE draft DROP COLUMN send_at; DROP TABLE script_source; ALTER TABLE ticket DROP COLUMN position; ALTER TABLE item DROP COLUMN ignored; ALTER TABLE source DROP COLUMN warning; ALTER TABLE item DROP COLUMN detached; ALTER TABLE item DROP COLUMN judged_at; ALTER TABLE item DROP COLUMN away_ping; ALTER TABLE item DROP COLUMN away_why; ALTER TABLE item DROP COLUMN body; ALTER TABLE item DROP COLUMN detail; DROP INDEX draft_item; DROP INDEX draft_item_label; ALTER TABLE draft DROP COLUMN item; ALTER TABLE draft DROP COLUMN closed_item; ALTER TABLE draft DROP COLUMN match_no; ALTER TABLE item DROP COLUMN ask; ALTER TABLE item DROP COLUMN ask_answer; ALTER TABLE item DROP COLUMN ask_at; ALTER TABLE draft DROP COLUMN verdict; ALTER TABLE draft DROP COLUMN match_verdict; DROP TABLE draft_comment; ALTER TABLE draft DROP COLUMN internal; ALTER TABLE item DROP COLUMN avatar; DROP TABLE IF EXISTS plan_line; ALTER TABLE wait DROP COLUMN reopened_at; ALTER TABLE wait DROP COLUMN pinged_at; ALTER TABLE item DROP COLUMN snoozed_until; ALTER TABLE draft DROP COLUMN match_text; ALTER TABLE draft DROP COLUMN match_ref; DROP TABLE step; DROP TABLE pin; UPDATE meta SET value = '2' WHERE key = 'schema_version'",
     );
+    db.prepare("INSERT INTO config(key, value) VALUES ('layout', '{}'), ('hiddenBlocks', '[]')").run();
     db.close();
     server = await serve({ dbPath: dbFile, port: 0, now: () => now, env: {}, fetchers: [] });
     assert.equal(
@@ -1353,6 +1354,10 @@ describe("schema upgrade", () => {
         .map((row) => `${row.tbl}.${row.col}`);
     const upgraded = new DatabaseSync(dbFile);
     assert.deepEqual(columns(upgraded), columns(openDb(":memory:")));
+    assert.equal(
+      upgraded.prepare("SELECT count(*) AS n FROM config WHERE key IN ('layout', 'hiddenBlocks')").get()?.n,
+      0,
+    );
     upgraded.close();
     assert.equal(
       sql<{ n: number }>("SELECT count(*) AS n FROM draft WHERE item IS NOT NULL OR internal != 0")[0]?.n,

@@ -4,7 +4,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { DEFAULTS, REVIEW_ASK, WORKSPACE } from "./config.ts";
 import { DocketError, nowIso, nowTs } from "./util.ts";
 
-export const SCHEMA_VERSION = "41";
+export const SCHEMA_VERSION = "42";
 
 export type Ticket = {
   id: string;
@@ -398,6 +398,7 @@ DELETE FROM meta WHERE key IN ('brief_at', 'brief_event') OR key LIKE 'look:%';`
         hasColumn(db, "script_source", "section") ? "ALTER TABLE script_source DROP COLUMN section;" : "",
       ].join("\n"),
   },
+  "41": { to: "42", sql: "DELETE FROM config WHERE key IN ('layout', 'hiddenBlocks');" },
 };
 
 function hasColumn(db: DatabaseSync, table: string, column: string): boolean {
