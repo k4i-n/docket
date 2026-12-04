@@ -87,6 +87,9 @@
 .tone-grey {
   --tone: var(--grey);
 }
+.tone-accent {
+  --tone: var(--accent);
+}
 .tone-text-amber {
   color: var(--amber);
 }
@@ -1343,11 +1346,6 @@ button.busy::after {
   min-width: 0;
   display: flex;
   flex-direction: column;
-}
-.s-id {
-  color: var(--muted);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
 }
 .s-desc {
   color: var(--muted);
@@ -2661,46 +2659,7 @@ kbd {
   white-space: nowrap;
   pointer-events: none;
 }
-.bars .plot {
-  display: flex;
-  align-items: flex-end;
-  gap: 2px;
-}
-.bars .plot > span {
-  position: relative;
-  flex: 1;
-  display: flex;
-  flex-direction: column-reverse;
-  height: 100%;
-  min-width: 0;
-}
-.bars .plot > span > i {
-  display: block;
-  background: var(--tone);
-  opacity: 0.85;
-}
-.bars .plot > span > i:last-child {
-  border-radius: 2px 2px 0 0;
-}
-.bars .plot > span:hover > i {
-  opacity: 1;
-}
-.bars .plot > span:hover::after {
-  content: attr(data-tip);
-  position: absolute;
-  bottom: calc(100% + 4px);
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 4;
-  padding: 2px 8px;
-  border-radius: 6px;
-  background: var(--text);
-  color: var(--panel);
-  font-size: 11.5px;
-  white-space: nowrap;
-  pointer-events: none;
-}
-.stuck-list {
+.stale-list {
   display: grid;
   gap: 3px;
   margin: 0;
@@ -2708,20 +2667,20 @@ kbd {
   list-style: none;
   font-size: 12px;
 }
-.stuck-list li,
-.stuck-list a {
+.stale-list li,
+.stale-list a {
   display: flex;
   justify-content: space-between;
   gap: 8px;
   color: var(--text);
 }
-.stuck-list li > a {
+.stale-list li > a {
   flex: 1;
 }
-.stuck-label {
+.stale-label {
   color: var(--muted);
 }
-.stuck-list .is-zero {
+.stale-list .is-zero {
   opacity: 0.55;
 }
 .hero.is-clear {
@@ -2753,17 +2712,31 @@ kbd {
 }
 /* overview */
 
-.lines .line-a,
-.lines .line-b {
+.lines polyline {
   fill: none;
+  stroke: var(--tone);
   stroke-width: 2;
   stroke-linejoin: round;
 }
-.lines .line-a {
-  stroke: var(--orange);
+.lines .shade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(color-mix(in srgb, var(--tone) 40%, transparent), transparent);
+  pointer-events: none;
 }
-.lines .line-b {
-  stroke: var(--green);
+.lines .hits > span > i {
+  display: none;
+  position: absolute;
+  left: 50%;
+  width: 7px;
+  height: 7px;
+  margin: -3.5px 0 0 -3.5px;
+  border-radius: 50%;
+  background: var(--tone);
+  box-shadow: 0 0 0 2px var(--panel);
+}
+.lines .hits > span:hover > i {
+  display: block;
 }
 
 .seg button.has-icon {

@@ -54,7 +54,7 @@ Also: later: 1 dated step (all: true)
 
 ## Dashboard
 
-`docket serve` also serves a live dashboard on `http://127.0.0.1:7420`. On top, the Overview: what needs you as a circle by kind, what came in against what you handled, what is stuck, and what you did per day. Below it, a list on the left (Inbox, Tickets, Recurring, PRs, Log) and the open ticket on the right, with its status, steps, items, notes, files and log; drag the line between them to resize. Search sits in the header, across everything or only the open ticket. Any write from the CLI or an agent shows within a second. Light and dark themes follow the system, or the choice in Settings:
+`docket serve` also serves a live dashboard on `http://127.0.0.1:7420`. On top, the Overview: what needs you as a circle by kind, what is stale, what arrived against what you cleared, and what you did on each day you did something. Below it, a list on the left (Inbox, Tickets, Recurring, PRs, Log) and the open ticket on the right, with its status, steps, items, notes, files and log; drag the line between them to resize. Search sits in the header, across everything or only the open ticket. Any write from the CLI or an agent shows within a second. Light and dark themes follow the system, or the choice in Settings:
 
 ![Dashboard in the dark theme](docs/images/dashboard-dark.png)
 

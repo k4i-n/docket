@@ -1137,7 +1137,7 @@ describe("serve", () => {
     assert.match(await list("log"), /<li class="event" data-key="ev-\d+" data-open="\/\?tab=log&amp;t=ENG-7">/);
   });
 
-  test("the overview sits above the two panes: the inbox with the oldest, in and out, stuck, handled per day", async () => {
+  test("the overview sits above the two panes: the inbox with the oldest, stale, throughput, handled on the days with any", async () => {
     await askGate();
     await docket(["step", "add", "ENG-42", "write the migration"]);
     await docket(["step", "add", "ENG-42", "ship it"]);
@@ -1150,18 +1150,20 @@ describe("serve", () => {
       /<span class="tile-title">Inbox<\/span>[\s\S]*?<div class="donut"[^>]*><svg[\s\S]*?<\/svg><span class="donut-n">2<\/span>/,
     );
     assert.match(top, /<a class="tile-note" href="\/\?tab=inbox&amp;t=ENG-\d+&amp;row=[^"]+">oldest /);
-    assert.match(top, /<span class="tile-title">In \/ out<\/span>[\s\S]*?class="line-a"/);
     assert.match(
       top,
-      /<span class="tile-title">Stuck<\/span><\/div><div class="hero(?: is-clear)?">\d+<\/div><ul class="stuck-list">/,
+      /<span class="tile-title">Inbox<\/span>[\s\S]*?<span class="tile-title">Stale<\/span><\/div><div class="hero(?: is-clear)?">\d+<\/div><ul class="stale-list">[\s\S]*?<span class="tile-title">Throughput<\/span>[\s\S]*?class="tone-orange" points=/,
     );
-    assert.match(top, /<span class="tile-title">Handled<\/span><\/div><div class="hero">1<\/div>/);
-    assert.match(top, /data-tip="[^"]*Steps 1"/);
-    const bars = (text: string) =>
-      /<div class="area bars"><div class="plot">((?:<span[^>]*>.*?<\/span>)*)/.exec(text)?.[1]?.match(/<span/g)?.length;
-    assert.equal(bars(top), 14);
+    const handledTile = /<span class="tile-title">Handled<\/span>[\s\S]*$/.exec(top)?.[0] ?? "";
+    assert.match(handledTile, /^<span class="tile-title">Handled<\/span><\/div><div class="hero">1<\/div>/);
+    const tips = (text: string) => [...text.matchAll(/<span data-tip="([^"]*)">/g)].map((m) => m[1]);
+    assert.equal(tips(handledTile).length, 1);
+    assert.match(tips(handledTile)[0] ?? "", /^\d\d-\d\d · All 1 · Steps 1$/);
+    assert.match(handledTile, /<span>today<\/span><\/div><\/div>/);
+    const flowTips = (text: string) => tips(/Throughput[\s\S]*?<span class="tile-title">Handled/.exec(text)?.[0] ?? "");
+    assert.equal(flowTips(top).length, 14);
     assert.equal((await setConfigKey("horizon", '"7d"')).status, 200);
-    assert.equal(bars(await (await fetch(`${server.url}/?part=1`)).text()), 7);
+    assert.equal(flowTips(await (await fetch(`${server.url}/?part=1`)).text()).length, 7);
     assert.equal((await setConfigKey("horizon", '"9d"')).status, 400);
   });
 
@@ -2740,10 +2742,7 @@ describe("drop and times", () => {
     await docket(["step", "add", "ENG-7", "read the handler"]);
     await docket(["done", "ENG-7#1"]);
     const page = await (await fetch(`${server.url}/t/ENG-7?part=1`)).text();
-    assert.match(
-      page,
-      /read the handler <span class="s-id">#1<\/span><\/span><\/span><span class="stamps">added [^<·]+ · done [^<]+<\/span>/,
-    );
+    assert.match(page, /read the handler<\/span><\/span><span class="stamps">added [^<·]+ · done [^<]+<\/span>/);
     assert.match(
       page,
       /<span class="dim-label">dropped<\/span> · [\s\S]*?<span class="stamps">seen [^<·]+ · dropped [^<]+<\/span>/,

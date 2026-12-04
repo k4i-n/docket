@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bars, donut, lines, percent, ring } from "../src/charts.ts";
+import { donut, lines, percent, ring } from "../src/charts.ts";
 
 test("progress shapes draw no arc at zero and turn complete at 100", () => {
   assert.equal(percent(0, 0), 0);
@@ -34,34 +34,25 @@ test("donut splits the circle by value, leaves out empty kinds and shows the tot
   assert.match(donut([], 0, 96, 12), /class="donut is-empty"/);
 });
 
-test("bars stack each kind in a column scaled to the busiest one, with a tip per column", () => {
-  const html = bars([
-    { label: "08-05", parts: [{ label: "Steps", tone: "blue", n: 0 }] },
-    {
-      label: "08-06",
-      parts: [
-        { label: "Steps", tone: "blue", n: 3 },
-        { label: "Replies", tone: "teal", n: 1 },
-      ],
-    },
-  ]);
-  assert.deepEqual(
-    [...html.matchAll(/data-tip="([^"]+)"/g)].map((m) => m[1]),
-    ["08-05 · none", "08-06 · Steps 3 · Replies 1"],
-  );
-  assert.match(html, /<i class="tone-blue" style="height:75%"><\/i><i class="tone-teal" style="height:25%"><\/i>/);
-});
-
-test("lines draw two series on one scale, a flat line for one point", () => {
+test("lines draw each series on one scale with a tip and a dot per point, a flat line for one point", () => {
   const html = lines(
     [
-      { label: "08-05", a: 0, b: 4 },
-      { label: "08-06", a: 2, b: 0 },
+      { label: "08-05", values: [0, 4], tip: "08-05 · in 0 · out 4" },
+      { label: "08-06", values: [2, 0], tip: "08-06 · in 2 · out 0" },
     ],
-    ["in", "out"],
+    ["orange", "green"],
+    "today",
   );
-  assert.match(html, /class="line-a" points="0,95 100,52.5"/);
-  assert.match(html, /class="line-b" points="0,10 100,95"/);
-  assert.match(html, /data-tip="08-06 · in 2 · out 0"/);
-  assert.match(lines([{ label: "08-06", a: 1, b: 1 }], ["in", "out"]), /points="0,10 100,10"/);
+  assert.match(html, /class="tone-orange" points="0,95 100,52.5"/);
+  assert.match(
+    html,
+    /<i class="shade tone-orange" style="clip-path:polygon\(0% 95%,100% 52.5%,100% 100%,0% 100%\)"><\/i>/,
+  );
+  assert.match(html, /class="tone-green" points="0,10 100,95"/);
+  assert.match(
+    html,
+    /<span data-tip="08-06 · in 2 · out 0"><i class="tone-orange" style="top:52.5%"><\/i><i class="tone-green" style="top:95%"><\/i><\/span>/,
+  );
+  assert.match(html, /<div class="axis"><span>08-05<\/span><span>today<\/span><\/div>/);
+  assert.match(lines([{ label: "08-06", values: [1], tip: "" }], ["grey"], "today"), /points="0,10 100,10"/);
 });

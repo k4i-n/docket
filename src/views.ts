@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { AwayState } from "./away.ts";
 import type { Backup, BackupState } from "./backup.ts";
-import { bar, bars, donut, legend, lines, percent, ring, type Slice } from "./charts.ts";
+import { bar, donut, legend, lines, percent, ring, type Slice } from "./charts.ts";
 import { asks, byOrder, type Ctx, draftHref, getDraft, letters, openTickets, recentlyDone } from "./commands.ts";
 import {
   type Config,
@@ -35,7 +35,7 @@ import { span } from "./horizon.ts";
 import { type IntervalKey, intervalText, KEEP_RANGE, ladder, minutes } from "./intervals.ts";
 import { folds, KIND_NAME, queued, replies, unplacedWhy } from "./items.ts";
 import { esc, renderLine, renderMarkdown } from "./markdown.ts";
-import { firstHandled, flow, HANDLED, handled, handledCount, stuck } from "./overview.ts";
+import { firstHandled, flow, HANDLED, handled, handledCount, stale } from "./overview.ts";
 import type { Phone } from "./phones.ts";
 import { pins } from "./pins.ts";
 import { buildPlate, NEED_GROUPS, nextUp, GROUPS as PLATE_GROUPS, type PlateRow } from "./plate.ts";
@@ -1335,7 +1335,7 @@ function stepRow(ctx: Ctx, ticket: string, s: StepRow, place: number | undefined
   const about = firstLine(s.description);
   const desc = about === null ? "" : `<span class="s-desc">${line(ctx, about)}</span>`;
   const hover = s.description === null ? "" : ` title="${esc(s.description)}"`;
-  return `<li class="${cls}" data-key="s-${s.n}"${hidden}><span class="check" data-n="${place ?? "–"}"></span><span class="s-title"${hover}><span class="s-name">${line(ctx, s.title)} <span class="s-id">#${s.n}</span></span>${desc}</span>${doing}${on}${evidence}${times}${stepMenu(ticket, s)}</li>`;
+  return `<li class="${cls}" data-key="s-${s.n}"${hidden}><span class="check" data-n="${place ?? "–"}"></span><span class="s-title"${hover}><span class="s-name">${line(ctx, s.title)}</span>${desc}</span>${doing}${on}${evidence}${times}${stepMenu(ticket, s)}</li>`;
 }
 
 type Folder = { name: string; path: string; files: FileEntry[]; folders: Folder[] };
@@ -1615,24 +1615,28 @@ function flowTile(ctx: Ctx, first: string, last: string): string {
   const points = flow(ctx, first, last);
   const got = points.reduce((n, p) => n + p.in, 0);
   const gone = points.reduce((n, p) => n + p.out, 0);
-  const pairs = points.map((p) => ({ label: p.label, a: p.in, b: p.out }));
-  const key = `<ul class="legend"><li><i class="tone-orange"></i><span>In</span><b>${got}</b></li><li><i class="tone-green"></i><span>Out</span><b>${gone}</b></li></ul>`;
-  return `<div class="tile"><div class="tile-head"><span class="tile-title">In / out</span></div>${key}${lines(pairs, ["in", "out"])}</div>`;
+  const shown = points.map((p) => ({
+    label: p.label,
+    values: [p.in, p.out],
+    tip: `${p.label} · arrived ${p.in} · cleared ${p.out}`,
+  }));
+  const key = `<ul class="legend"><li><i class="tone-orange"></i><span>Arrived</span><b>${got}</b></li><li><i class="tone-green"></i><span>Cleared</span><b>${gone}</b></li></ul>`;
+  return `<div class="tile"><div class="tile-head"><span class="tile-title">Throughput</span></div>${key}${lines(shown, ["orange", "green"], "today")}</div>`;
 }
 
-function stuckTile(ctx: Ctx): string {
-  const rows = stuck(ctx);
+function staleTile(ctx: Ctx): string {
+  const rows = stale(ctx);
   const total = rows.reduce((n, r) => n + r.n, 0);
   const items = rows
     .map((r) => {
-      const body = `<span class="stuck-label">${esc(r.label)}</span><b>${r.n}</b>`;
+      const body = `<span class="stale-label">${esc(r.label)}</span><b>${r.n}</b>`;
       const tip = r.names.length === 0 ? "" : ` title="${esc(r.names.join("\n"))}"`;
       return r.n === 0 || r.href === null
         ? `<li class="${r.n === 0 ? "is-zero" : ""}"${tip}>${body}</li>`
         : `<li${tip}><a href="${esc(r.href)}">${body}</a></li>`;
     })
     .join("");
-  return `<div class="tile"><div class="tile-head"><span class="tile-title">Stuck</span></div><div class="hero${total === 0 ? " is-clear" : ""}">${total}</div><ul class="stuck-list">${items}</ul></div>`;
+  return `<div class="tile"><div class="tile-head"><span class="tile-title">Stale</span></div><div class="hero${total === 0 ? " is-clear" : ""}">${total}</div><ul class="stale-list">${items}</ul></div>`;
 }
 
 function handledTile(ctx: Ctx, first: string, last: string, before: { first: string; last: string } | null): string {
@@ -1640,17 +1644,22 @@ function handledTile(ctx: Ctx, first: string, last: string, before: { first: str
   const totals = HANDLED.map((k) => ({ ...k, n: buckets.reduce((n, b) => n + (b.counts[k.key] ?? 0), 0) }));
   const total = totals.reduce((n, k) => n + k.n, 0);
   const previous = before === null ? 0 : handledCount(ctx, before.first, before.last);
-  const cols = buckets.map((b) => ({
-    label: b.label,
-    parts: HANDLED.map((k) => ({ label: k.label, tone: k.tone, n: b.counts[k.key] ?? 0 })),
-  }));
+  const busy = buckets
+    .map((b) => ({ b, parts: HANDLED.filter((k) => (b.counts[k.key] ?? 0) > 0) }))
+    .filter(({ parts }) => parts.length > 0);
+  const points = busy.map(({ b, parts }) => {
+    const n = parts.reduce((sum, k) => sum + (b.counts[k.key] ?? 0), 0);
+    const detail = parts.map((k) => `${k.label} ${b.counts[k.key]}`);
+    return { label: b.label, values: [n], tip: [b.label, `All ${n}`, ...detail].join(" · ") };
+  });
+  const end = busy.at(-1)?.b === buckets.at(-1) ? "today" : (busy.at(-1)?.b.label ?? "today");
   const slices: Slice[] = totals.toReversed().map((k) => ({ label: k.label, value: k.n, tone: k.tone }));
-  return `<div class="tile"><div class="tile-head"><span class="tile-title">Handled</span>${delta(total, previous)}</div><div class="hero">${total}</div>${legend(slices)}${bars(cols)}</div>`;
+  return `<div class="tile"><div class="tile-head"><span class="tile-title">Handled</span>${delta(total, previous)}</div><div class="hero">${total}</div>${legend(slices)}${lines(points, ["accent"], end)}</div>`;
 }
 
 function overviewSection(ctx: Ctx): string {
   const { first, last, before } = periodDays(ctx);
-  const tiles = needsTile(ctx) + flowTile(ctx, first, last) + stuckTile(ctx) + handledTile(ctx, first, last, before);
+  const tiles = needsTile(ctx) + staleTile(ctx) + flowTile(ctx, first, last) + handledTile(ctx, first, last, before);
   return `<section class="overview"><div class="sec-head">${heading("Overview")}${rangeControl(ctx.config)}</div><div class="tiles">${tiles}</div></section>`;
 }
 
