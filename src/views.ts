@@ -1300,56 +1300,107 @@ function backupState(ctx: Ctx): BackupState | null {
   return value === undefined ? null : (JSON.parse(value) as BackupState);
 }
 
-function backupProblem(ctx: Ctx): string {
-  const state = backupState(ctx);
-  if (state?.error == null) return "";
-  return `<a class="src src-bad" href="/settings" title="${esc(state.error)}"><i></i>Backup</a>`;
-}
+const WORST: ChipState[] = ["bad", "warn", "ok", "idle"];
 
-function chip(name: string, state: ChipState, title: string): string {
-  return `<span class="src src-${state}" title="${esc(title)}"><i></i>${esc(name)}</span>`;
-}
-
-function sourceChip(ctx: Ctx, name: string, running: boolean): string {
+function sourceHealth(ctx: Ctx, name: string, running: boolean): { state: ChipState; text: string } {
   const s = one<SourceRow>(ctx.db, "SELECT * FROM source WHERE name = ?", name);
-  const title = [
-    running ? "syncing" : null,
-    s === undefined ? "not synced yet" : `last sync ${when(ctx, s.last_sync)}`,
-    s?.last_error,
-    s?.warning,
-  ]
-    .filter(Boolean)
-    .join("\n");
-  return chip(sourceLabel(name), sourceState(ctx, s, running), title);
+  const state = sourceState(ctx, s, running);
+  const at = s === undefined ? "not synced yet" : `synced ${agoText(ctx, s.last_sync)}`;
+  const problem = s?.last_error ?? s?.warning ?? null;
+  return { state, text: `${sourceLabel(name)}: ${running ? "syncing" : problem === null ? at : `${at}, ${problem}`}` };
 }
 
-function agentChip(ctx: Ctx, live: Live): string {
+function agentLine(ctx: Ctx, live: Live): { state: ChipState; text: string } {
   const a = live.agent;
-  const title = [
-    a.at === null ? "not run yet" : `${a.status === "running" ? "started" : "last run"} ${when(ctx, a.at)}`,
-    ctx.config.autoSync ? `auto sync every ${ctx.config.syncEvery}` : "auto sync off",
-    live.agentNext === null ? null : `next ${when(ctx, live.agentNext)}`,
-    a.status === "failed" ? a.detail : null,
-  ]
-    .filter(Boolean)
-    .join("\n");
-  return chip("Agent", live.agentBusy ? "busy" : AGENT_STATE[a.status], title);
+  const at = a.at === null ? "not run yet" : `${a.status === "running" ? "started" : "last run"} ${agoText(ctx, a.at)}`;
+  const auto = ctx.config.autoSync ? `auto sync every ${ctx.config.syncEvery}` : "auto sync off";
+  const next = live.agentNext === null ? "" : `, next ${when(ctx, live.agentNext)}`;
+  const failed = a.status === "failed" ? `, ${a.detail ?? "failed"}` : "";
+  return {
+    state: live.agentBusy ? "busy" : AGENT_STATE[a.status],
+    text: `Agent: ${at}${failed}, ${auto}${next}`,
+  };
 }
 
-function statusChips(ctx: Ctx, live: Live): string {
-  return `${live.sources.map((s) => sourceChip(ctx, s.name, s.running)).join("")}${agentChip(ctx, live)}${backupProblem(ctx)}`;
+function syncLook(ctx: Ctx, live: Live): { state: ChipState; lines: string[] } {
+  const backup = backupState(ctx)?.error ?? null;
+  const parts = [
+    ...live.sources.map((s) => sourceHealth(ctx, s.name, s.running)),
+    agentLine(ctx, live),
+    ...(backup === null ? [] : [{ state: "bad" as const, text: `Backup: ${backup}` }]),
+  ];
+  const states = new Set(parts.map((p) => p.state));
+  const busy = live.sync.status === "running" || states.has("busy");
+  const state = busy ? "busy" : (WORST.find((w) => states.has(w)) ?? "idle");
+  return { state, lines: parts.map((p) => p.text) };
 }
 
-function syncControl(sync: SyncState): string {
+function failure(key: string, since: string, title: string, error: string, menu: string[]): Need {
+  return {
+    key,
+    rank: 0,
+    since,
+    verb: "Failed",
+    tone: "red",
+    title: `<span class="need-title">${esc(title)}</span>`,
+    text: error,
+    sub: esc(error),
+    ask: "",
+    ticket: null,
+    href: null,
+    dim: null,
+    ok: null,
+    undo: null,
+    later: null,
+    pin: false,
+    menu: [...menu, menuItem("gear", "Settings", { open: "/?panel=settings" })],
+  };
+}
+
+function syncFailures(ctx: Ctx, live: Live): Need[] {
+  const running = new Set(live.sources.filter((s) => s.running).map((s) => s.name));
+  const sources = live.sources
+    .map((l) => one<SourceRow>(ctx.db, "SELECT * FROM source WHERE name = ?", l.name))
+    .filter((s): s is SourceRow => s !== undefined && s.last_error !== null && !running.has(s.name))
+    .map((s) =>
+      failure(`fail-${s.name}`, s.last_sync, `${sourceLabel(s.name)} sync`, s.last_error ?? "", [
+        menuItem("sync", "Sync now", { act: "sync", what: "sources" }),
+      ]),
+    );
+  const a = live.agent;
+  const agent =
+    a.status === "failed" && !live.agentBusy
+      ? [
+          failure("fail-agent", a.at ?? "", "Agent sync", a.detail ?? "failed", [
+            menuItem("sync", "Run agent", { act: "sync", what: "agent" }),
+          ]),
+        ]
+      : [];
+  const backup = backupState(ctx);
+  const saved =
+    backup?.error == null
+      ? []
+      : [
+          failure("fail-backup", backup.at ?? "", "Backup", backup.error, [
+            menuItem("sync", "Back up now", { act: "backup" }),
+          ]),
+        ];
+  return [...sources, ...agent, ...saved];
+}
+
+function syncControl(ctx: Ctx, live: Live): string {
+  const sync = live.sync;
   const running = sync.status === "running";
   const failed = sync.status === "failed";
+  const look = syncLook(ctx, live);
+  const state = failed ? "bad" : look.state;
   const last = failed ? `Failed: ${sync.detail ?? ""}` : sync.status === "finished" ? sync.detail : null;
-  const title = running ? "Syncing" : ["Sync sources", last].filter(Boolean).join("\n");
+  const title = running ? "Syncing" : ["Sync sources", last, "", ...look.lines].filter((l) => l !== null).join("\n");
   const started = running && sync.at ? ` data-started="${esc(sync.at)}"` : "";
   const off = running ? " disabled" : "";
   const item = (what: string, label: string) =>
     `<button type="button" data-act="sync" data-what="${what}"${off}><span>${label}</span></button>`;
-  return `<div class="sync"${started}><button type="button" class="ic ic-sync sync-btn${failed ? " bad" : ""}" data-act="sync" data-what="sources" title="${esc(title)}" aria-label="${running ? "Syncing" : "Sync sources"}"${off}>${svg("sync")}</button><details class="menu sync-menu" data-key="sync-menu"><summary class="ic sync-more" title="Sync" aria-label="Sync options">${svg("down")}</summary><div class="menu-pop">${item("sources", "Sources")}${item("agent", "Agent")}${item("all", "All")}</div></details></div>`;
+  return `<div class="sync"${started}><button type="button" class="ic ic-sync sync-btn sync-${state}" data-act="sync" data-what="sources" title="${esc(title)}" aria-label="${running ? "Syncing" : "Sync sources"}"${off}>${svg("sync")}</button><details class="menu sync-menu" data-key="sync-menu"><summary class="ic sync-more" title="Sync" aria-label="Sync options">${svg("down")}</summary><div class="menu-pop">${item("sources", "Sources")}${item("agent", "Agent")}${item("all", "All")}</div></details></div>`;
 }
 
 function searchBox(scoped: boolean): string {
@@ -1366,11 +1417,9 @@ function header(ctx: Ctx, live: Live, needCount = 0, home: Home | null = null): 
   };
   return `<header class="top">
 <a class="brand" href="/"><span class="logo">${svg("logo")}</span>${BRAND}${needCount > 0 ? `<span class="count hot" title="needs you">${needCount}</span>` : ""}</a>
-<div class="sources">${statusChips(ctx, live)}</div>
+<div class="sources"></div>
 ${searchBox(true)}
-${syncControl(live.sync)}
-${panelLink("log", "Log", "gear log-btn")}
-${panelLink("settings", "Settings", "gear")}
+<div class="top-tools">${syncControl(ctx, live)}${panelLink("log", "Log", "gear log-btn")}${panelLink("settings", "Settings", "gear")}</div>
 </header>`;
 }
 
@@ -1805,7 +1854,7 @@ export function indexBody(ctx: Ctx, live: Live, home: Home, settings: () => stri
     (a, b) => order.indexOf(a.dir ?? "") - order.indexOf(b.dir ?? "") || byOrder(a, b),
   );
   const list = needs(ctx, tickets);
-  const rows = attention(ctx, list);
+  const rows = [...syncFailures(ctx, live), ...attention(ctx, list)];
   const needing = needCounts(list);
   const recurring = tickets.filter((t) => t.recurring === 1);
   const prs = prRows(list);

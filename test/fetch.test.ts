@@ -700,7 +700,7 @@ describe("sync", () => {
     const page = await (await fetch(`${server.url}/?part=1`)).text();
     assert.match(
       page,
-      /<div class="sources"><span class="src src-ok" title="last sync [^"]*"><i><\/i>GitHub<\/span><span class="src src-idle" title="not run yet\nauto sync off"><i><\/i>Agent<\/span><\/div>/,
+      /<div class="sources"><\/div>[\s\S]*?class="ic ic-sync sync-btn sync-ok"[^>]*title="Sync sources\n[^"]*\n\nGitHub: synced just now\nAgent: not run yet, auto sync off"/,
     );
   });
 
@@ -2191,7 +2191,10 @@ describe("slack", () => {
       /warning: missing im:read, reactions:read, usergroups:read, users:read: names, DMs, group mentions or reactions are left out/,
     );
     const page = await (await fetch(`${server.url}/settings?part=1`)).text();
-    assert.match(page, /<span class="src src-warn" title="[^"]*missing im:read[^"]*"><i><\/i>Slack acme<\/span>/);
+    assert.match(
+      page,
+      /class="ic ic-sync sync-btn sync-warn"[^>]*title="[^"]*Slack acme: synced [^"]*, missing im:read/,
+    );
     assert.match(page, /tone-text-amber">missing im:read, reactions:read, usergroups:read, users:read/);
     assert.match(page, /--allow &#39;GET \/api\/reactions\.get&#39;/);
   });
@@ -2371,6 +2374,12 @@ describe("script sources", () => {
     answers["cf-items"] = () => ({ code: 3, stdout: "", stderr: "warming up\nunauthorized: check the key\n" });
     assert.match(await docket("fetch", "cf"), /^cf: exit 3: unauthorized: check the key$/);
     assert.match(await docket("sources"), /cf \| last sync .* \| error: exit 3: unauthorized: check the key/);
+    const home = await (await fetch(`${server.url}/?part=1`)).text();
+    assert.match(home, /class="ic ic-sync sync-btn sync-bad"/);
+    assert.match(
+      home,
+      /class="need tone-red" data-key="l-fail-cf"[\s\S]*?<span class="need-title">cf sync<\/span>[\s\S]*?exit 3: unauthorized: check the key/,
+    );
     answers["cf-items"] = () => ({ code: 1, stdout: "", stderr: "", timedOut: true });
     assert.match(await docket("fetch", "cf"), /^cf: timed out after 2m$/);
   });

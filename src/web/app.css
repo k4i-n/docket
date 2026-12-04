@@ -196,32 +196,13 @@ a:hover {
   font-size: 12px;
   cursor: default;
 }
-.src i {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--green);
+.sources:empty {
+  display: none;
 }
-.src-idle i {
-  background: var(--grey);
-}
-.src-warn i {
-  background: var(--amber);
-}
-.src-busy i {
-  background: #eab308;
-  animation: pulse 1s ease-in-out infinite alternate;
-}
-@keyframes pulse {
-  to {
-    opacity: 0.35;
-  }
-}
-.src-bad {
-  border-color: color-mix(in srgb, var(--red) 40%, var(--line));
-}
-.src-bad i {
-  background: var(--red);
+.top-tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
 }
 .sync {
   display: flex;
@@ -2541,20 +2522,29 @@ kbd {
 }
 
 .sync-btn {
+  --state: var(--muted);
   width: 38px;
   height: 38px;
-  color: var(--accent);
+  color: var(--state);
+}
+.sync-ok {
+  --state: var(--green);
+}
+.sync-warn {
+  --state: var(--amber);
+}
+.sync-bad {
+  --state: var(--red);
+}
+.sync-busy {
+  --state: var(--accent);
 }
 .sync-btn svg {
   width: 23px;
   height: 23px;
 }
-.sync-btn.bad {
-  color: var(--red);
-}
 .sync-btn:hover:not(:disabled) {
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 13%, transparent);
+  background: color-mix(in srgb, var(--state) 13%, transparent);
 }
 .sync-btn:disabled {
   opacity: 1;

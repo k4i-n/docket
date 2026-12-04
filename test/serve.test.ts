@@ -1749,7 +1749,7 @@ describe("serve", () => {
     const html = await (await fetch(`${server.url}/?part=1`)).text();
     assert.match(
       html,
-      /<div class="sync"><button type="button" class="ic ic-sync sync-btn bad" data-act="sync" data-what="sources" title="Sync sources\nFailed: no source is on \(docket config fetch\)"/,
+      /<div class="sync"><button type="button" class="ic ic-sync sync-btn sync-bad" data-act="sync" data-what="sources" title="Sync sources\nFailed: no source is on \(docket config fetch\)\n\nAgent: not run yet, auto sync off"/,
     );
     assert.equal((await call("POST", "/sync", { what: "everything" })).status, 400);
   });
@@ -1768,10 +1768,9 @@ describe("serve", () => {
     const running = await (await fetch(`${server.url}/?part=1`)).text();
     assert.match(
       running,
-      /class="ic ic-sync sync-btn" data-act="sync" data-what="sources" title="Syncing" aria-label="Syncing" disabled>/,
+      /class="ic ic-sync sync-btn sync-busy" data-act="sync" data-what="sources" title="Syncing" aria-label="Syncing" disabled>/,
     );
     assert.match(running, /<button type="button" data-act="sync" data-what="all" disabled>/);
-    assert.match(running, /<span class="src src-busy" title="started [^"]*"><i><\/i>Agent<\/span>/);
     const finished = await waitFor(async () => {
       const s = await syncState();
       return s.status === "running" ? undefined : s;
@@ -1779,7 +1778,7 @@ describe("serve", () => {
     assert.deepEqual([finished.status, finished.detail], ["finished", `${dbFile} ${server.url}`]);
     assert.match(
       await (await fetch(`${server.url}/?part=1`)).text(),
-      /<div class="sync"><button type="button" class="ic ic-sync sync-btn" data-act="sync" data-what="sources" title="Sync sources\n[^"]+"/,
+      /<div class="sync"><button type="button" class="ic ic-sync sync-btn sync-ok" data-act="sync" data-what="sources" title="Sync sources\n[^"]+\nAgent: last run [^"]+"/,
     );
 
     setCommand(["node", "-e", "console.error('no connector'); process.exit(3)"]);
@@ -1790,10 +1789,18 @@ describe("serve", () => {
     });
     db.close();
     assert.deepEqual([failed.status, failed.detail], ["failed", "exit 3: no connector"]);
+    const shown = await (await fetch(`${server.url}/?part=1`)).text();
     assert.match(
-      await (await fetch(`${server.url}/?part=1`)).text(),
-      /<span class="src src-bad" title="last run [^"]*\nauto sync off\nexit 3: no connector"><i><\/i>Agent<\/span>/,
+      shown,
+      /class="ic ic-sync sync-btn sync-bad"[^>]*title="[^"]*Agent: last run [^"]*, exit 3: no connector, auto sync off"/,
     );
+    const row = keyRow(listBody(shown), "l-fail-agent");
+    assert.match(
+      row,
+      /class="need tone-red" data-key="l-fail-agent"[\s\S]*?>Failed<[\s\S]*?Agent sync[\s\S]*?exit 3: no connector/,
+    );
+    assert.match(row, /data-act="sync" data-what="agent"[^>]*><svg[^>]*>[\s\S]*?<\/svg><span>Run agent<\/span>/);
+    assert.doesNotMatch(row, /data-act="pin"/);
   });
 
   test("auto sync runs the agent once the interval passes, and not when auto sync is off", async () => {
@@ -1844,7 +1851,7 @@ describe("serve", () => {
     const start = () =>
       serve({ dbPath: dbFile, port: 0, now: () => clock, env: process.env, autoSyncCheckMs: 20, fetchers: [] });
     server = await start();
-    assert.match(await (await fetch(`${server.url}/?part=1`)).text(), /auto sync every 4h\nnext \d\d:\d\d"/);
+    assert.match(await (await fetch(`${server.url}/?part=1`)).text(), /auto sync every 4h, next \d\d:\d\d"/);
     clock = new Date("2026-08-05T09:30:00Z");
     await new Promise((r) => setTimeout(r, 80));
     assert.equal((await syncState()).status, "idle");
@@ -2204,7 +2211,7 @@ describe("backups", () => {
       assert.equal((await req("POST", "/backups")).ok, false);
       assert.match(
         await (await fetch(`${s.url}/?part=1`)).text(),
-        /<a class="src src-bad" href="\/settings" title="[^"]+"><i><\/i>Backup<\/a>/,
+        /data-key="l-fail-backup"[\s\S]*?Backup<[\s\S]*?data-act="backup"><svg[^>]*>[\s\S]*?<\/svg><span>Back up now<\/span>/,
       );
     } finally {
       await s.close();
