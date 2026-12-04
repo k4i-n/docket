@@ -450,7 +450,7 @@ describe("serve", () => {
       new RegExp(`<ul class="rows ticket-list" data-tab-panel="${tab}"([^>]*)>([\\s\\S]*?)</ul>`).exec(html) ?? [];
     assert.match(
       html,
-      /<span class="tabs" role="tablist" data-tabs="tickets"><button[^>]*data-tab="inprogress" aria-selected="true">In progress <b>1<\/b><\/button><button[^>]*data-tab="todo" aria-selected="false">To do <b>1<\/b><\/button><button[^>]*data-tab="triage" aria-selected="false">Triage <b>1<\/b><\/button><button[^>]*data-tab="backlog" aria-selected="false">Backlog <b>0<\/b><\/button><button[^>]*data-tab="unfiled" aria-selected="false">Unfiled <b>0<\/b><\/button><button[^>]*data-tab="done" aria-selected="false">Done <b>0<\/b><\/button><button[^>]*data-tab="unplaced" aria-selected="false">Unplaced <b>0<\/b><\/button><\/span>/,
+      /<span class="tabs" role="tablist" data-tabs="tickets"><button[^>]*data-tab="inprogress" aria-selected="true">In progress <b>1<\/b><\/button><button[^>]*data-tab="todo" aria-selected="false">To do <b>1<\/b><\/button><button[^>]*data-tab="triage" aria-selected="false">Triage <b>1<\/b><\/button><button[^>]*data-tab="backlog" aria-selected="false">Backlog <b>0<\/b><\/button><button[^>]*data-tab="unfiled" aria-selected="false">Unfiled <b>0<\/b><\/button><button[^>]*data-tab="done" aria-selected="false">Done <b>0<\/b><\/button><\/span>/,
     );
     assert.equal(panel("inprogress")[1], "");
     assert.match(panel("inprogress")[2] ?? "", /data-key="t-ENG-42"/);
@@ -2428,6 +2428,7 @@ describe("home panes", () => {
       tickets: /<div class="tickets">/,
       recurring: /<p class="empty">No recurring tickets<\/p>/,
       prs: /data-group="prs:/,
+      unplaced: /<p class="empty">No unplaced items<\/p>|<li data-open="\/\?tab=unplaced/,
       log: /<div class="log-head">/,
     };
     const lists: Record<string, string> = {};
@@ -2447,6 +2448,7 @@ describe("home panes", () => {
           ["tickets", "Tickets", "/?tab=tickets&amp;t=ENG-7", tab === "tickets"],
           ["recurring", "Recurring", "/?tab=recurring&amp;t=ENG-7", tab === "recurring"],
           ["prs", "PRs", "/?tab=prs&amp;t=ENG-7", tab === "prs"],
+          ["unplaced", "Unplaced", "/?tab=unplaced&amp;t=ENG-7", tab === "unplaced"],
           ["log", "Log", "/?tab=log&amp;t=ENG-7", tab === "log"],
         ],
       );
@@ -2460,6 +2462,7 @@ describe("home panes", () => {
       tickets: [...(lists.tickets ?? "").matchAll(/<li class="ticket" data-key="t-/g)].length,
       recurring: 0,
       prs: needRows(lists.prs ?? "").length,
+      unplaced: needRows(lists.unplaced ?? "").length,
       log: null,
     });
     assert.equal(counts.tickets, 3);
@@ -2619,14 +2622,12 @@ describe("home panes", () => {
       attached,
       /<h1>placed one<\/h1><span class="pill tone-blue">ENG-7<\/span><\/div><ul class="rows needs-list">/,
     );
-    const unplaced = async () =>
-      /<ul class="rows needs-list" data-tab-panel="unplaced" hidden>[\s\S]*?<\/ul>/.exec(
-        (await page("/?tab=tickets&part=1")).html,
-      )?.[0] ?? "";
+    const unplaced = async () => listBody((await page("/?tab=unplaced&part=1")).html);
     assert.match(
       await unplaced(),
-      new RegExp(`data-open="/\\?tab=tickets&amp;item=${id}"[^>]*data-key="l-item-${id}"`),
+      new RegExp(`data-open="/\\?tab=unplaced&amp;item=${id}"[^>]*data-key="l-item-${id}"`),
     );
+    assert.doesNotMatch(await unplaced(), /<span class="unplaced">/);
     assert.equal((await call("POST", `/items/${id}/close`, {})).status, 200);
     assert.match(await unplaced(), new RegExp(`is-done" data-key="l-item-${id}"[\\s\\S]*?data-act="item-attach"`));
     assert.doesNotMatch(await unplaced(), new RegExp(`l-item-${placed}"`));

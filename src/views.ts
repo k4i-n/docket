@@ -1166,15 +1166,19 @@ function ticketsSection(ctx: Ctx, tickets: Ticket[], needing: Map<string, Need[]
     })),
     { name: "done", label: "Done", tickets: recentlyDone(ctx) },
   ];
-  const unplaced = unplacedItems(ctx);
-  const tabs = tabBar("tickets", [
-    ...groups.map((g) => ({ name: g.name, label: g.label, count: g.tickets.length })),
-    { name: "unplaced", label: "Unplaced", count: unplaced.length },
-  ]);
+  const tabs = tabBar(
+    "tickets",
+    groups.map((g) => ({ name: g.name, label: g.label, count: g.tickets.length })),
+  );
   const grouped = isGrouped(ctx.config.ticketGroups, tickets);
   const lists = groups.map((g, i) => ticketList(ctx, g, i === 0, needing, grouped)).join("");
-  const rows = unplaced.map((i) => listRow(ctx, "tickets", itemNeed(ctx, i), false)).join("");
-  return `<div class="tickets"><div class="sec-head">${tabs}</div>${lists}<ul class="rows needs-list" data-tab-panel="unplaced" hidden>${rows || `<li class="empty">—</li>`}</ul></div>`;
+  return `<div class="tickets"><div class="sec-head">${tabs}</div>${lists}</div>`;
+}
+
+function unplacedTab(ctx: Ctx, items: ItemRow[]): string {
+  if (items.length === 0) return `<p class="empty">No unplaced items</p>`;
+  const rows = items.map((i) => listRow(ctx, "unplaced", itemNeed(ctx, i), false, false)).join("");
+  return `<ul class="rows needs-list">${rows}</ul>`;
 }
 
 function unplacedItems(ctx: Ctx): ItemRow[] {
@@ -1524,6 +1528,7 @@ const HOME_TABS = [
   { name: "tickets", label: "Tickets" },
   { name: "recurring", label: "Recurring" },
   { name: "prs", label: "PRs" },
+  { name: "unplaced", label: "Unplaced" },
   { name: "log", label: "Log" },
 ] as const;
 
@@ -1553,9 +1558,13 @@ function opens(tab: string, n: Need): string {
   return n.ticket === null && item === null ? "" : ` data-open="${esc(homeHref(tab, at))}"`;
 }
 
-function listRow(ctx: Ctx, tab: string, n: Need, pinned: boolean): string {
+function listRow(ctx: Ctx, tab: string, n: Need, pinned: boolean, placed = true): string {
   const where =
-    n.ticket === null ? (itemId(n) === null ? "" : `<span class="unplaced">Unplaced</span>`) : ticketLink(n.ticket);
+    n.ticket === null
+      ? itemId(n) === null || !placed
+        ? ""
+        : `<span class="unplaced">Unplaced</span>`
+      : ticketLink(n.ticket);
   const { oneLine: _, ...rest } = n;
   const row = { ...rest, ticket: null, sub: [where, n.sub].filter((p) => p !== "").join(" · ") };
   return needRow(ctx, row, pinned, "inline", "l-").replace(/^<li /, `<li${opens(tab, n)} `);
@@ -1751,6 +1760,7 @@ export function indexBody(ctx: Ctx, live: Live, home: Home): string {
   const needing = needCounts(list);
   const recurring = tickets.filter((t) => t.recurring === 1);
   const prs = prRows(list);
+  const unplaced = unplacedItems(ctx);
   const tab = HOME_TABS.some((t) => t.name === home.tab) ? home.tab : "inbox";
   const item = home.item === null ? null : (one<ItemRow>(ctx.db, "SELECT * FROM item WHERE id = ?", home.item) ?? null);
   const ticket = item === null ? pickTicket(ctx, home, rows, tickets) : null;
@@ -1764,6 +1774,7 @@ export function indexBody(ctx: Ctx, live: Live, home: Home): string {
       ),
     recurring: () => recurringTab(ctx, recurring, needing),
     prs: () => prsTab(ctx, prs),
+    unplaced: () => unplacedTab(ctx, unplaced),
     log: () => logTab(ctx, home.day),
   };
   const counts = {
@@ -1771,6 +1782,7 @@ export function indexBody(ctx: Ctx, live: Live, home: Home): string {
     tickets: tickets.length - recurring.length,
     recurring: recurring.length,
     prs: prs.length,
+    unplaced: unplaced.length,
     log: null,
   };
   const right =
