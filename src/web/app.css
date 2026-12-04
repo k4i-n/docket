@@ -3070,11 +3070,29 @@ span.ic-ok {
     width: 100vw;
   }
 }
+.home-tabs .tab-pick {
+  flex: none;
+  display: flex;
+}
+.home-tabs .tab-pick > .tab[data-home-tab] {
+  padding-right: 2px;
+}
 .home-tabs .tab-menu > summary {
   display: flex;
   align-items: center;
-  gap: 4px;
+  height: 100%;
+  padding: 0 6px 2px 2px;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
   cursor: pointer;
+}
+.home-tabs .tab-menu > summary:hover,
+.home-tabs .tab-menu[open] > summary {
+  color: var(--text);
+}
+.home-tabs .tab.on + .tab-menu > summary {
+  border-bottom-color: var(--accent);
+  color: var(--text);
 }
 .home-tabs .tab-menu > summary svg {
   width: 13px;

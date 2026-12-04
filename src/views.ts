@@ -1186,12 +1186,12 @@ function ticketsSection(ctx: Ctx, groups: TicketTab[], needing: Map<string, Need
   return `<div class="tickets">${lists}</div>`;
 }
 
-function ticketPick(groups: TicketTab[], count: string): string {
+function ticketPick(groups: TicketTab[], link: string): string {
   const bar = tabBar(
     "tickets",
     groups.map((g) => ({ name: g.name, label: g.label, count: g.tickets.length })),
   );
-  return `<details class="menu tab-menu" data-key="tickets-pick"><summary class="tab on" role="tab" aria-selected="true" data-home-tab="tickets">Tickets${count}${svg("down")}</summary><div class="menu-pop">${bar}</div></details>`;
+  return `<span class="tab-pick">${link}<details class="menu tab-menu" data-key="tickets-pick"><summary class="tab-arrow" title="Pick a folder" aria-label="Pick a folder">${svg("down")}</summary><div class="menu-pop">${bar}</div></details></span>`;
 }
 
 function unplacedTab(ctx: Ctx, items: ItemRow[]): string {
@@ -1760,8 +1760,8 @@ function tabNav(
     const on = t.name === tab;
     const n = counts[t.name];
     const count = n === null || n === undefined ? "" : ` <b>${n}</b>`;
-    if (on && t.name === "tickets") return ticketPick(pick, count);
-    return `<a class="tab${on ? " on" : ""}" role="tab" aria-selected="${on}" data-home-tab="${t.name}" href="${esc(homeHref(t.name, at))}">${esc(t.label)}${count}</a>`;
+    const link = `<a class="tab${on ? " on" : ""}" role="tab" aria-selected="${on}" data-home-tab="${t.name}" href="${esc(homeHref(t.name, at))}">${esc(t.label)}${count}</a>`;
+    return t.name === "tickets" ? ticketPick(pick, link) : link;
   });
   return `<nav class="home-tabs" role="tablist">${links.join("")}</nav>`;
 }
@@ -1874,13 +1874,10 @@ export function indexBody(ctx: Ctx, live: Live, home: Home, settings: () => stri
   const tab = HOME_TABS.some((t) => t.name === home.tab) ? home.tab : "inbox";
   const item = home.item === null ? null : (one<ItemRow>(ctx.db, "SELECT * FROM item WHERE id = ?", home.item) ?? null);
   const ticket = item === null ? pickTicket(ctx, home, rows, tickets) : null;
-  const ticketGroups =
-    tab === "tickets"
-      ? ticketTabs(
-          ctx,
-          tickets.filter((t) => t.recurring === 0),
-        )
-      : [];
+  const ticketGroups = ticketTabs(
+    ctx,
+    tickets.filter((t) => t.recurring === 0),
+  );
   const body: Record<string, () => string> = {
     inbox: () => inboxTab(ctx, rows),
     tickets: () => ticketsSection(ctx, ticketGroups, needing),
