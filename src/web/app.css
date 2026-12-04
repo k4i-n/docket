@@ -125,7 +125,6 @@ a:hover {
   outline-offset: 2px;
   border-radius: 4px;
 }
-.muted,
 .empty {
   color: var(--muted);
 }
@@ -264,57 +263,17 @@ body.offline .top::after {
 }
 
 /* layout */
-.grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 18px;
-  padding: 18px 24px 40px;
-}
-.col[data-col="top"] {
-  grid-column: 1 / -1;
-}
-.col[data-col="top"]:not(:has(> .block:not([hidden]))) {
-  display: none;
-}
-body.is-dragging .col[data-col="top"] {
-  display: flex;
-  min-height: 48px;
-  border: 1px dashed var(--line);
-  border-radius: 12px;
-}
 .col {
   display: flex;
   flex-direction: column;
   gap: 18px;
   min-width: 0;
 }
-.block {
-  position: relative;
-  min-width: 0;
-}
-.block.dragging {
-  opacity: 0.35;
-}
-.block.drop-before::before,
-.block.drop-after::after,
-.col.drop-end::after {
-  content: "";
-  display: block;
-  height: 3px;
-  border-radius: 2px;
-  background: var(--accent);
-}
-.block.drop-before::before,
-.block.drop-after::after {
-  position: absolute;
-  left: 0;
-  right: 0;
-}
-.block.drop-before::before {
-  top: -11px;
-}
-.block.drop-after::after {
-  bottom: -11px;
+.grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 18px;
+  padding: 18px 24px 40px;
 }
 [hidden] {
   /* biome-ignore lint/complexity/noImportantStyles: hidden must beat the display of rows, lists and cards */
@@ -595,7 +554,7 @@ a.need-title:hover {
       "caret verb main ask ticket age rail"
       ". . more more more more more";
   }
-  :is(.ngroup, .plate-list) .need.one-line:not(.open) {
+  .plate-list .need.one-line:not(.open) {
     grid-template-columns: 24px minmax(0, 1fr) auto 76px 30px 100px;
     grid-template-areas:
       "caret main ask ticket age rail"
@@ -618,7 +577,7 @@ a.need-title:hover {
         ". . ask ask ask ask"
         ". . more more more more";
     }
-    :is(.ngroup, .plate-list) .need.one-line:not(.open) {
+    .plate-list .need.one-line:not(.open) {
       grid-template-columns: 24px minmax(0, 1fr) 76px 30px 100px;
       grid-template-areas:
         "caret main ticket age rail"
@@ -816,10 +775,7 @@ button.busy::after {
   background: var(--sunk);
   color: var(--text);
 }
-.day-back {
-  font-size: 12.5px;
-  white-space: nowrap;
-}
+
 .tabs {
   display: inline-flex;
   gap: 2px;
@@ -1095,11 +1051,7 @@ button.busy::after {
   padding: 0;
   background: none;
 }
-.none-line {
-  color: var(--muted);
-  font-size: 12.5px;
-  margin: 4px 4px 12px;
-}
+
 .md-table {
   max-width: 100%;
   overflow-x: auto;
@@ -1144,33 +1096,6 @@ button.busy::after {
 .log-head {
   display: flex;
   margin-bottom: 8px;
-}
-[data-key="today"] + .activity-log {
-  margin-top: 14px;
-  padding-top: 10px;
-  border-top: 1px solid var(--line);
-}
-.plines .verb-inline {
-  margin-right: 6px;
-  font-size: 11px;
-}
-.pl-said {
-  display: block;
-  margin-top: 2px;
-  color: var(--muted);
-  font-size: 12px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.plines > li {
-  padding: 5px 0;
-  min-width: 0;
-}
-.pl-time {
-  margin-right: 6px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
 }
 
 /* drafts */
@@ -1606,30 +1531,21 @@ a.chip-btn:hover {
 .chip-btn {
   flex: none;
 }
-.ngroup,
-.cleared,
-.more-fold {
+.cleared {
   padding: 0;
   border-top: 0;
 }
-.ngroup {
-  margin-top: 6px;
-}
-.ngroup > summary,
+
 .tgroup > summary,
 .cleared > summary,
-.more-fold > summary,
 .replace-fold > summary {
   list-style: none;
 }
-.ngroup > summary::-webkit-details-marker,
 .tgroup > summary::-webkit-details-marker,
 .cleared > summary::-webkit-details-marker,
-.more-fold > summary::-webkit-details-marker,
 .replace-fold > summary::-webkit-details-marker {
   display: none;
 }
-.ngroup > summary,
 .tgroup > summary {
   display: flex;
   align-items: center;
@@ -1642,7 +1558,6 @@ a.chip-btn:hover {
   color: var(--tone);
   user-select: none;
 }
-.ngroup > summary::before,
 .tgroup > summary::before {
   content: "";
   width: 6px;
@@ -1652,7 +1567,6 @@ a.chip-btn:hover {
   transform: rotate(-45deg);
   transition: transform 0.15s;
 }
-.ngroup[open] > summary::before,
 .tgroup[open] > summary::before {
   transform: rotate(45deg);
 }
@@ -1664,28 +1578,15 @@ a.chip-btn:hover {
   text-transform: none;
   letter-spacing: normal;
 }
-.ngroup > summary > .tabs {
-  text-transform: none;
-  letter-spacing: normal;
-  font-weight: 400;
-}
-.ngroup > summary > .ack-all {
-  margin: -4px 40px -4px auto;
-}
-.ngroup > summary > .ack-all:disabled {
-  opacity: 0.35;
-  cursor: default;
-}
-:is(.ngroup, .plate-list) .need {
+
+.plate-list .need {
   grid-template-columns: 24px minmax(0, 1fr) 76px 30px 100px;
   grid-template-areas:
     "caret main ticket age rail"
     ". ask ask ask ask"
     ". more more more more";
 }
-.cleared > summary,
-.more-fold > summary,
-.more-btn {
+.cleared > summary {
   display: inline-block;
   margin: 6px 0 2px 10px;
   font-size: 12px;
@@ -1693,22 +1594,11 @@ a.chip-btn:hover {
   color: var(--muted);
   cursor: pointer;
 }
-.more-btn {
-  min-width: 0;
-  height: auto;
-  padding: 0;
-  border: 0;
-  background: none;
-  margin-left: 0;
-}
-.cleared > summary:hover,
-.more-fold > summary:hover {
+
+.cleared > summary:hover {
   color: var(--accent);
 }
-.more-fold[open] .when-closed,
-.more-fold:not([open]) .when-open {
-  display: none;
-}
+
 .n-draft {
   border-left: 3px solid var(--teal);
 }
@@ -1898,41 +1788,246 @@ button.n-caret {
   color: var(--muted);
   font-size: 13px;
 }
-.grip-menu {
-  position: absolute;
-  top: 15px;
-  right: 12px;
-  z-index: 3;
-}
-.grip-menu > .grip {
+/* home: list on the left, a ticket on the right */
+.split {
+  --pane-top: 74px;
   display: grid;
-  place-items: center;
-  width: 14px;
-  height: 22px;
-  border-radius: 4px;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 6fr);
+  gap: 18px;
+  padding: 18px 24px;
+}
+.pane {
+  position: sticky;
+  top: var(--pane-top);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  height: calc(100dvh - var(--pane-top) - 18px);
+  box-sizing: border-box;
+  padding: 0;
+  overflow: hidden;
+}
+.pane-search {
+  flex: none;
+  display: flex;
+  gap: 6px;
+  max-width: none;
+  margin: 12px 14px 0;
+}
+.pane-search select {
+  flex: none;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--sunk);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+.pane-list .search {
+  position: static;
+}
+.pane-list .search-pop {
+  top: 98px;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  max-height: none;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 12px 12px;
+  box-shadow: none;
+}
+.home-tabs {
+  flex: none;
+  display: flex;
+  gap: 2px;
+  margin: 10px 14px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.home-tabs .tab {
+  flex: none;
+  padding: 6px 10px 8px;
+  border-bottom: 2px solid transparent;
   color: var(--muted);
-  opacity: 0.4;
-  cursor: grab;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
 }
-.block:hover .grip,
-.grip-menu[open] > .grip {
-  opacity: 1;
+.home-tabs .tab:hover {
+  color: var(--text);
+  text-decoration: none;
 }
-.grip svg {
-  width: 14px;
-  height: 14px;
-  fill: currentColor;
-  stroke: none;
+.home-tabs .tab.on {
+  border-bottom-color: var(--accent);
+  color: var(--text);
 }
-.ncard {
-  padding-top: 10px;
+.home-tabs .tab b {
+  margin-left: 3px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
 }
-.block .sec-head,
-.block .ngroup > summary {
-  padding-right: 24px;
+.list-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px 14px 14px;
 }
-.ncard .ngroup {
-  margin-top: 0;
+.list-body .sec-head > .tabs {
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.list-body .sec-head > .tabs .tab {
+  flex: none;
+  white-space: nowrap;
+}
+.pane-list .need,
+.pane-list .need.one-line:not(.open) {
+  grid-template-columns: 24px minmax(0, 1fr) auto auto;
+  grid-template-areas:
+    "caret main age rail"
+    ". ask ask ask"
+    ". more more more";
+}
+.pane-list .need-ticket {
+  display: none;
+}
+.pane-list li[data-open] {
+  cursor: pointer;
+}
+.unplaced {
+  color: var(--muted);
+  font-weight: 600;
+}
+.log-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.log-day {
+  font-weight: 650;
+}
+.pane-ticket {
+  overflow: auto;
+}
+.pane-back {
+  display: none;
+}
+.pane-empty {
+  padding: 24px;
+}
+.tpane > .page-head {
+  padding: 16px 16px 0;
+}
+.tpane > section {
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  box-shadow: none;
+}
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.links-label {
+  margin-right: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+details.handled > summary {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  cursor: pointer;
+}
+.day-head {
+  padding: 8px 0 2px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.place-actions {
+  display: flex;
+  gap: 6px;
+}
+.tpane > .state,
+.tpane > .links,
+.tpane > .needs-list,
+.tpane > .why,
+.tpane > .place-actions {
+  margin: 10px 16px;
+}
+li.hl {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  border-radius: 8px;
+}
+main.single {
+  max-width: 920px;
+  margin: 0 auto;
+  padding: 18px 24px 40px;
+}
+main.single > .tpane {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+}
+@media (max-width: 760px) {
+  .split {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 0;
+  }
+  .pane {
+    position: static;
+    height: auto;
+    min-height: calc(100dvh - 120px);
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .split:not([data-show="ticket"]) > .pane-ticket,
+  .split[data-show="ticket"] > .pane-list {
+    display: none;
+  }
+  .pane-back {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    align-self: flex-start;
+    margin: 10px 16px 0;
+  }
+  .pane-search,
+  .home-tabs {
+    margin-left: 16px;
+    margin-right: 16px;
+  }
+  .pane-list .pane-search {
+    order: 0;
+    flex-basis: auto;
+  }
+  .list-body {
+    flex: none;
+    padding: 8px 16px 24px;
+    overflow: visible;
+  }
+  .pane-list .search-pop {
+    position: fixed;
+    top: 150px;
+  }
+  main.single {
+    padding: 0;
+  }
+  main.single > .tpane {
+    border: 0;
+    border-radius: 0;
+  }
 }
 
 /* settings */
@@ -2153,10 +2248,6 @@ textarea.text {
 .src-every {
   flex: none;
   width: 64px;
-}
-.src-section {
-  flex: none;
-  width: 120px;
 }
 .slider {
   flex: 1;
@@ -2381,199 +2472,7 @@ kbd {
   min-width: 140px;
 }
 /* overview */
-.overview .sec-head .seg {
-  margin-left: auto;
-  padding: 2px;
-  gap: 2px;
-}
-.overview .sec-head .seg button {
-  min-width: 0;
-  height: 24px;
-  padding: 0 9px;
-  font-size: 12px;
-}
-.tiles {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-.tile {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-  min-height: 176px;
-  padding: 4px 18px 2px;
-  border-left: 1px solid var(--line);
-}
-.tile:first-child {
-  padding-left: 0;
-  border-left: 0;
-}
-.tile:last-child {
-  padding-right: 0;
-}
-.tile-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 22px;
-}
-.tile-title {
-  font-weight: 600;
-}
-.hero {
-  font-size: 34px;
-  font-weight: 650;
-  line-height: 1;
-  letter-spacing: -0.02em;
-  font-variant-numeric: tabular-nums;
-}
-.delta {
-  margin-left: auto;
-  padding: 0 8px;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  font-size: 11.5px;
-  font-weight: 600;
-  line-height: 20px;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-  color: var(--muted);
-}
-.delta.up {
-  color: var(--green);
-  border-color: color-mix(in srgb, var(--green) 35%, transparent);
-  background: color-mix(in srgb, var(--green) 9%, transparent);
-}
-.delta.new {
-  color: var(--accent);
-  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
-  background: color-mix(in srgb, var(--accent) 9%, transparent);
-}
-.stack {
-  display: flex;
-  gap: 2px;
-  height: 8px;
-  border-radius: 4px;
-  overflow: hidden;
-  background: color-mix(in srgb, var(--muted) 14%, transparent);
-}
-.seg-part {
-  flex-basis: 0;
-  min-width: 4px;
-  background: var(--tone);
-}
-.legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 12px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: 12px;
-}
-.legend li,
-.legend a {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--muted);
-}
-.legend a:hover {
-  color: var(--text);
-  text-decoration: none;
-}
-.legend i {
-  width: 8px;
-  height: 8px;
-  border-radius: 2px;
-  background: var(--tone);
-}
-.tile .legend b {
-  color: var(--text);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-.area {
-  margin-top: auto;
-}
-.area .plot {
-  position: relative;
-  height: 64px;
-}
-.area .plot svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-}
-.area .hits {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  display: flex;
-}
-.area .hits > span {
-  position: relative;
-  flex: 1;
-}
-.area .hits > span:hover {
-  background: linear-gradient(var(--line), var(--line)) center / 1px 100% no-repeat;
-}
-.area .hits > span:hover::after {
-  content: attr(data-tip);
-  position: absolute;
-  bottom: calc(100% + 4px);
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 4;
-  padding: 2px 8px;
-  border-radius: 6px;
-  background: var(--text);
-  color: var(--panel);
-  font-size: 11.5px;
-  white-space: nowrap;
-  pointer-events: none;
-}
-.bars .plot {
-  display: flex;
-  align-items: flex-end;
-  gap: 2px;
-}
-.bars .plot > span {
-  position: relative;
-  flex: 1;
-  display: flex;
-  flex-direction: column-reverse;
-  height: 100%;
-  min-width: 0;
-}
-.bars .plot > span > i {
-  display: block;
-  background: var(--tone);
-  opacity: 0.85;
-}
-.bars .plot > span > i:last-child {
-  border-radius: 2px 2px 0 0;
-}
-.bars .plot > span:hover > i {
-  opacity: 1;
-}
-.bars .plot > span:hover::after {
-  content: attr(data-tip);
-  position: absolute;
-  bottom: calc(100% + 4px);
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 4;
-  padding: 2px 8px;
-  border-radius: 6px;
-  background: var(--text);
-  color: var(--panel);
-  font-size: 11.5px;
-  white-space: nowrap;
-  pointer-events: none;
-}
+
 .lines .line-a,
 .lines .line-b {
   fill: none;
@@ -2586,68 +2485,7 @@ kbd {
 .lines .line-b {
   stroke: var(--green);
 }
-.stuck-list {
-  display: grid;
-  gap: 3px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: 12px;
-}
-.stuck-list li,
-.stuck-list a {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  color: var(--text);
-}
-.stuck-list li > a {
-  flex: 1;
-}
-.stuck-label {
-  color: var(--muted);
-}
-.stuck-list .is-zero {
-  opacity: 0.55;
-}
-.hero.is-clear {
-  color: var(--green);
-}
-.tile-note {
-  margin-top: auto;
-  font-size: 12px;
-  color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.area .axis {
-  display: flex;
-  justify-content: space-between;
-  margin-top: 4px;
-  color: var(--muted);
-  font-size: 11px;
-}
-.block-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.chip-toggle {
-  min-width: 0;
-  height: 28px;
-  padding: 0 11px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: transparent;
-  color: var(--muted);
-  font-size: 12px;
-}
-.chip-toggle.on {
-  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
-  color: var(--text);
-}
+
 .seg button.has-icon {
   display: inline-flex;
   align-items: center;
@@ -2669,19 +2507,6 @@ kbd {
 }
 .seg button.on .bar > span {
   background: currentColor;
-}
-@media (max-width: 1180px) {
-  .tiles {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    row-gap: 18px;
-  }
-  .tile:nth-child(odd) {
-    padding-left: 0;
-    border-left: 0;
-  }
-  .tile:nth-child(even) {
-    padding-right: 0;
-  }
 }
 @media (max-width: 960px) {
   .grid {
@@ -2721,7 +2546,7 @@ kbd {
   .need > .rail {
     margin: -8px 0;
   }
-  :is(.ngroup, .plate-list) .need {
+  .plate-list .need {
     grid-template-columns: 24px minmax(0, 1fr) auto auto;
     grid-template-areas:
       "caret main age rail"
@@ -2729,7 +2554,7 @@ kbd {
       ". ask ask ask"
       ". more more more";
   }
-  :is(.ngroup, .plate-list) .need > .need-main {
+  .plate-list .need > .need-main {
     margin-top: 0;
   }
   .tabs {
@@ -2809,19 +2634,6 @@ kbd {
   .src-grid > .src-actions {
     grid-column: 2 / -1;
     margin-left: 15px;
-  }
-  .tiles {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .tile {
-    min-height: 0;
-    padding: 14px 0 0;
-    border-left: 0;
-    border-top: 1px solid var(--line);
-  }
-  .tile:first-child {
-    padding-top: 0;
-    border-top: 0;
   }
 }
 .text.invalid {

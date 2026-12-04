@@ -45,7 +45,7 @@ write:  ticket-new <id> <title> [--dir todo] | set <id> <field> <value> [<field>
 sync:   item put --stdin | fetch [source] | source <name> [--cursor <c>] [--error <text>]
         match <id> <label> --ref <url> (--file | --stdin) | backup
 setup:  config [key] [json] | source add <name> --every 5m -- <program> [args] | source remove <name>
-        source set <name> [--on | --off] [--every 5m] [--section <title>] | slack add|remove <workspace>
+        source set <name> [--on | --off] [--every 5m] | slack add|remove <workspace>
         backups | restore <name> | import --root <dir> [--apply] | file import-refs --from <root> [--apply]
 serve:  serve [--port 7420] [--lan-host <name>.local] | service install [--port 7420] [--lan-host <name>.local, kept on reinstall, "" removes it] | service status | service uninstall
 hooks:  plate --hook | record-gate --hook | record --hook | mcp-headers`;
@@ -74,7 +74,6 @@ const OPTIONS = {
   every: { type: "string" },
   on: { type: "boolean" },
   off: { type: "boolean" },
-  section: { type: "string" },
   as: { type: "string" },
   from: { type: "string" },
   hook: { type: "boolean" },
@@ -119,7 +118,6 @@ type Values = {
   every?: string;
   on?: boolean;
   off?: boolean;
-  section?: string;
   as?: string;
   from?: string;
   hook?: boolean;
@@ -473,15 +471,14 @@ function localWrite(command: string, args: string[], values: Values, io: Io): Re
     return local(values, io, (ctx) => addScript(ctx, second, values.every as string, args.slice(2)));
   }
   if (command === "source" && first === "set") {
-    const usage = "usage: docket source set <name> [--on | --off] [--every 5m] [--section <title>]";
+    const usage = "usage: docket source set <name> [--on | --off] [--every 5m]";
     if (second === undefined || third !== undefined || (values.on === true && values.off === true)) {
       throw new DocketError(usage);
     }
     const on = values.on === true ? true : values.off === true ? false : null;
     const every = values.every ?? null;
-    const section = values.section ?? null;
-    if (on === null && every === null && section === null) throw new DocketError(usage);
-    return local(values, io, (ctx) => setScript(ctx, second, { on, every, section }));
+    if (on === null && every === null) throw new DocketError(usage);
+    return local(values, io, (ctx) => setScript(ctx, second, { on, every }));
   }
   if (command === "slack" && (first === "add" || first === "remove")) {
     if (second === undefined || third !== undefined) throw new DocketError(`usage: docket slack ${first} <workspace>`);

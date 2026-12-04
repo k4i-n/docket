@@ -1,6 +1,6 @@
 import { basename } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { type Config, DEFAULTS, loadConfig, setConfig } from "./config.ts";
+import { type Config, DEFAULTS, loadConfig, RETIRED_KEYS, RETIRED_TEXT, setConfig } from "./config.ts";
 import {
   all,
   type CommentRow,
@@ -27,7 +27,7 @@ import { span } from "./horizon.ts";
 import { itemByGithubRef, itemLabel, prBodyTitle } from "./items.ts";
 import { fileTitle } from "./parse.ts";
 import { listSteps, places, progress, stepLine } from "./steps.ts";
-import { cut, DocketError, nowIso, nowTs, pastTime, sendTime, startOfDayIso, today } from "./util.ts";
+import { cut, DocketError, nowIso, nowTs, pastTime, sendTime, today } from "./util.ts";
 
 export type Ctx = { db: DatabaseSync; config: Config; now: Date; files: string };
 export type Result = { text: string; json: unknown; exitCode?: number };
@@ -334,11 +334,6 @@ const FOUND_KIND: Record<string, string> = {
 
 const ITEM_ID = /^(?:item\s*[:#]?\s*|#)?(\d+)$/i;
 
-export function listedToday(ctx: Ctx, i: ItemRow): boolean {
-  const dayStart = startOfDayIso(today(ctx.now, ctx.config.timezone), ctx.config.timezone);
-  return i.needs_me === 1 && i.ignored === null && (i.closed_at ?? dayStart) >= dayStart;
-}
-
 const WAIT_TOKEN = /^wait\s*[:#]?\s*(\d+)$/i;
 const STEP_TOKEN = /^(?:step\s*:?\s*)?(\S+)#(\d+)$/i;
 const DRAFT_TOKEN = /^(?:draft\s*:?\s*)?(\S+\/[^/\s]+)$/i;
@@ -411,7 +406,14 @@ function byToken(ctx: Ctx, q: string): Found[] {
   ];
 }
 
-export function searchAll(ctx: Ctx, query: string, limit: number): Found[] {
+const SCOPED_LIMIT = 500;
+
+export function searchAll(ctx: Ctx, query: string, limit: number, ticket: string | null = null): Found[] {
+  if (ticket !== null) {
+    return searchAll(ctx, query, SCOPED_LIMIT)
+      .filter((f) => f.ticket === ticket)
+      .slice(0, limit);
+  }
   const q = query.trim();
   if (q === "") return [];
   const exact = byToken(ctx, q);
@@ -468,7 +470,7 @@ export function searchAll(ctx: Ctx, query: string, limit: number): Found[] {
     starts,
   );
   const page = (id: string | null) => (id === null ? null : `/t/${encodeURIComponent(id)}`);
-  const itemHref = (i: ItemRow) => page(i.ticket_id) ?? (listedToday(ctx, i) ? `/#item-${i.id}` : null);
+  const itemHref = (i: ItemRow) => page(i.ticket_id) ?? `/?item=${i.id}`;
   const hitHref = (h: Hit & { item: string | null }) => {
     if (h.tbl === "file") return files.fileHref(h.ticket_id, h.label);
     if (h.tbl === "draft") return draftHref({ ticket_id: h.ticket_id, item: h.item, label: h.label });
@@ -1263,7 +1265,12 @@ export function config(ctx: Ctx, key: string | undefined, value: string | undefi
   const current = ctx.config;
   if (key === undefined) {
     const lines = Object.entries(current).map(([k, v]) => `${k} = ${JSON.stringify(v)}`);
-    return { text: lines.join("\n"), json: current };
+    const retired = all<{ key: string }>(
+      ctx.db,
+      `SELECT key FROM config WHERE key IN (${RETIRED_KEYS.map(() => "?").join(", ")}) ORDER BY key`,
+      ...RETIRED_KEYS,
+    ).map((r) => `${r.key} ${RETIRED_TEXT}`);
+    return { text: [...lines, ...retired].join("\n"), json: current };
   }
   if (!Object.hasOwn(DEFAULTS, key)) {
     throw new DocketError(`unknown config key ${key} (${Object.keys(DEFAULTS).join(", ")})`);

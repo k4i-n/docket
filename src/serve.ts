@@ -179,7 +179,6 @@ function fetching(c: Ctx, runner: Runner): Fetching[] {
       on: isOn(c, f),
       argv: f.argv ?? null,
       every: f.every ?? null,
-      section: f.section ?? null,
       how: state?.check?.how ?? null,
       ok: state?.check?.ok ?? null,
       fixes: runner.fixes(f),
@@ -199,6 +198,27 @@ function storeAgentRun(db: DatabaseSync, run: SyncState): void {
   db.prepare(
     "INSERT INTO meta(key, value) VALUES ('agent', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
   ).run(JSON.stringify(run));
+}
+
+function homeCookie(q: URLSearchParams): Record<string, string> {
+  const kept = new URLSearchParams();
+  for (const key of ["tab", "t"]) {
+    const v = q.get(key);
+    if (v !== null && v !== "") kept.set(key, v);
+  }
+  if (kept.size === 0) return {};
+  return {
+    "set-cookie": `docket_home=${encodeURIComponent(kept.toString())}; Path=/; Max-Age=31536000; SameSite=Strict; HttpOnly`,
+  };
+}
+
+function lastHome(cookie: string | undefined): URLSearchParams {
+  const raw = /(?:^|;\s*)docket_home=([^;]*)/.exec(cookie ?? "")?.[1] ?? "";
+  try {
+    return new URLSearchParams(decodeURIComponent(raw));
+  } catch {
+    return new URLSearchParams();
+  }
 }
 
 export function serve(options: ServeOptions): Promise<Server> {
@@ -623,9 +643,20 @@ export function serve(options: ServeOptions): Promise<Server> {
       const c = ctx();
       let body: string;
       let title = BRAND;
+      let remembered: Record<string, string> = {};
       try {
-        if (url.pathname === "/") body = indexBody(c, live(c), url.searchParams.get("day"));
-        else if (url.pathname === "/settings") {
+        if (url.pathname === "/") {
+          const asked = ["tab", "t", "item", "day"].some((k) => url.searchParams.has(k));
+          const q = asked ? url.searchParams : lastHome(req.headers.cookie);
+          remembered = homeCookie(q);
+          const item = Number(q.get("item") ?? "");
+          body = indexBody(c, live(c), {
+            tab: q.get("tab") ?? (q.has("day") ? "log" : "needs"),
+            ticket: q.get("t"),
+            item: Number.isInteger(item) && item > 0 ? item : null,
+            day: q.get("day"),
+          });
+        } else if (url.pathname === "/settings") {
           title = `Settings · ${BRAND}`;
           const schema = one<{ value: string }>(db, "SELECT value FROM meta WHERE key = 'schema_version'")?.value;
           body = settingsBody(
@@ -656,7 +687,7 @@ export function serve(options: ServeOptions): Promise<Server> {
         send(res, 404, "text/plain", error.message);
         return;
       }
-      send(res, 200, "text/html", part ? body : page(c, title, body, token));
+      send(res, 200, "text/html", part ? body : page(c, title, body, token), remembered);
       return;
     }
     if (url.pathname === `${API}/openapi.json` && req.method === "GET") {

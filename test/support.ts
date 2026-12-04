@@ -196,3 +196,25 @@ export async function human(
     return { status: response.status, text };
   }
 }
+
+export function listBody(html: string): string {
+  return /<div class="list-body"[^>]*>([\s\S]*?)<\/div><\/section>/.exec(html)?.[1] ?? "";
+}
+
+export function needRows(html: string): string[] {
+  return [...html.matchAll(/<li(?: data-open="[^"]*")? class="need[\s\S]*?\n<\/li>/g)].map((m) => m[0]);
+}
+
+export function verbRows(html: string, verb: string): string {
+  return needRows(listBody(html))
+    .filter((r) => r.includes(`<span class="verb verb-inline">${verb}</span>`))
+    .join("");
+}
+
+export function keyRow(html: string, key: string): string {
+  return needRows(html).find((r) => r.includes(` data-key="${key}"`)) ?? "";
+}
+
+export function rightPane(html: string): string {
+  return /<section class="pane pane-ticket"[^>]*>([\s\S]*?)<\/section>\n<\/main>/.exec(html)?.[1] ?? "";
+}

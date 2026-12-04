@@ -46,7 +46,6 @@ export function sources(ctx: Ctx): Result {
       `script ${sc.name}: ${(JSON.parse(sc.argv) as string[]).join(" ")}`,
       `every ${sc.every}`,
       sc.enabled === 1 ? null : "off",
-      sc.section === null ? null : `section ${sc.section}`,
     ];
     lines.push(parts.filter((part) => part !== null).join(" | "));
   }

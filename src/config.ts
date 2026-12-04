@@ -32,7 +32,6 @@ export type Config = {
   judgePrompt: string;
   watchFor: string;
   theme: string;
-  layout: Layout;
   autoSync: boolean;
   syncEvery: string;
   fetch: Record<string, boolean>;
@@ -46,7 +45,6 @@ export type Config = {
   slackGroupChannels: SlackChannel[];
   slackWatchChannels: SlackChannel[];
   slackWorkspaces: string[];
-  hiddenBlocks: string[];
   progressStyle: string;
   horizon: string;
   autoBackup: boolean;
@@ -56,8 +54,6 @@ export type Config = {
   laterHour: number;
   recordActions: string[];
 };
-
-export type Layout = { top: string[]; left: string[]; right: string[] };
 
 export type SlackChannel = { id: string; name: string; team?: string; where?: string };
 
@@ -154,28 +150,8 @@ export function moveRepoTerms(db: DatabaseSync, key: GithubQueryKey, now: Date):
   return moved;
 }
 
-const SECTION_ID = /^section-[\p{L}\p{N}-]{1,60}$/u;
-
-export function sectionId(title: string): string {
-  return `section-${title
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, "-")
-    .replace(/^-|-$/g, "")}`;
-}
-
-export const RETIRED_BLOCKS = ["today", "triage"];
-
-function knownBlock(id: string): boolean {
-  return BLOCKS.includes(id) || RETIRED_BLOCKS.includes(id) || SECTION_ID.test(id);
-}
-
-export const BLOCKS = ["overview", "pinned", "prs", "waiting", "other", "tickets", "activity"];
-
-export const DEFAULT_LAYOUT: Layout = {
-  top: ["overview"],
-  left: ["activity"],
-  right: ["pinned", "prs", "waiting", "other", "tickets"],
-};
+export const RETIRED_KEYS = ["layout", "hiddenBlocks"];
+export const RETIRED_TEXT = "ignored: the dashboard layout is fixed";
 
 export const MAX_ASK = 200;
 export const REVIEW_ASK = "Review this?";
@@ -229,7 +205,6 @@ export const DEFAULTS: Config = {
     "Decide which items must bring an engineer who is away back to the computer now. Page for two reasons only. blocked: a person asked them something and waits (a DM or mention that asks or requests, a reply in a thread where they have an open wait or draft, or an ask repeated). incident: an alert that is real and theirs (still firing, repeating, critical, or touching the repo of a PR they merged recently or an open ticket, listed below). Never page thanks, FYI, bot posts or a one-off routine alert. Write ask and now so the engineer knows what to do without opening anything.",
   watchFor: "3h",
   theme: "system",
-  layout: DEFAULT_LAYOUT,
   autoSync: false,
   syncEvery: "4h",
   fetch: { github: true, linear: false },
@@ -243,7 +218,6 @@ export const DEFAULTS: Config = {
   slackGroupChannels: [],
   slackWatchChannels: [],
   slackWorkspaces: [],
-  hiddenBlocks: [],
   progressStyle: "ring",
   horizon: "14d",
   autoBackup: true,
@@ -346,16 +320,6 @@ function semanticError(key: Key, value: unknown): string | undefined {
   if (key === "judgePrompt" && String(value).trim() === "") {
     return "judgePrompt holds the rules for what is worth a ping";
   }
-  if (key === "layout") {
-    const ids = Object.values(value as Layout).flat();
-    const unknown = ids.find((id) => !knownBlock(String(id)));
-    if (unknown !== undefined) return `layout has an unknown block ${String(unknown)} (${BLOCKS.join(", ")})`;
-    if (new Set(ids).size !== ids.length) return "layout lists a block twice";
-  }
-  if (key === "hiddenBlocks") {
-    const unknown = (value as string[]).find((id) => !knownBlock(id));
-    if (unknown !== undefined) return `hiddenBlocks has an unknown block ${unknown} (${BLOCKS.join(", ")})`;
-  }
   if (key === "laterHour" && !(Number.isInteger(value) && Number(value) >= 0 && Number(value) <= 23)) {
     return "laterHour is an hour from 0 to 23";
   }
@@ -397,17 +361,11 @@ export function loadConfig(db: DatabaseSync): Config {
     const isObject = typeof base === "object" && !Array.isArray(base);
     config[row.key] = isObject ? { ...base, ...(value as object) } : value;
   }
-  return withKnownBlocks(config as Config);
-}
-
-function withKnownBlocks(c: Config): Config {
-  const layout = Object.fromEntries(
-    Object.entries(c.layout).map(([col, ids]) => [col, (ids as string[]).filter(knownBlock)]),
-  ) as Layout;
-  return { ...c, layout, hiddenBlocks: c.hiddenBlocks.filter(knownBlock) };
+  return config as Config;
 }
 
 export function setConfig(db: DatabaseSync, key: string, raw: string, now: Date): void {
+  if (RETIRED_KEYS.includes(key)) throw new DocketError(`${key} is ${RETIRED_TEXT}`);
   if (!isKey(key)) throw new DocketError(`unknown config key ${key} (${Object.keys(DEFAULTS).join(", ")})`);
   let value: unknown;
   try {

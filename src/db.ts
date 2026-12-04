@@ -54,7 +54,6 @@ export type ScriptRow = {
   every: string;
   created_at: string;
   enabled: number;
-  section: string | null;
 };
 
 export type DraftRow = {
@@ -265,7 +264,7 @@ ${STEP}
 CREATE TABLE source(name TEXT PRIMARY KEY, cursor TEXT, last_sync TEXT NOT NULL, last_error TEXT, warning TEXT);
 ${PIN}
 CREATE TABLE script_source(name TEXT PRIMARY KEY, argv TEXT NOT NULL, every TEXT NOT NULL, created_at TEXT NOT NULL,
-  enabled INTEGER NOT NULL DEFAULT 1, section TEXT);
+  enabled INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE config(key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT);
 ${ftsTable("ticket", "ticket_fts", "rowid", TICKET_FTS)}
@@ -392,7 +391,12 @@ DELETE FROM meta WHERE key IN ('brief_at', 'brief_event') OR key LIKE 'look:%';`
   "40": {
     to: "41",
     sql: (db) =>
-      hasColumn(db, "ticket", "recurring") ? "" : "ALTER TABLE ticket ADD COLUMN recurring INTEGER NOT NULL DEFAULT 0;",
+      [
+        hasColumn(db, "ticket", "recurring")
+          ? ""
+          : "ALTER TABLE ticket ADD COLUMN recurring INTEGER NOT NULL DEFAULT 0;",
+        hasColumn(db, "script_source", "section") ? "ALTER TABLE script_source DROP COLUMN section;" : "",
+      ].join("\n"),
   },
 };
 

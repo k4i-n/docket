@@ -44,14 +44,10 @@ const unflashed = new Set();
 let selected = null;
 let lastUndo = null;
 
-const NEED_GROUPS = ["Alerts", "Ready to ship", "Fix PR", "Review", "Reply", "Unplaced", "Due", "Decide"];
-const NEED_ROWS = [
-  ".needs-list > li[data-key]:not(.is-dim)",
-  ...NEED_GROUPS.map((g) => `details[data-group="plate:${g}"] .plate-list > li[data-key]:not(.leaving):not(.is-dim)`),
-].join(", ");
+const NEED_ROWS = ".plate-list > li[data-key]:not(.leaving):not(.is-dim)";
 
 function rowKey(li) {
-  return li.dataset.key.replace(/^today-/, "");
+  return li.dataset.key.replace(/^l-/, "");
 }
 
 function needRows() {
@@ -70,7 +66,7 @@ function needKeys() {
 
 function rowFor(key) {
   const k = CSS.escape(key);
-  return app.querySelector(`.plate-list > li[data-key="today-${k}"], .needs-list > li[data-key="${k}"]`);
+  return app.querySelector(`.plate-list > li[data-key="l-${k}"], .needs-list > li[data-key="${k}"]`);
 }
 
 const MARK =
@@ -114,10 +110,7 @@ function describe(li) {
   return {
     key: rowKey(li),
     tone: li.className.match(/tone-\w+/)?.[0] ?? "tone-grey",
-    what:
-      li.querySelector(".verb")?.textContent ||
-      li.closest(".ngroup, .tgroup")?.querySelector(".g-label")?.textContent ||
-      "",
+    what: li.querySelector(".verb")?.textContent || li.closest(".tgroup")?.querySelector(".g-label")?.textContent || "",
     title: li.querySelector(".need-title")?.textContent ?? "",
   };
 }
@@ -224,13 +217,10 @@ function store(key, value) {
   } catch {}
 }
 
-const TODAY_SHOWN = 3;
 const LEAVE_MS = 4000;
 const leaving = new Map();
 
 function foldGroups() {
-  const closed = new Set(stored("docket.closedGroups", []));
-  for (const g of app.querySelectorAll("details.ngroup")) g.open = !closed.has(g.dataset.group);
   const shut = new Set(stored("docket.closedTicketGroups", []));
   for (const g of app.querySelectorAll("details.tgroup")) g.open = !shut.has(g.dataset.group);
 }
@@ -264,10 +254,6 @@ function foldSections() {
   for (const b of app.querySelectorAll("button[data-fold]")) setFold(b, closed.has(sectionKey(b.dataset.fold)));
 }
 
-function markCleared() {
-  for (const li of app.querySelectorAll("details.ngroup > ul.needs-list > li.is-dim")) li.dataset.tabPanel = "all";
-}
-
 function shownKeys() {
   return new Set([...app.querySelectorAll("li[data-key]")].filter((li) => !li.hidden).map((li) => li.dataset.key));
 }
@@ -285,7 +271,7 @@ function leave(key) {
 const plateGone = new Map();
 
 function plateRows() {
-  return [...app.querySelectorAll('[data-key="today"] li.need[data-key]')].filter((li) => !li.hidden);
+  return [...app.querySelectorAll(".plate-list > li.need[data-key]")].filter((li) => !li.hidden);
 }
 
 function groupLabel(ul) {
@@ -303,8 +289,8 @@ function keepLeftPlateRows(before) {
       setTimeout(refresh, LEAVE_MS + 50);
     }
     if (Date.now() - plateGone.get(key) >= LEAVE_MS) continue;
-    const anchor = after === null ? null : app.querySelector(`[data-key="today"] li[data-key="${CSS.escape(after)}"]`);
-    const ul = [...app.querySelectorAll('[data-key="today"] ul')].find((u) => groupLabel(u) === group);
+    const anchor = after === null ? null : app.querySelector(`.plate-list > li[data-key="${CSS.escape(after)}"]`);
+    const ul = [...app.querySelectorAll("ul.plate-list")].find((u) => groupLabel(u) === group);
     if (anchor === null && ul === undefined) continue;
     li.classList.add("leaving");
     for (const b of li.querySelectorAll("button, summary")) b.setAttribute("disabled", "");
@@ -316,26 +302,6 @@ function keepLeftPlateRows(before) {
 function stay(key) {
   clearTimeout(leaving.get(key));
   leaving.delete(key);
-}
-
-function foldToday() {
-  const expanded = stored("docket.todayExpanded", false);
-  for (const b of app.querySelectorAll('[data-key="today"] .more-btn')) b.remove();
-  for (const ul of app.querySelectorAll('[data-key="today"] ul.plate-list')) {
-    const items = [...ul.children];
-    const shown = items.filter((li) => !li.classList.contains("done") && !li.classList.contains("leaving"));
-    for (const li of items) li.hidden = !shown.includes(li) && !li.classList.contains("leaving");
-    if (shown.length <= TODAY_SHOWN) continue;
-    for (const li of shown.slice(TODAY_SHOWN)) li.hidden = !expanded;
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "more-btn";
-    b.dataset.todayToggle = "";
-    if (ul.dataset.tabPanel) b.dataset.tabPanel = ul.dataset.tabPanel;
-    b.hidden = ul.hidden;
-    b.textContent = expanded ? "Show less" : `${shown.length - TODAY_SHOWN} more`;
-    ul.after(b);
-  }
 }
 
 function applyWorkspace() {
@@ -357,21 +323,21 @@ function afterRender(first, shown) {
   foldGroups();
   foldSections();
   foldFolders();
-  markCleared();
   applyTab(shown);
   applyWorkspace();
-  foldToday();
   const keys = needKeys();
   const section = app.querySelector("[data-needs-count]");
   badge(section ? Number(section.dataset.needsCount) : 0);
-  if (seen !== null && !first) {
+  const listed = app.querySelector('main.split[data-tab="needs"]') !== null;
+  if (seen !== null && !first && listed) {
     const fresh = needRows().filter((li) => (!li.hidden || li.closest(".plate-list")) && !seen.has(rowKey(li)));
     for (const li of fresh) unflashed.add(rowKey(li));
     announce(fresh);
   }
   flash();
-  if (section) seen = keys;
+  if (listed) seen = keys;
   if (selected) app.querySelector(`[data-key="${CSS.escape(selected)}"]`)?.classList.add("sel");
+  applyPane();
   tick();
 }
 
@@ -404,6 +370,7 @@ async function refresh() {
     );
     const box = app.querySelector("[data-search-box]");
     const query = box?.value ?? "";
+    const scope = app.querySelector("[data-search-scope]")?.value;
     const boxFocused = document.activeElement === box;
     const caret = box?.selectionStart ?? null;
     const focusKey = document.activeElement?.closest?.("[data-key]")?.dataset.key;
@@ -419,6 +386,8 @@ async function refresh() {
       if (open.has(d.dataset.key)) d.open = open.get(d.dataset.key);
     for (const li of app.querySelectorAll("li[data-fold-key]")) if (folds.has(li.dataset.foldKey)) setFolded(li, true);
     for (const e of app.querySelectorAll("[data-keep-scroll][data-key]")) e.scrollTop = scroll.get(e.dataset.key) ?? 0;
+    const newScope = app.querySelector("[data-search-scope]");
+    if (newScope && scope) newScope.value = scope;
     const newBox = app.querySelector("[data-search-box]");
     if (newBox && query !== "") {
       newBox.value = query;
@@ -474,7 +443,8 @@ const ROUTES = {
     { sent_text: d.text, sent_ref: d.ref },
   ],
   "gate-reopen": (d) => ["POST", `/tickets/${e(d.ticket)}/gate/reopen`, {}],
-  "item-attach": (d) => ["POST", `/items/${e(d.id)}/attach`, { ticket: d.ticket }],
+  "item-attach": (d) => ["POST", `/items/${e(d.id)}/attach`, { ticket: d.ticket ?? d.value }],
+  "ticket-new": (d) => ["POST", "/tickets", { id: d.value, title: d.title }],
   "step-done": (d) => ["POST", `/tickets/${e(d.ticket)}/steps/${e(d.n)}/done`, {}],
   "wait-unpinged": (d) => [
     "POST",
@@ -598,6 +568,11 @@ async function act(button) {
   try {
     const r = await post(name, data);
     const result = await r.json().catch(() => ({}));
+    if (data.after !== undefined) {
+      await post(data.after, { ...data, ticket: data.value });
+      navigate(`/?${new URLSearchParams({ tab: homeState().tab || "needs", t: data.value })}`, "ticket");
+      return;
+    }
     const steps = undoSteps(name, data, result);
     if (data.go !== undefined) {
       if (steps) keep("docket.undo", steps);
@@ -787,7 +762,10 @@ async function runSearch(q, keepActive = false) {
     hideResults();
     return;
   }
-  const r = await api("GET", `/find?q=${encodeURIComponent(q)}`).catch(() => null);
+  const scope = app.querySelector("[data-search-scope]")?.value;
+  const ticket = app.querySelector("main.split")?.dataset.ticket;
+  const only = scope === "ticket" && ticket ? `&ticket=${encodeURIComponent(ticket)}` : "";
+  const r = await api("GET", `/find?q=${encodeURIComponent(q)}${only}`).catch(() => null);
   if (!r || seq !== searchSeq) return;
   if (!keepActive) activeHit = 0;
   showResults(await r.json());
@@ -806,7 +784,10 @@ function searchKey(e) {
   } else if (e.key === "Enter") {
     e.preventDefault();
     const hit = hits[activeHit];
-    if (hit?.href) openHref(hit.getAttribute("href"), true);
+    if (hit?.href) {
+      hideResults();
+      openHref(hit.getAttribute("href"), true);
+    }
   } else if (e.key === "Escape") {
     if (e.target.value !== "") {
       e.target.value = "";
@@ -815,17 +796,54 @@ function searchKey(e) {
   }
 }
 
+const onHome = () => location.pathname === "/" && app.querySelector("main.split") !== null;
+let showPane = "list";
+let highlight = null;
+
+function homeState() {
+  const q = new URLSearchParams(location.search);
+  return { tab: q.get("tab") ?? "", t: q.get("t") ?? "", item: q.get("item") ?? "" };
+}
+
+function navigate(href, pane = showPane) {
+  const url = new URL(href, location.href);
+  showPane = pane;
+  highlight = url.searchParams.get("row");
+  history.pushState(null, "", `${url.pathname}${url.search}`);
+  refresh();
+}
+
+function ticketHref(id) {
+  const q = new URLSearchParams({ tab: homeState().tab || "needs", t: id });
+  return `/?${q}`;
+}
+
+function applyPane() {
+  const main = app.querySelector("main.split");
+  if (main) main.dataset.show = showPane;
+  if (highlight === null) return;
+  const li = app.querySelector(`.pane-ticket [data-key="${CSS.escape(highlight)}"]`);
+  highlight = null;
+  if (!li) return;
+  li.classList.add("hl");
+  li.scrollIntoView({ block: "nearest" });
+}
+
 function openHref(href, newTab) {
   if (!href) return;
-  if (href.startsWith("/")) location.href = href;
+  const page = /^\/t\/([^/]+)$/.exec(href);
+  if (page && onHome()) navigate(ticketHref(decodeURIComponent(page[1])), "ticket");
+  else if (href.startsWith("/?") && onHome()) navigate(href, "ticket");
+  else if (href.startsWith("/")) location.href = href;
   else if (/^https?:/.test(href) && newTab) window.open(href, "_blank", "noopener");
   else location.href = href;
 }
 
 function rows() {
-  return [...app.querySelectorAll(".needs-list > li[data-key], .ticket-list > li[data-key]")].filter((li) =>
-    li.checkVisibility(),
-  );
+  const scope = app.querySelector(".pane-list .list-body") ?? app;
+  return [
+    ...scope.querySelectorAll(".needs-list > li[data-key], .ticket-list > li[data-key], .log-list > li[data-open]"),
+  ].filter((li) => li.checkVisibility());
 }
 
 function select(li) {
@@ -897,7 +915,11 @@ document.addEventListener(
 );
 
 function openDay(date) {
-  history.pushState(null, "", date === "" ? "/" : `/?day=${date}`);
+  const q = new URLSearchParams({ tab: "log" });
+  const ticket = app.querySelector("main.split")?.dataset.ticket;
+  if (ticket) q.set("t", ticket);
+  if (date !== "") q.set("day", date);
+  history.pushState(null, "", `/?${q}`);
   refresh();
 }
 
@@ -926,6 +948,25 @@ function sortTable(b) {
 document.addEventListener("click", async (e) => {
   closeMenus(e.target.closest("details.menu"));
   if (!e.target.closest(".search")) hideResults();
+  if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+  const tab = e.target.closest("a[data-home-tab]");
+  if (tab) {
+    e.preventDefault();
+    navigate(tab.getAttribute("href"), "list");
+    return;
+  }
+  if (e.target.closest("[data-pane-back]")) {
+    showPane = "list";
+    applyPane();
+    return;
+  }
+  const page = e.target.closest('a[href^="/t/"], a.hit[href^="/?"]');
+  if (page && onHome() && /^\/(t\/[^/]+|\?.*)$/.test(page.getAttribute("href"))) {
+    e.preventDefault();
+    hideResults();
+    openHref(page.getAttribute("href"), false);
+    return;
+  }
   const day = e.target.closest("[data-day]");
   if (day && !day.disabled) {
     e.preventDefault();
@@ -933,11 +974,6 @@ document.addEventListener("click", async (e) => {
     return;
   }
   const b = e.target.closest("button");
-  if (b?.dataset.todayToggle !== undefined) {
-    store("docket.todayExpanded", !stored("docket.todayExpanded", false));
-    refresh();
-    return;
-  }
   if (b?.dataset.fold !== undefined) {
     saveFold(b, !stored("docket.closedSections", []).includes(sectionKey(b.dataset.fold)));
     return;
@@ -954,11 +990,8 @@ document.addEventListener("click", async (e) => {
     e.preventDefault();
     const fold = b.closest("section.is-folded")?.querySelector("button[data-fold]");
     if (fold) saveFold(fold, false);
-    const group = b.closest("details.ngroup");
-    if (group && !group.open) group.open = true;
     store(`docket.tab.${b.closest("[data-tabs]")?.dataset.tabs}`, b.dataset.tab);
     applyTab();
-    foldToday();
     return;
   }
   if (b?.dataset.wsFilter !== undefined) {
@@ -983,11 +1016,6 @@ document.addEventListener("click", async (e) => {
       saveConfig(b.dataset.config, b.dataset.value, b);
       return;
     }
-    if (b.dataset.move) {
-      closeMenus();
-      moveBlock(b.closest(".block"), b.dataset.move);
-      return;
-    }
     if (b.dataset.act) act(b);
     return;
   }
@@ -997,14 +1025,15 @@ document.addEventListener("click", async (e) => {
     toggleFolded(head);
     return;
   }
+  const row = e.target.closest(".pane-list li[data-open]");
+  if (row && getSelection().isCollapsed) {
+    select(row);
+    navigate(row.dataset.open, "ticket");
+    return;
+  }
   const ticket = e.target.closest(".ticket[data-href]");
   if (ticket) openHref(ticket.dataset.href);
 });
-
-function layoutFromDom() {
-  const ids = (col) => [...app.querySelectorAll(`.col[data-col="${col}"] > .block`)].map((b) => b.dataset.block);
-  return { top: ids("top"), left: ids("left"), right: ids("right") };
-}
 
 async function saveOrder(row) {
   const folder = [...row.closest("[data-tab-panel]").querySelectorAll(".ticket[draggable]")]
@@ -1022,64 +1051,24 @@ async function saveOrder(row) {
   }
 }
 
-async function saveLayout() {
-  try {
-    await post("config", { key: "layout", value: JSON.stringify(layoutFromDom()) });
-  } catch (error) {
-    fail(error.message);
-    refresh();
-  }
-}
-
-function moveBlock(block, dir) {
-  if (!block) return;
-  const col = block.parentElement;
-  const column = app.querySelector(`.col[data-col="${dir}"]`);
-  if (column) {
-    if (dir === "top") column.append(block);
-    else column.prepend(block);
-  } else {
-    const shown = [...col.children].filter((b) => !b.hidden);
-    const target = shown[shown.indexOf(block) + (dir === "up" ? -1 : 1)];
-    if (!target) return;
-    if (dir === "up") target.before(block);
-    else target.after(block);
-  }
-  block.scrollIntoView({ block: "nearest" });
-  saveLayout();
-}
-
 function clearDrop() {
-  for (const el of app.querySelectorAll(".drop-before, .drop-after, .drop-end"))
-    el.classList.remove("drop-before", "drop-after", "drop-end");
+  for (const el of app.querySelectorAll(".drop-before, .drop-after")) el.classList.remove("drop-before", "drop-after");
 }
 
 function dropTarget(e) {
-  if (dragging.matches(".ticket")) {
-    const row = e.target.closest?.(".ticket[draggable]");
-    if (!row || row === dragging || row.parentElement !== dragging.parentElement) return null;
-    const r = row.getBoundingClientRect();
-    return { el: row, place: e.clientY < r.top + r.height / 2 ? "before" : "after" };
-  }
-  const block = e.target.closest?.(".block");
-  if (block && block !== dragging) {
-    const r = block.getBoundingClientRect();
-    return { el: block, place: e.clientY < r.top + r.height / 2 ? "before" : "after" };
-  }
-  const col = e.target.closest?.(".col[data-col]");
-  if (col && !block) return { el: col, place: "end" };
-  return null;
+  const row = e.target.closest?.(".ticket[draggable]");
+  if (!row || row === dragging || row.parentElement !== dragging.parentElement) return null;
+  const r = row.getBoundingClientRect();
+  return { el: row, place: e.clientY < r.top + r.height / 2 ? "before" : "after" };
 }
 
 document.addEventListener("dragstart", (e) => {
-  const grip = e.target.closest?.(".grip");
-  const row = grip ? null : e.target.closest?.(".ticket[draggable]");
-  if (!grip && !row) return;
+  const row = e.target.closest?.(".ticket[draggable]");
+  if (!row) return;
   closeMenus();
-  dragging = grip ? grip.closest(".block") : row;
-  if (grip) document.body.classList.add("is-dragging");
+  dragging = row;
   e.dataTransfer.effectAllowed = "move";
-  e.dataTransfer.setData("text/plain", grip ? dragging.dataset.block : dragging.dataset.id);
+  e.dataTransfer.setData("text/plain", dragging.dataset.id);
   e.dataTransfer.setDragImage(dragging, 24, 24);
   requestAnimationFrame(() => dragging?.classList.add("dragging"));
 });
@@ -1099,17 +1088,14 @@ document.addEventListener("drop", (e) => {
   clearDrop();
   if (!t) return;
   e.preventDefault();
-  if (t.place === "end") t.el.append(dragging);
-  else if (t.place === "before") t.el.before(dragging);
+  if (t.place === "before") t.el.before(dragging);
   else t.el.after(dragging);
-  if (dragging.matches(".ticket")) saveOrder(dragging);
-  else saveLayout();
+  saveOrder(dragging);
 });
 
 document.addEventListener("dragend", () => {
   dragging?.classList.remove("dragging");
   dragging = null;
-  document.body.classList.remove("is-dragging");
   clearDrop();
   if (refreshAfterDrag) {
     refreshAfterDrag = false;
@@ -1129,12 +1115,8 @@ document.addEventListener(
       store("docket.openFolders", [...open]);
       return;
     }
-    const key = g.classList.contains("ngroup")
-      ? "docket.closedGroups"
-      : g.classList.contains("tgroup")
-        ? "docket.closedTicketGroups"
-        : null;
-    if (key === null) return;
+    if (!g.classList.contains("tgroup")) return;
+    const key = "docket.closedTicketGroups";
     const closed = new Set(stored(key, []));
     if (g.open) closed.delete(g.dataset.group);
     else closed.add(g.dataset.group);
@@ -1210,6 +1192,7 @@ document.addEventListener("keydown", (e) => {
   const li = list[current];
   if (e.key === "j" || e.key === "ArrowDown") select(list[Math.min(current + 1, list.length - 1)] ?? list[0]);
   else if (e.key === "k" || e.key === "ArrowUp") select(list[Math.max(current - 1, 0)]);
+  else if (e.key === "Enter" && li?.dataset.open) navigate(li.dataset.open, "ticket");
   else if ((e.key === "Enter" || e.key === "o") && li) openHref(li.dataset.href, true);
   else if (e.key === " " && li?.dataset.foldKey && !li.contains(e.target.closest("button, a, summary")))
     toggleFolded(li);
@@ -1231,15 +1214,19 @@ document.addEventListener("keydown", (e) => {
       lastUndo();
       lastUndo = null;
     }
-  } else if (e.key === "/") {
+  } else if (e.key === "/" || e.key === ".") {
     const box = app.querySelector("[data-search-box]");
     if (!box) return;
+    const scope = app.querySelector("[data-search-scope]");
+    if (scope) scope.value = e.key === "." && app.querySelector("main.split")?.dataset.ticket ? "ticket" : "all";
     box.focus();
     box.select();
-  } else if (e.key === ",") location.href = location.pathname === "/settings" ? "/" : "/settings";
-  else if (e.key === "Escape") {
+  } else if (e.key === "Escape") {
     if (app.querySelector("details.menu[open]")) closeMenus();
-    else if (location.pathname !== "/") location.href = "/";
+    else if (showPane === "ticket" && onHome()) {
+      showPane = "list";
+      applyPane();
+    } else if (location.pathname !== "/") location.href = "/";
     else select(null);
   } else return;
   e.preventDefault();

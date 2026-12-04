@@ -5,14 +5,13 @@ import { basename, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { type Io, run } from "../src/cli.ts";
-import { DEFAULT_LAYOUT } from "../src/config.ts";
 import { github } from "../src/fetchers/github.ts";
 import { linear } from "../src/fetchers/linear.ts";
 import { threadOf } from "../src/fetchers/slack.ts";
 import type { Ran, System } from "../src/keys.ts";
 import { type Server, serve } from "../src/serve.ts";
 import { teamOf } from "../src/slackteam.ts";
-import { draftsText, eventsText, human, itemsText, waitsText } from "./support.ts";
+import { draftsText, eventsText, human, itemsText, verbRows, waitsText } from "./support.ts";
 
 let dir = "";
 let dbFile = "";
@@ -66,10 +65,6 @@ async function act(name: string, args: Record<string, unknown> = {}): Promise<st
 const itemsOf = (...flags: string[]) => itemsText(dbFile, new Date(), flags);
 const draftsOf = (owner?: string) => draftsText(dbFile, owner);
 const eventsOf = (ticket: string, ...flags: string[]) => eventsText(dbFile, ticket, flags);
-
-function group(html: string, key: string): string {
-  return html.split('data-group="').find((c) => c.startsWith(`${key}"`)) ?? "";
-}
 
 const PR = (url: string, extra: Record<string, unknown> = {}) => ({
   url,
@@ -184,7 +179,7 @@ describe("github", () => {
     const page = await (await fetch(`${server.url}/?part=1`)).text();
     assert.match(
       page,
-      /data-fold-key="nfold-today-item-\d+">\s*<button type="button" class="n-caret" data-fold-toggle aria-expanded="false"(?:(?!<\/li>)[\s\S])*<div class="n-more"><div class="n-body md"><p>Adds the <strong>cookie<\/strong> path\.<\/p><ul><li>one<\/li><li>two<\/li><\/ul><p>Notes<br>keeps Map&lt;string, number&gt;<\/p><\/div>/,
+      /data-fold-key="nfold-l-item-\d+">\s*<button type="button" class="n-caret" data-fold-toggle aria-expanded="false"(?:(?!<\/li>)[\s\S])*<div class="n-more"><div class="n-body md"><p>Adds the <strong>cookie<\/strong> path\.<\/p><ul><li>one<\/li><li>two<\/li><\/ul><p>Notes<br>keeps Map&lt;string, number&gt;<\/p><\/div>/,
     );
     assert.doesNotMatch(page, /describe the change/);
   });
@@ -326,7 +321,7 @@ describe("github", () => {
     answers.gh = graphql([], [], { [url]: review(4, 2, { body: "" }) });
     assert.match(await docket("fetch", "github"), /drafts: 2 sent\?/);
     const home = await (await fetch(`${server.url}/?part=1`)).text();
-    assert.match(group(home, "plate:Decide"), /class="need-title"[^>]*>acme\/web#650<\/a>/);
+    assert.match(verbRows(home, "Reviewed?"), /class="need-title"[^>]*>acme\/web#650<\/a>/);
     assert.match(home, /“approved”/);
     assert.match(home, /Your draft nit\? Draft says request changes, GitHub says approve/);
   });
@@ -371,7 +366,7 @@ describe("github", () => {
     assert.match(await draftsOf(inline), /match proposed/);
     const home = await (await fetch(`${server.url}/?part=1`)).text();
     assert.doesNotMatch(home, /acme\/web#660<\/a>/);
-    assert.match(group(home, "plate:Decide"), /acme\/web#661<\/a>[\s\S]*acme\/web#662<\/a>/);
+    assert.match(verbRows(home, "Reviewed?"), /acme\/web#661<\/a>[\s\S]*acme\/web#662<\/a>/);
     assert.doesNotMatch(await itemsOf("--needs-me"), /pull\/660/);
   });
 
@@ -514,11 +509,13 @@ describe("github", () => {
     assert.equal((await move("githubPrQuery")).status, 400);
   });
 
-  test("an ignored PR stays out whatever changes, dimmed in its card's All tab with Undo and in docket items --all, until unignored", async () => {
+  test("an ignored PR stays out whatever changes, dimmed with Undo on its item pane and in docket items --all, until unignored", async () => {
     const mine = "https://github.com/acme/web/pull/101";
     answers.gh = graphql([], [PR(mine, { reviewDecision: "APPROVED" })]);
     await docket("fetch", "github");
-    assert.match(await docket("drop", `item ${mine}`), /^item \d+ {2}.* · dropped$/);
+    const dropped = await docket("drop", `item ${mine}`);
+    assert.match(dropped, /^item \d+ {2}.* · dropped$/);
+    const id = /^item (\d+)/.exec(dropped)?.[1];
     answers.gh = graphql(
       [],
       [PR(mine, { commits: { nodes: [{ commit: { statusCheckRollup: { state: "FAILURE" } } }] } })],
@@ -526,10 +523,14 @@ describe("github", () => {
     await docket("fetch", "github");
     assert.doesNotMatch(await itemsOf("--needs-me"), /pull\/101/);
     assert.match(await itemsOf("--all"), /pull\/101 \| ignored$/m);
-    const page = await (await fetch(`${server.url}/?part=1`)).text();
+    const home = await (await fetch(`${server.url}/?tab=prs&part=1`)).text();
+    assert.doesNotMatch(home, /title of 101/);
+    const page = await (await fetch(`${server.url}/?item=${id}&part=1`)).text();
     assert.match(
       page,
-      /<li class="need tone-\w+ is-dim is-done" data-key="item-\d+"[^>]*>[\s\S]*?title of 101[\s\S]*?<span class="dim-label">dropped<\/span>[\s\S]*?data-act="item-unignore"/,
+      new RegExp(
+        `<li class="need tone-\\w+ is-dim is-done" data-key="item-${id}"[^>]*>[\\s\\S]*?title of 101[\\s\\S]*?<span class="dim-label">dropped</span>[\\s\\S]*?data-act="item-unignore"`,
+      ),
     );
     assert.doesNotMatch(await (await fetch(`${server.url}/settings`)).text(), /Ignored/);
     await docket("reopen", `item ${mine}`);
@@ -790,8 +791,7 @@ describe("linear", () => {
       page,
       /<div class="n-body md"><p>CSV export of <strong>50k rows<\/strong> hits the 30s limit\.<\/p><\/div>/,
     );
-    const cards = page.replace(/<section class="today">[\s\S]*?<\/section>/, "");
-    assert.equal([...cards.matchAll(/<div class="n-body md">/g)].length, 1);
+    assert.equal([...page.matchAll(/hits the 30s limit/g)].length, 1);
   });
 
   test("a reply on a waited comment thread is one row: the thread item answers the wait, no message item", async () => {
@@ -1701,7 +1701,7 @@ describe("slack", () => {
     );
     assert.doesNotMatch(await itemsOf("--source", "slack"), /slack\/alert[^\n]*looking/);
     const page = await (await fetch(server.url)).text();
-    assert.match(group(page, "plate:Alerts"), /API 5xx above 2%/);
+    assert.match(verbRows(page, "Alert"), /API 5xx above 2%/);
     assert.match(page, /<div class="n-body md"><p>API 5xx above 2%<\/p><p>rate 2\.4%<br>service api<\/p><\/div>/);
     const settings = await (await fetch(`${server.url}/settings`)).text();
     assert.ok(settings.includes('data-config-input="slackAlertChannels" data-list value="#alerts-prod, #oncall"'));
@@ -2324,7 +2324,7 @@ describe("script sources", () => {
     assert.match(await fails("fetch", "inc"), /no source inc to fetch/);
   });
 
-  test("a script source with a section puts its items in a card of that name, which moves and hides like the others", async () => {
+  test("a script source's items show under Needs me and on the plate, and it takes no section", async () => {
     await docket("source", "add", "oncall", "--every", "5m", "--", "oncall-items");
     answers["oncall-items"] = () => ({
       code: 0,
@@ -2332,42 +2332,24 @@ describe("script sources", () => {
       stderr: "",
     });
     await docket("fetch", "oncall");
-    const page = async () => (await fetch(`${server.url}/?part=1`)).text();
-    const card = (html: string, id: string) =>
-      html.match(new RegExp(`data-block="${id}" id="b-${id}">([\\s\\S]*?)</section></div>`))?.[1] ?? "";
-    assert.match(card(await page(), "activity"), /pager fired/);
-
-    assert.match(
-      await docket("source", "set", "oncall", "--section", "On call"),
-      /^script source oncall: on, every 5m, section On call$/,
-    );
-    const html = await page();
-    assert.match(card(html, "section-on-call"), /g-label">On call<[\s\S]*pager fired/);
-    assert.doesNotMatch(card(html, "activity"), /pager fired/);
-    assert.match(html, /href="#b-section-on-call"/);
+    const page = await (await fetch(`${server.url}/?part=1`)).text();
+    assert.match(verbRows(page, "Alert"), /pager fired/);
     assert.match(await docket("plate"), /pager fired/);
-    assert.match(await docket("sources"), /script oncall: oncall-items \| every 5m \| section On call/);
+    assert.match(await docket("sources"), /^ {2}script oncall: oncall-items \| every 5m$/m);
+    let err = "";
+    const io: Io = {
+      stdout: () => {},
+      stderr: (t) => {
+        err += t;
+      },
+      readStdin: () => "",
+      env: { DOCKET_DB: dbFile, DOCKET_URL: server.url },
+      now: () => new Date(),
+    };
+    assert.equal(await run(["source", "set", "oncall", "--section", "On call"], io), 2);
+    assert.match(err, /section/);
     const settings = await (await fetch(`${server.url}/settings?part=1`)).text();
-    assert.match(settings, /data-source="oncall" data-field="section" value="On call"/);
-    assert.match(settings, /data-config="hiddenBlocks" data-value="\[&quot;section-on-call&quot;\]">On call</);
-
-    await docket("config", "layout", '{"top":["section-on-call","overview"],"left":[],"right":[]}');
-    assert.match(await page(), /data-col="top"><div class="block" data-block="section-on-call"/);
-    await docket("config", "hiddenBlocks", '["section-on-call"]');
-    assert.match(await page(), /data-block="section-on-call" id="b-section-on-call" hidden>/);
-    await docket("config", "hiddenBlocks", "[]");
-    await docket("config", "layout", JSON.stringify(DEFAULT_LAYOUT));
-
-    assert.match(await fails("source", "set", "oncall", "--section", "!!!"), /a section is a card title/);
-    const r = await fetch(`${server.url}/api/v1/sources/oncall`, {
-      method: "PATCH",
-      headers: { authorization: `Bearer ${server.token}`, "content-type": "application/json" },
-      body: JSON.stringify({ section: "当番" }),
-    });
-    assert.equal(r.status, 200);
-    assert.match(card(await page(), "section-当番"), /pager fired/);
-    await docket("source", "set", "oncall", "--section", "");
-    assert.match(card(await page(), "activity"), /pager fired/);
+    assert.doesNotMatch(settings, /data-field="section"/);
     await docket("source", "remove", "oncall");
   });
 

@@ -1331,7 +1331,7 @@ describe("db", () => {
 });
 
 describe("schema upgrade", () => {
-  test("a v2 database gains draft.send_at, the script table, ticket.position and item.ignored, source.warning, item.detached, script_source.enabled and section, item verdicts, item.body and item.detail, draft.item, draft.closed_item and draft.match_no, item.ask, draft.verdict and draft comments, draft.internal, item.avatar, the plan_line table, wait.reopened_at, the columns and tables only the fresh schema had, and ends with the fresh schema's columns, when docket serve opens it", async () => {
+  test("a v2 database gains draft.send_at, the script table, ticket.position and item.ignored, source.warning, item.detached, script_source.enabled, item verdicts, item.body and item.detail, draft.item, draft.closed_item and draft.match_no, item.ask, draft.verdict and draft comments, draft.internal, item.avatar, the plan_line table, wait.reopened_at, the columns and tables only the fresh schema had, and ends with the fresh schema's columns, when docket serve opens it", async () => {
     await imported();
     await server.close();
     const db = new DatabaseSync(dbFile);
@@ -1364,10 +1364,7 @@ describe("schema upgrade", () => {
       )[0]?.n,
       0,
     );
-    assert.equal(
-      sql<{ n: number }>("SELECT count(*) AS n FROM script_source WHERE enabled = 1 OR section IS NOT NULL")[0]?.n,
-      0,
-    );
+    assert.equal(sql<{ n: number }>("SELECT count(*) AS n FROM script_source WHERE enabled = 1")[0]?.n, 0);
     assert.equal(sql<{ n: number }>("SELECT count(*) AS n FROM item WHERE detached = 0")[0]?.n, EXPECTED.links);
     assert.equal(sql<{ n: number }>("SELECT count(*) AS n FROM source WHERE warning IS NOT NULL")[0]?.n, 0);
     assert.equal(sql<{ n: number }>("SELECT count(*) AS n FROM wait WHERE reopened_at IS NOT NULL")[0]?.n, 0);
