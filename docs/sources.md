@@ -52,7 +52,7 @@ Every new message there from someone other than you, bot posts included, is an a
 
 To pull nothing from a channel (no mentions, replies, sent messages or alerts there), list it in Settings → Sources → Ignore channels, or `docket config slackIgnoreChannels '["random"]'`. Ignore wins over alert.
 
-To see every message in a channel, with or without a mention, list it in Settings → Sources → Watch channels, or `docket config slackWatchChannels '["eng"]'`. Each new message there from someone other than you needs you, in Reply (state `channel`, or `mention` when it mentions you); your ✅ or your later reply in its thread takes it off, as for a mention, and ack all clears the card. Each channel is one more `search.messages` call per fetch.
+To see every message in a channel, with or without a mention, list it in Settings → Sources → Watch channels, or `docket config slackWatchChannels '["eng"]'`. Each new message there from someone other than you needs you, in Reply (state `channel`, or `mention` when it mentions you); your ✅ or your later reply in its thread takes it off, as for a mention. Each channel is one more `search.messages` call per fetch.
 
 To see group mentions, list the channels where they matter in Settings → Sources → Group channels, or `docket config slackGroupChannels '["backend"]'`; with the list empty, docket pulls no group mentions.
 
@@ -102,7 +102,7 @@ The batch is checked whole before anything is written. An unchanged item changes
 Docket's core doesn't depend on any one tool. Tickets, steps, drafts, waits and notes live in your local database, and sources only feed **items** into it. A different setup changes which sources you have, not how you work. There are three ways in:
 
 1. **Built-in source:** GitHub (review requests and your PRs), Linear and Slack. These carry docket-specific logic, such as closing a review request once it's gone and writing tracker state onto tickets.
-2. **Script source:** your script prints item lines on a timer. It can be on/off, have an interval and get its own dashboard card, all in Settings. Docket only stores what the script prints.
+2. **Script source:** your script prints item lines on a timer. It can be on/off and have an interval, in Settings; a `recurring` rule with its name puts its items on one ticket. Docket only stores what the script prints.
 3. **Agent path:** Claude reads through a connector and writes items with `item_put`, only while a session runs.
 
 One gap applies to every non-Linear tracker: **tracker sync is Linear-only.** Only the Linear built-in writes the tracker's state, priority and assignee onto the matching docket ticket; that's what the board and the `[TRACKER: ...]` warning read. A script source can only print items, so with another tracker the ticket's own fields are the only state docket has.
@@ -117,11 +117,11 @@ One gap applies to every non-Linear tracker: **tracker sync is Linear-only.** On
 
 **Monitoring stack**
 
-All of these become script sources that print `kind: "alert"` and land in Alerts, or in their own card.
+All of these become script sources that print `kind: "alert"` and land in Alerts, or on a recurring ticket by a `recurring` rule.
 
 | Tool | Feed | Note |
 |---|---|---|
-| Grafana alerting | Firing alerts API with a read-only token | Has resolved state. The script must print resolved alerts with `needs_me: false` so they leave the card. |
+| Grafana alerting | Firing alerts API with a read-only token | Has resolved state. The script must print resolved alerts with `needs_me: false` so they leave the inbox. |
 | Better Stack | Uptime incidents API (open incidents) | Same pattern as the bundled incident.io example. |
 | PagerDuty / incident.io | Bundled examples | Untested against live accounts. |
 | Slack alert channels | Built in (`slackAlertChannels`) | Easiest if alerts already post to Slack. No resolved state; your ✅ clears one. |
