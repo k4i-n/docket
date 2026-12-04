@@ -1423,6 +1423,10 @@ summary {
 .steps .ic-copy,
 .note-actions .ic-copy,
 .d-actions .ic-copy,
+.steps .ic-ok,
+.steps .ic-undo,
+.d-actions .ic-ok,
+.d-actions .ic-undo,
 .ask .ic-copy,
 .d-comments .ic-copy,
 .set-sec .ic-copy {

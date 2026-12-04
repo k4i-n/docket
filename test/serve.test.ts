@@ -597,6 +597,11 @@ describe("serve", () => {
       /measure webhook latency<\/span><\/span>[\s\S]*?<button type="button" class="ic ic-copy"[^>]*data-copy="measure webhook latency"/,
     );
     assert.match(page, /data-copy="ENG-7#1" data-hotkey="c"/);
+    assert.match(
+      page,
+      /<button type="button" class="ic ic-ok" title="Done · e" aria-label="Done" data-act="step-done" data-ticket="ENG-7" data-n="1"/,
+    );
+    assert.doesNotMatch(page, /<span>Not done<\/span>/);
     const settings = await (await fetch(`${server.url}/settings?part=1`)).text();
     assert.match(settings, /<kbd>c \/ C<\/kbd>/);
     assert.match(settings, /<kbd>t<\/kbd><\/dt><dd>copy text<\/dd>/);
@@ -609,6 +614,11 @@ describe("serve", () => {
     assert.equal((await first("step ENG-7#1"))?.kind, "Step");
     assert.equal((await first("ENG-7/ask ops"))?.kind, "Draft");
     assert.equal((await first("gate ENG-7"))?.kind, "Gate");
+    await docket(["done", "ENG-7#1"]);
+    assert.match(
+      await (await fetch(`${server.url}/t/ENG-7?part=1`)).text(),
+      /class="ic ic-undo" title="Not done · u" aria-label="Not done" data-act="step-undo" data-ticket="ENG-7" data-n="1"/,
+    );
   });
 
   test("a PR body draft is internal, and the PR it became marks it posted with the PR's url and body", async () => {
@@ -811,6 +821,10 @@ describe("serve", () => {
     assert.equal(drafted.needs, before.needs + 1);
     assert.equal(needRows(drafted.reply).length, needRows(before.reply).length + 1);
     assert.match((await items()).open, /data-key="td-tell qa"/);
+    assert.match(
+      (await items()).open,
+      /data-key="td-tell qa"[\s\S]*?class="ic ic-ok" title="Sent · e" aria-label="Sent" data-act="sent" data-ticket="ENG-7" data-label="tell qa"/,
+    );
 
     await docket(["done", "ENG-7/tell qa"]);
     const sent = await home();
@@ -819,7 +833,10 @@ describe("serve", () => {
     const after = await items();
     assert.doesNotMatch(after.open, /td-tell qa/);
     assert.match(after.handled, /<li class="draft" data-key="td-tell qa">[\s\S]*?fix is on staging/);
-    assert.match(after.handled, /data-act="draft-unsent" data-ticket="ENG-7" data-label="tell qa">Not sent</);
+    assert.match(
+      after.handled,
+      /class="ic ic-undo" title="Not sent · u" aria-label="Not sent" data-act="draft-unsent" data-ticket="ENG-7" data-label="tell qa"/,
+    );
 
     assert.equal((await call("POST", "/tickets/ENG-7/drafts/tell%20qa/unposted", {})).status, 200);
     assert.match((await home()).reply, /data-key="l-send-ENG-7-tell qa"/);

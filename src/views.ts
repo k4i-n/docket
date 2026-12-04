@@ -982,7 +982,7 @@ function openRows(open: number): string {
   return open === 0 ? `<li class="empty" data-tab-panel="open">—</li>` : "";
 }
 
-function draftButtons(d: DraftRow, cls = "", copy = true, mark = true): string {
+function draftButtons(d: DraftRow, cls: string, copy: boolean, mark: boolean): string {
   const which = { ticket: draftOwner(d), label: d.label };
   const done = !mark
     ? ""
@@ -1108,8 +1108,16 @@ function draftEnd(d: DraftRow): string[] {
   return [];
 }
 
+function draftTick(d: DraftRow): string {
+  const draft = { ticket: draftOwner(d), label: d.label };
+  if (d.status === "draft")
+    return iconButton("ok", "Sent", "e", d.match_ref === null ? { act: "sent", ...draft } : null);
+  if (d.status === "dropped") return `<span class="ic ic-ok" aria-hidden="true"></span>`;
+  return iconButton("undo", "Not sent", "u", { act: "draft-unsent", ...draft });
+}
+
 function draftRow(ctx: Ctx, d: DraftRow): string {
-  return `<li class="draft${d.status === "dropped" ? " is-dropped" : ""}" data-key="td-${esc(ticketDraftKey(d))}"><div class="d-head">${itemLink(ctx, d.item)}<span class="d-label">${line(ctx, d.label)}</span>${verdictPill(d)}${pill(d.status, DRAFT_TONE[d.status] ?? "green")}${d.channel ? pill(d.channel, "teal") : ""}${stampSpan(draftStamps(ctx, d))}<span class="d-actions">${draftButtons(d)}${moreMenu(
+  return `<li class="draft${d.status === "dropped" ? " is-dropped" : ""}" data-key="td-${esc(ticketDraftKey(d))}"><div class="d-head">${itemLink(ctx, d.item)}<span class="d-label">${line(ctx, d.label)}</span>${verdictPill(d)}${pill(d.status, DRAFT_TONE[d.status] ?? "green")}${d.channel ? pill(d.channel, "teal") : ""}${stampSpan(draftStamps(ctx, d))}<span class="d-actions">${copyButton(d.sent_text ?? d.body, null)}${draftTick(d)}${moreMenu(
     `menu-td-${ticketDraftKey(d)}`,
     [
       copyId(`${draftOwner(d)}/${d.label}`),
@@ -1354,16 +1362,23 @@ function stepMenu(ticket: string, s: StepRow): string {
     ]);
   const state =
     s.done_at !== null
-      ? menuItem("undo", "Not done", { act: "step-undo", ...step })
+      ? []
       : isDoing(s)
-        ? menuItem("undo", "Not started", { act: "step-unstart", ...step })
-        : menuItem("right", "Start", { act: "step-start", ...step });
+        ? [menuItem("undo", "Not started", { act: "step-unstart", ...step })]
+        : [menuItem("right", "Start", { act: "step-start", ...step })];
   return moreMenu(`menu-step-${s.n}`, [
     copyId(`${ticket}#${s.n}`),
     menuItem("edit", "Edit", { act: "step-edit", ...step, ask: "Step", "ask-value": s.title }),
-    state,
+    ...state,
     menuItem("ignore", "Drop", { act: "step-remove", ...step }),
   ]);
+}
+
+function stepTick(ticket: string, s: StepRow): string {
+  const step = { ticket, n: s.n };
+  if (s.dropped_at !== null) return `<span class="ic ic-ok" aria-hidden="true"></span>`;
+  if (s.done_at !== null) return iconButton("undo", "Not done", "u", { act: "step-undo", ...step });
+  return iconButton("ok", "Done", "e", { act: "step-done", ...step });
 }
 
 function stepRow(ctx: Ctx, ticket: string, s: StepRow, place: number | undefined): string {
@@ -1383,7 +1398,7 @@ function stepRow(ctx: Ctx, ticket: string, s: StepRow, place: number | undefined
   const about = firstLine(s.description);
   const desc = about === null ? "" : `<span class="s-desc">${line(ctx, about)}</span>`;
   const hover = s.description === null ? "" : ` title="${esc(s.description)}"`;
-  return `<li class="${cls}" data-key="s-${s.n}"${hidden}><span class="check" data-n="${place ?? "–"}"></span><span class="s-title"${hover}><span class="s-name">${line(ctx, s.title)}</span>${desc}</span>${doing}${on}${evidence}${times}${copyButton(s.description === null ? s.title : `${s.title}\n\n${s.description}`)}${stepMenu(ticket, s)}</li>`;
+  return `<li class="${cls}" data-key="s-${s.n}"${hidden}><span class="check" data-n="${place ?? "–"}"></span><span class="s-title"${hover}><span class="s-name">${line(ctx, s.title)}</span>${desc}</span>${doing}${on}${evidence}${times}${copyButton(s.description === null ? s.title : `${s.title}\n\n${s.description}`)}${stepTick(ticket, s)}${stepMenu(ticket, s)}</li>`;
 }
 
 type Folder = { name: string; path: string; files: FileEntry[]; folders: Folder[] };
