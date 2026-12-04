@@ -5,7 +5,7 @@
 The repository is a Claude Code plugin: the docket MCP server, session hooks and two skills.
 
 - `.mcp.json` connects to `${DOCKET_URL:-http://127.0.0.1:7420}/mcp`; its `headersHelper` runs `docket mcp-headers`, which prints the bearer header from the token next to the database (`DOCKET_DB`), so no token sits in a config file or the environment. `alwaysLoad` makes a headless `claude -p` wait for the docket tools before it starts.
-- `docket-sync`: the judgment docket cannot do by rule: matches your sent Slack messages to drafts by meaning (`done` with the sent wording, or a match for you to confirm), attaches items to tickets, and reads the sources docket does not fetch itself (mail, and any source with a connector but no built-in), read only, through the docket tools.
+- `docket-sync`: the judgment docket cannot do by rule: matches your sent Slack messages to drafts by meaning (`done` with the sent wording, or a match for you to confirm), places the Unplaced items (attach, a new ticket, or drop as not mine), and reads the sources docket does not fetch itself (mail, and any source with a connector but no built-in), read only, through the docket tools.
 - `docket-source`: writes a script source for a service docket has no built-in for.
 
 ```
