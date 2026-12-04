@@ -863,9 +863,11 @@ export function draft(
   extra: DraftExtra = {},
 ): Result {
   if (!label.trim()) throw new DocketError("draft label is empty");
+  if (!body.trim() && !extra.verdict && extra.comments == null)
+    throw new DocketError(`draft "${label}" is empty: give its text with --file or --stdin`);
   const owner = draftOwnerOf(ctx, id);
-  const existing = findDraft(ctx, owner, label);
   const given = extra.item == null ? null : itemKey(extra.item.trim());
+  const existing = findDraft(ctx, owner, label);
   const link = owner.item ?? (given === null ? (existing?.item ?? null) : given || null);
   if (existing?.ticket_id === null && given === "")
     throw new DocketError(`draft "${label}" has no ticket, so it keeps its item`);

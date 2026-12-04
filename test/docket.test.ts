@@ -1108,6 +1108,7 @@ describe("schema upgrade", () => {
     assert.equal(sql<{ n: number }>("SELECT count(*) AS n FROM wait WHERE reopened_at IS NOT NULL")[0]?.n, 0);
     assert.equal(sql<{ n: number }>("SELECT count(*) AS n FROM script_source")[0]?.n, 0);
     assert.equal(sql<{ n: number }>("SELECT count(*) AS n FROM draft")[0]?.n, EXPECTED.drafts);
+    stdin = "text";
     await ok("draft", "ENG-7", "later", "--stdin", "--send-at", "tomorrow 12:00");
     assert.equal(await ok("set", "ENG-7", "order", "1"), "ENG-7 is #1 in todo");
   });
@@ -1334,7 +1335,7 @@ describe("send at", () => {
     assert.match((await docket("draft", "ENG-7", "x", "--stdin", "--send-at", "25:00")).err, /no time 25:00/);
     assert.match(await ok("later", "ENG-7/x", "--for", "tomorrow 08:00"), / · send 8\/1 08:00$/);
     assert.match(await ok("sources"), /ENG-7 \| x \| - \| send 2026-08-01 08:00 \| text/);
-    stdin = "";
+    stdin = "text again";
     await ok("draft", "ENG-7", "x", "--stdin");
     assert.doesNotMatch(await ok("sources"), /send 2026/);
   });
@@ -1401,6 +1402,14 @@ describe("drafts on items", () => {
 
     await ok("done", "ENG-7/pr body");
     assert.match(await itemsOf("--needs-me"), /Cap exports/);
+  });
+
+  test("an empty draft is refused unless it carries a review verdict", async () => {
+    await imported();
+    stdin = "  ";
+    assert.match((await docket("draft", "ENG-7", "ask", "--stdin")).err, /draft "ask" is empty/);
+    await ok("draft", "ENG-7", "lgtm", "--stdin", "--verdict", "approve");
+    assert.match(await draftsOf("ENG-7"), /^lgtm \| draft/m);
   });
 
   test("a ticket draft keeps its item until cleared, and the item finds it unless two drafts share a label", async () => {
