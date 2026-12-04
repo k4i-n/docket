@@ -105,6 +105,8 @@ type Need = {
   drop?: Data;
   attach?: Data;
   question?: string;
+  menu?: string[];
+  opened?: true;
   text?: string;
   stamps?: string;
   showStamps?: true;
@@ -338,6 +340,7 @@ function rail(n: Need, pinned: boolean, target: string | null, scope: string): s
     ...(n.attach === undefined ? [] : [menuItem("link", "Attach to…", n.attach)]),
     ...(n.drop === undefined ? [] : [menuItem("ignore", "Drop", n.drop)]),
     ...(n.detach === undefined ? [] : [menuItem("ignore", "Detach", { act: "item-detach", ...n.detach })]),
+    ...(n.menu ?? []),
   ];
   return `<span class="rail">${copyButton(n.text)}${first}<details class="menu" data-key="menu-${esc(scope + n.key)}"><summary class="ic ic-more" title="More" aria-label="More">${svg("more")}</summary><div class="menu-pop">${items.join("")}</div></details></span>`;
 }
@@ -800,15 +803,15 @@ function needRow(ctx: Ctx, n: Need, pinned: boolean, showVerb: boolean | "inline
   const question = n.question ?? "";
   const oneLine = n.oneLine !== undefined && question === "";
   const dimLabel = n.dim === null ? "" : `<span class="dim-label">${esc(n.dim)}</span>`;
-  const finished = n.dim !== null && ["done", "answered", "dropped", "yes", "no"].includes(n.dim);
+  const folds = n.fold === true || n.body !== undefined || n.drafts !== undefined;
+  const finished = n.dim !== null && ["done", "answered", "dropped", "sent", "yes", "no"].includes(n.dim);
   const pin = pinned ? `<span class="pinmark" title="Pinned">${svg("pin")}</span>` : "";
-  const cls = `need tone-${n.tone}${oneLine ? " one-line" : ""}${n.dim === null ? "" : " is-dim"}${finished ? " is-done" : ""}${pinned ? " pinned" : ""}`;
+  const cls = `need tone-${n.tone}${n.opened && folds ? " open" : ""}${oneLine ? " one-line" : ""}${n.dim === null ? "" : " is-dim"}${finished ? " is-done" : ""}${pinned ? " pinned" : ""}`;
   const panel =
     n.panel === undefined ? "" : ` data-tab-panel="${n.panel}"${n.panel.split(" ").includes("open") ? "" : " hidden"}`;
-  const folds = n.fold === true || n.body !== undefined || n.drafts !== undefined;
   const fold = folds ? ` data-fold-key="nfold-${esc(scope + n.key)}"` : "";
   const caret = folds
-    ? `<button type="button" class="n-caret" data-fold-toggle aria-expanded="false" title="Show more · space" aria-label="Show more">${svg("down")}</button>`
+    ? `<button type="button" class="n-caret" data-fold-toggle aria-expanded="${n.opened ? "true" : "false"}" title="Show more · space" aria-label="Show more">${svg("down")}</button>`
     : `<span class="n-caret"></span>`;
   const verb = showVerb === "inline" ? `<span class="verb verb-inline">${esc(n.verb)}</span>` : "";
   const hover = n.oneLine ? ` title="${esc(n.oneLine)}"` : "";
@@ -1041,12 +1044,6 @@ function itemName(item: string | null): string | null {
   return githubRef(item) ?? item;
 }
 
-function itemLink(ctx: Ctx, item: string | null): string {
-  if (item === null) return "";
-  const name = itemName(item) ?? item;
-  return /^https?:/.test(item) ? linker(ctx)(item, name, "d-item") : `<span class="d-item">${esc(name)}</span>`;
-}
-
 function itemDrafts(ctx: Ctx, i: ItemRow, open: boolean): DraftRow[] {
   return all<DraftRow>(
     ctx.db,
@@ -1100,43 +1097,47 @@ function draftStamps(ctx: Ctx, d: DraftRow): string {
   ]);
 }
 
-const DRAFT_TONE: Record<string, Tone> = { draft: "blue", dropped: "grey" };
+const DRAFT_DIM: Record<string, string> = { posted: "sent", answered: "answered", dropped: "dropped" };
 
-function draftEnd(d: DraftRow): string[] {
+function draftNeed(ctx: Ctx, d: DraftRow): Need {
   const draft = { ticket: draftOwner(d), label: d.label };
-  const remove = menuItem("trash", "Remove", {
-    act: "draft-remove",
-    ...draft,
-    confirm: `Remove draft "${d.label}"?`,
-  });
-  if (d.status === "draft") return [menuItem("ignore", "Drop", { act: "draft-drop", ...draft }), remove];
-  if (d.status === "dropped") return [menuItem("undo", "Restore", { act: "draft-restore", ...draft }), remove];
-  return [];
-}
-
-function draftTick(d: DraftRow): string {
-  const draft = { ticket: draftOwner(d), label: d.label };
-  if (d.status === "draft")
-    return iconButton("ok", "Sent", "e", d.match_ref === null ? { act: "sent", ...draft } : null);
-  if (d.status === "dropped") return `<span class="ic ic-ok" aria-hidden="true"></span>`;
-  return iconButton("undo", "Not sent", "u", { act: "draft-unsent", ...draft });
-}
-
-function draftRow(ctx: Ctx, d: DraftRow): string {
-  return `<li class="draft${d.status === "dropped" ? " is-dropped" : ""}" data-key="td-${esc(ticketDraftKey(d))}"><div class="d-head">${itemLink(ctx, d.item)}<span class="d-label">${line(ctx, d.label)}</span>${verdictPill(d)}${pill(d.status, DRAFT_TONE[d.status] ?? "green")}${d.channel ? pill(d.channel, "teal") : ""}${stampSpan(draftStamps(ctx, d))}<span class="d-actions">${copyButton(d.sent_text ?? d.body, null)}${draftTick(d)}${moreMenu(
-    `menu-td-${ticketDraftKey(d)}`,
-    [
-      copyId(`${draftOwner(d)}/${d.label}`),
-      menuItem("edit", "Rename", {
-        act: "draft-rename",
-        ticket: draftOwner(d),
-        label: d.label,
-        ask: "Label",
-        "ask-value": d.label,
-      }),
-      ...draftEnd(d),
+  const url = draftUrl(ctx, d);
+  const open = d.status === "draft";
+  const verdict = verdictPill(d);
+  const remove = menuItem("trash", "Remove", { act: "draft-remove", ...draft, confirm: `Remove draft "${d.label}"?` });
+  return {
+    key: `td-${ticketDraftKey(d)}`,
+    id: { shown: null, token: `${draft.ticket}/${d.label}` },
+    rank: 2,
+    since: d.posted_at ?? d.created_at ?? nowIso(ctx.now),
+    verb: open ? "Draft" : d.status === "dropped" ? "Dropped" : "Sent",
+    tone: open ? "teal" : "grey",
+    title:
+      url === null ? `<span class="need-title">${line(ctx, d.label)}</span>` : linker(ctx)(url, d.label, "need-title"),
+    sub: sourceLine([d.channel, githubRef(d.item)]),
+    body: d.sent_text ?? d.body,
+    ...draftMore(ctx, [d], false),
+    ask: verdict === "" ? "" : askChips("", [verdict]),
+    ticket: null,
+    href: url,
+    dim: open ? null : (DRAFT_DIM[d.status] ?? d.status),
+    ok: open && d.match_ref === null ? { label: "Sent", data: { act: "sent", ...draft } } : null,
+    undo: open ? null : { act: d.status === "dropped" ? "draft-restore" : "draft-unsent", ...draft },
+    later: open ? { act: "draft-later", data: draft } : null,
+    ...(open ? { drop: { act: "draft-drop", ...draft } } : {}),
+    text: d.sent_text ?? d.body,
+    stamps: draftStamps(ctx, d),
+    showStamps: true,
+    pin: false,
+    menu: [
+      menuItem("edit", "Rename", { act: "draft-rename", ...draft, ask: "Label", "ask-value": d.label }),
+      ...(open || d.status === "dropped" ? [remove] : []),
     ],
-  )}</span></div><div class="d-body md">${markdown(ctx, d.sent_text ?? d.body)}</div>${commentList(ctx, draftComments(ctx, d))}</li>`;
+  };
+}
+
+function draftRow(ctx: Ctx, d: DraftRow, opened = false): string {
+  return needRow(ctx, { ...draftNeed(ctx, d), ...(opened ? { opened: true as const } : {}) }, false);
 }
 
 type TicketTab = { name: string; label: string; tickets: Ticket[] };
@@ -1505,7 +1506,7 @@ export function draftBody(ctx: Ctx, owner: string, label: string, live: Live): s
   const head = `<div class="page-head">${ticketLink(ticket)}<h1>${line(ctx, d.label)}</h1></div>`;
   return `${header(ctx, live, "ticket")}
 ${head}
-<main class="draft-view"><ul class="rows">${draftRow(ctx, d)}</ul></main>`;
+<main class="draft-view"><ul class="rows needs-list">${draftRow(ctx, d, true)}</ul></main>`;
 }
 
 export type Home = { tab: string; ticket: string | null; item: number | null; day: string | null };

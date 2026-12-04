@@ -373,11 +373,6 @@ h1 {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.d-item {
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
 .page-head .tid {
   font-size: 16px;
 }
@@ -1028,7 +1023,7 @@ button.busy::after {
   border-color: var(--green);
   color: #fff;
 }
-:is(.md, .need-title, .need-sub, .ask, .t-title, .t-next, .s-title, .e-text, .page-head h1, .d-label, summary) code {
+:is(.md, .need-title, .need-sub, .ask, .t-title, .t-next, .s-title, .e-text, .page-head h1, summary) code {
   font:
     12.5px ui-monospace,
     SFMono-Regular,
@@ -1099,19 +1094,6 @@ button.busy::after {
 [data-tab-panel][hidden] {
   display: none;
 }
-.draft {
-  padding: 10px 0;
-}
-.d-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.d-label {
-  font-weight: 560;
-  min-width: 0;
-}
 .d-comments {
   list-style: none;
   margin: 8px 0 0;
@@ -1141,12 +1123,6 @@ button.busy::after {
   grid-column: 1 / -1;
   grid-row: 2;
 }
-.d-actions {
-  margin-left: auto;
-  display: flex;
-  gap: 6px;
-}
-.d-body,
 .n-body {
   font-weight: 400;
   margin: 8px 0 0;
@@ -1154,10 +1130,6 @@ button.busy::after {
   background: var(--sunk);
   border-radius: 8px;
   overflow-wrap: anywhere;
-}
-.d-body {
-  max-height: 9em;
-  overflow: auto;
 }
 
 /* activity and timeline */
@@ -1222,14 +1194,6 @@ button.busy::after {
 .file-view,
 .draft-view {
   padding: 18px 24px 40px;
-}
-.draft-view .d-body {
-  max-height: none;
-}
-.draft.is-dropped .d-label,
-.draft.is-dropped .d-body {
-  color: var(--muted);
-  text-decoration: line-through;
 }
 .file-frame {
   display: block;
@@ -1304,10 +1268,10 @@ button.busy::after {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-:is(.state dd, .d-body) > :first-child {
+.state dd > :first-child {
   margin-top: 0;
 }
-:is(.state dd, .d-body) > :last-child {
+.state dd > :last-child {
   margin-bottom: 0;
 }
 .steps {
@@ -1426,14 +1390,10 @@ summary {
 }
 .steps .ic-more,
 .note-actions .ic-more,
-.d-actions .ic-more,
 .steps .ic-copy,
 .note-actions .ic-copy,
-.d-actions .ic-copy,
 .steps .ic-ok,
 .steps .ic-undo,
-.d-actions .ic-ok,
-.d-actions .ic-undo,
 .ask .ic-copy,
 .d-comments .ic-copy,
 .set-sec .ic-copy {

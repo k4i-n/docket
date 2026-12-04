@@ -836,10 +836,13 @@ describe("serve", () => {
     assert.equal(sent.needs, before.needs);
     const after = await items();
     assert.doesNotMatch(after.open, /td-tell qa/);
-    assert.match(after.handled, /<li class="draft" data-key="td-tell qa">[\s\S]*?fix is on staging/);
     assert.match(
       after.handled,
-      /class="ic ic-undo" title="Not sent · u" aria-label="Not sent" data-act="draft-unsent" data-ticket="ENG-7" data-label="tell qa"/,
+      /<li class="need tone-grey is-dim is-done" data-key="td-tell qa"[\s\S]*?<span class="verb">Sent<\/span>[\s\S]*?<div class="n-more"><div class="n-body md"><p>fix is on staging<\/p>/,
+    );
+    assert.match(
+      after.handled,
+      /class="ic ic-undo" title="Undo · u" aria-label="Undo" data-act="draft-unsent" data-ticket="ENG-7" data-label="tell qa"/,
     );
 
     assert.equal((await call("POST", "/tickets/ENG-7/drafts/tell%20qa/unposted", {})).status, 200);
@@ -1099,7 +1102,10 @@ describe("serve", () => {
     assert.equal(view.status, 200);
     const page = await view.text();
     assert.match(page, /<h1>web-144<\/h1>/);
-    assert.match(page, /<div class="d-body md"><p>Two notes\.<\/p><\/div>/);
+    assert.match(
+      page,
+      /<li class="need tone-teal open" data-key="td-[^"]*web-144"[\s\S]*?aria-expanded="true"[\s\S]*?<div class="n-body md"><p>Two notes\.<\/p><\/div>/,
+    );
     assert.match(page, /<span class="pill tone-blue">comment<\/span>/);
     assert.match(page, /<code class="d-path" title="src\/limit\.ts:12">/);
     assert.match(
@@ -1139,7 +1145,7 @@ describe("serve", () => {
     assert.match(html, /<div class="n-body md"><p>Run:<\/p><pre><code>make db<\/code><\/pre><\/div>/);
     assert.match(html, /data-copy="Run:\n```\nmake db\n```"/);
     const page = await (await fetch(`${server.url}/t/ENG-7?part=1`)).text();
-    assert.match(page, /<span class="d-label">ask <code>ops<\/code><\/span>/);
+    assert.match(page, /data-key="td-ask [^"]*ops[^"]*"[\s\S]*?<span class="need-title">ask <code>ops<\/code><\/span>/);
     assert.match(page, /<summary>about <strong>limits<\/strong> <span class="ts">added [^<]+<\/span><\/summary>/);
   });
 
@@ -1937,12 +1943,12 @@ describe("send later", () => {
       /<section class="items-sec">[\s\S]*?<\/section>/.exec(
         await (await fetch(`${server.url}/t/ENG-7?part=1`)).text(),
       )?.[0] ?? "";
-    assert.match(await items(), /data-key="td-for later">[\s\S]*?send 12-31 12:00[\s\S]*?year end/);
+    assert.match(await items(), /data-key="td-for later"[^>]*>[\s\S]*?send 12-31 12:00[\s\S]*?year end/);
     const later = await call("POST", `/tickets/ENG-7/drafts/${encodeURIComponent("due now")}/later`, { for: "1h" });
     assert.equal(later.status, 200);
     const moved = await (await fetch(`${server.url}/?part=1`)).text();
     assert.doesNotMatch(listBody(moved), /due now/);
-    assert.match(await items(), /data-key="td-due now">[\s\S]*?ping product/);
+    assert.match(await items(), /data-key="td-due now"[^>]*>[\s\S]*?ping product/);
   });
   test("a draft for an item docket has no row is a Send row; an internal draft shows on its ticket page only", async () => {
     await docket(["draft", "https://github.com/acme/web/pull/150", "review", "--stdin"], "Looks good.");
@@ -2850,7 +2856,7 @@ describe("drop and times", () => {
     const handled = page.slice(page.indexOf('<details class="handled"'));
     assert.match(
       handled,
-      /<li class="draft is-dropped" data-key="td-tell qa"[^>]*>[\s\S]*?<span class="pill tone-grey">dropped<\/span><span class="stamps">added [^<·]+ · dropped [^<]+<\/span>[\s\S]*?data-act="draft-restore"/,
+      /<li class="need tone-grey is-dim is-done" data-key="td-tell qa"[^>]*>[\s\S]*?<span class="dim-label">dropped<\/span> · [\s\S]*?<span class="stamps">added [^<·]+ · dropped [^<]+<\/span>[\s\S]*?class="ic ic-undo"[^>]*data-act="draft-restore"/,
     );
   });
 });
