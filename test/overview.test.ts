@@ -8,7 +8,7 @@ import * as commands from "../src/commands.ts";
 import { loadConfig } from "../src/config.ts";
 import { openDb } from "../src/db.ts";
 import * as items from "../src/items.ts";
-import { firstHandled, flow, handled, handledCount, stuck } from "../src/overview.ts";
+import { firstHandled, flow, handled, handledCount, stale } from "../src/overview.ts";
 import * as steps from "../src/steps.ts";
 import * as waits from "../src/waits.ts";
 
@@ -86,7 +86,7 @@ describe("in and out", () => {
   });
 });
 
-describe("stuck", () => {
+describe("stale", () => {
   test("old unsent drafts, long Doing steps, waits past their ping and quiet in-progress tickets", () => {
     now = new Date("2026-11-20T01:00:00Z");
     commands.draft(ctx(), "ENG-1", "old ask", "Can we?", null, null);
@@ -98,7 +98,7 @@ describe("stuck", () => {
     now = new Date("2026-12-01T01:00:00Z");
     commands.ticketNew(ctx(), "ENG-2", "Fresh", "inprogress");
     assert.deepEqual(
-      stuck(ctx()).map((s) => [s.label, s.n, s.names, s.href]),
+      stale(ctx()).map((s) => [s.label, s.n, s.names, s.href]),
       [
         ["Drafts unsent over 1 day", 1, ["old ask"], "/t/ENG-1"],
         ["Doing over 3 days", 1, ["ENG-1#1 build"], "/t/ENG-1"],

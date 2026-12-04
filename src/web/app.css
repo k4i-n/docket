@@ -2700,7 +2700,7 @@ kbd {
   white-space: nowrap;
   pointer-events: none;
 }
-.stuck-list {
+.stale-list {
   display: grid;
   gap: 3px;
   margin: 0;
@@ -2708,20 +2708,20 @@ kbd {
   list-style: none;
   font-size: 12px;
 }
-.stuck-list li,
-.stuck-list a {
+.stale-list li,
+.stale-list a {
   display: flex;
   justify-content: space-between;
   gap: 8px;
   color: var(--text);
 }
-.stuck-list li > a {
+.stale-list li > a {
   flex: 1;
 }
-.stuck-label {
+.stale-label {
   color: var(--muted);
 }
-.stuck-list .is-zero {
+.stale-list .is-zero {
   opacity: 0.55;
 }
 .hero.is-clear {

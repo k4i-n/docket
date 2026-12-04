@@ -1137,7 +1137,7 @@ describe("serve", () => {
     assert.match(await list("log"), /<li class="event" data-key="ev-\d+" data-open="\/\?tab=log&amp;t=ENG-7">/);
   });
 
-  test("the overview sits above the two panes: the inbox with the oldest, in and out, stuck, handled per day", async () => {
+  test("the overview sits above the two panes: the inbox with the oldest, stale, arrived vs cleared, handled per day", async () => {
     await askGate();
     await docket(["step", "add", "ENG-42", "write the migration"]);
     await docket(["step", "add", "ENG-42", "ship it"]);
@@ -1150,10 +1150,9 @@ describe("serve", () => {
       /<span class="tile-title">Inbox<\/span>[\s\S]*?<div class="donut"[^>]*><svg[\s\S]*?<\/svg><span class="donut-n">2<\/span>/,
     );
     assert.match(top, /<a class="tile-note" href="\/\?tab=inbox&amp;t=ENG-\d+&amp;row=[^"]+">oldest /);
-    assert.match(top, /<span class="tile-title">In \/ out<\/span>[\s\S]*?class="line-a"/);
     assert.match(
       top,
-      /<span class="tile-title">Stuck<\/span><\/div><div class="hero(?: is-clear)?">\d+<\/div><ul class="stuck-list">/,
+      /<span class="tile-title">Inbox<\/span>[\s\S]*?<span class="tile-title">Stale<\/span><\/div><div class="hero(?: is-clear)?">\d+<\/div><ul class="stale-list">[\s\S]*?<span class="tile-title">Arrived vs cleared<\/span>[\s\S]*?class="line-a"/,
     );
     assert.match(top, /<span class="tile-title">Handled<\/span><\/div><div class="hero">1<\/div>/);
     assert.match(top, /data-tip="[^"]*Steps 1"/);

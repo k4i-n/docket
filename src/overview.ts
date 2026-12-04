@@ -23,7 +23,7 @@ const QUIET_DAYS = 7;
 
 export type Bucket = { day: string; label: string; counts: Record<string, number> };
 export type Flow = { day: string; label: string; in: number; out: number };
-export type Stuck = { label: string; n: number; names: string[]; href: string | null };
+export type Stale = { label: string; n: number; names: string[]; href: string | null };
 
 function handledKind(l: { kind: string; text: string }): string | null {
   if (l.kind === "pr") return null;
@@ -97,7 +97,7 @@ function page(ticket: string | null | undefined): string | null {
   return ticket === null || ticket === undefined ? null : `/t/${encodeURIComponent(ticket)}`;
 }
 
-export function stuck(ctx: Ctx): Stuck[] {
+export function stale(ctx: Ctx): Stale[] {
   const drafts = all<DraftRow>(
     ctx.db,
     "SELECT * FROM draft WHERE status = 'draft' AND internal = 0 AND created_at < ? ORDER BY created_at",
