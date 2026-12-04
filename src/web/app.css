@@ -1284,8 +1284,10 @@ button.busy::after {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 7px 0;
+  padding: 7px 8px;
+  margin: 0 -8px;
   border-top: 1px solid var(--line);
+  border-radius: 6px;
 }
 .steps li:first-child {
   border-top: 0;
