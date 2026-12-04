@@ -44,7 +44,18 @@ import { neighbours } from "./reflect.ts";
 import { teamOf, workspaceOf, workspacesByTeam } from "./slackteam.ts";
 import { firstLine, isDoing, listSteps, places, progress } from "./steps.ts";
 import { parseTable } from "./table.ts";
-import { cut, githubRef, isDate, nowIso, nowTs, shiftDate, sinceDate, startOfDayIso, today } from "./util.ts";
+import {
+  cut,
+  githubName,
+  githubRef,
+  isDate,
+  nowIso,
+  nowTs,
+  shiftDate,
+  sinceDate,
+  startOfDayIso,
+  today,
+} from "./util.ts";
 
 export const BRAND = "Docket";
 
@@ -427,7 +438,7 @@ function itemTitle(i: ItemRow): string {
   if (title.endsWith(":")) return `${title} ${flat(i.body ?? "").slice(0, 200) || NO_TEXT}`;
   if (title !== "") return title;
   if (!/^https?:/.test(i.ref)) return i.ref;
-  return githubRef(i.ref) ?? [NO_TEXT, i.author].filter(Boolean).join(" · ");
+  return githubName(i.ref) ?? [NO_TEXT, i.author].filter(Boolean).join(" · ");
 }
 
 function withoutTicket(title: string, ticket: string | null): string {

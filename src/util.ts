@@ -82,6 +82,23 @@ export function githubRef(url: string | null): string | null {
   return m ? `${m[1]}#${m[2]}` : null;
 }
 
+const GITHUB_PAGE = /github\.com\/([^/]+\/[^/?#]+)\/(releases\/tag|actions\/runs|commit|commits)\/([^/?#]+)/;
+const PAGE_NAME: Record<string, string> = {
+  "releases/tag": "release",
+  "actions/runs": "run",
+  commit: "commit",
+  commits: "commits on",
+};
+
+export function githubName(url: string | null): string | null {
+  const ref = githubRef(url);
+  if (ref !== null) return ref;
+  const m = GITHUB_PAGE.exec(url ?? "");
+  if (m === null) return null;
+  const [, repo, page, rest] = m as unknown as [string, string, string, string];
+  return `${repo} ${PAGE_NAME[page]} ${page === "commit" ? rest.slice(0, 7) : decodeURIComponent(rest)}`;
+}
+
 export function cut(value: string, max: number): string {
   const line = value.replace(/\s*\n\s*/g, " ");
   if (line.length <= max) return line;

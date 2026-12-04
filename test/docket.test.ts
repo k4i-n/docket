@@ -532,8 +532,22 @@ describe("items", () => {
     assert.deepEqual(sql<{ changed_at: string }>("SELECT changed_at FROM item WHERE ref = ?", url), before);
     await ok("log", "ENG-42", "--ref", url);
     assert.equal(await itemsOf("--ticket", "ENG-7"), "no items");
-    assert.match(await ok("ticket", "ENG-42"), /^ {2}item 3 {2}https:\/\/github\.com\/acme\/web\/pull\/120$/m);
+    assert.match(await ok("ticket", "ENG-42"), /^ {2}item 3 {2}acme\/web#120$/m);
     assert.match((await docket("log", "ENG-7", "--ref", url, "--kind", "page")).err, /kind must be one of/);
+  });
+  test("a GitHub page with no title gets a name", async () => {
+    await imported();
+    const run = "https://github.com/acme/tap/actions/runs/47300494349";
+    const release = "https://github.com/acme/web/releases/tag/v0.3.0";
+    await ok("log", "ENG-7", "--ref", run);
+    await ok("log", "ENG-7", "--ref", release);
+    await ok("log", "ENG-7", "--ref", "https://github.com/acme/web/commit/b4893281d0c");
+    await ok("log", "ENG-7", "--ref", "https://github.com/acme/web/commits/main");
+    const shown = await ok("ticket", "ENG-7");
+    assert.match(shown, /item \d+ {2}acme\/tap run 47300494349$/m);
+    assert.match(shown, /item \d+ {2}acme\/web release v0\.3\.0$/m);
+    assert.match(shown, /item \d+ {2}acme\/web commit b489328$/m);
+    assert.match(shown, /item \d+ {2}acme\/web commits on main$/m);
   });
   test("item put stores a sync delta once, matches tickets by id and logs new and changed items", async () => {
     await imported();
