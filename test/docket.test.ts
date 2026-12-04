@@ -535,16 +535,17 @@ describe("items", () => {
     assert.match(await ok("ticket", "ENG-42"), /^ {2}item 3 {2}acme\/web#120$/m);
     assert.match((await docket("log", "ENG-7", "--ref", url, "--kind", "page")).err, /kind must be one of/);
   });
-  test("a GitHub page with no title gets a name", async () => {
+  test("a link takes the log line as its title only when it has none; a GitHub page with none gets a name", async () => {
     await imported();
     const run = "https://github.com/acme/tap/actions/runs/47300494349";
     const release = "https://github.com/acme/web/releases/tag/v0.3.0";
-    await ok("log", "ENG-7", "--ref", run);
+    await ok("log", "ENG-7", "bottles published", "--ref", run);
+    await ok("log", "ENG-7", "another line", "--ref", run);
     await ok("log", "ENG-7", "--ref", release);
     await ok("log", "ENG-7", "--ref", "https://github.com/acme/web/commit/b4893281d0c");
     await ok("log", "ENG-7", "--ref", "https://github.com/acme/web/commits/main");
     const shown = await ok("ticket", "ENG-7");
-    assert.match(shown, /item \d+ {2}acme\/tap run 47300494349$/m);
+    assert.match(shown, /item \d+ {2}bottles published$/m);
     assert.match(shown, /item \d+ {2}acme\/web release v0\.3\.0$/m);
     assert.match(shown, /item \d+ {2}acme\/web commit b489328$/m);
     assert.match(shown, /item \d+ {2}acme\/web commits on main$/m);

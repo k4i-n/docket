@@ -703,6 +703,8 @@ export function itemLine(i: ItemRow): string {
     .join(" | ");
 }
 
+const LINK_TITLE = 200;
+
 export type LinkOptions = { kind: string | null; title: string | null };
 
 export function link(ctx: Ctx, id: string, url: string, options: LinkOptions): Result {
@@ -719,7 +721,7 @@ export function link(ctx: Ctx, id: string, url: string, options: LinkOptions): R
       source,
       ref: url,
       kind,
-      title: options.title,
+      title: existing?.title ?? (options.title === null ? null : cut(options.title, LINK_TITLE)),
       url,
       state: null,
       author: null,
