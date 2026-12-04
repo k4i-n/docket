@@ -2480,7 +2480,7 @@ describe("home panes", () => {
     );
   });
 
-  test("an unplaced item opens in the right pane with Attach, New ticket and Drop", async () => {
+  test("an unplaced item opens in the right pane with Attach (to a ticket or a new one) and Drop", async () => {
     await docket(
       ["item", "put", "--stdin"],
       [
@@ -2519,15 +2519,9 @@ describe("home panes", () => {
     );
     assert.ok(
       pane.includes(
-        `<button type="button" class="" data-act="item-attach" data-id="${id}" data-ask="Attach to ticket" data-pick="ticket">Attach</button>`,
+        `<button type="button" class="" data-act="item-attach" data-id="${id}" data-title="Retry jitter" data-ask="Attach to ticket" data-pick="ticket">Attach</button><button type="button" class="" data-act="item-ignore" data-id="${id}">Drop</button></div>`,
       ),
     );
-    assert.ok(
-      pane.includes(
-        `<button type="button" class="" data-act="ticket-new" data-id="${id}" data-title="Retry jitter" data-ask="New ticket id" data-after="item-attach">New ticket</button>`,
-      ),
-    );
-    assert.ok(pane.includes(`<button type="button" class="" data-act="item-ignore" data-id="${id}">Drop</button>`));
     assert.match(pane, new RegExp(`data-key="item-${id}"[\\s\\S]*?>Retry jitter<`));
 
     const attached = rightPane((await page(`/?item=${placed}&part=1`)).html);

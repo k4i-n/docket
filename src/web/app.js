@@ -588,6 +588,25 @@ function pickRow(t) {
   return li;
 }
 
+function newTicketRow(id) {
+  const li = document.createElement("li");
+  li.setAttribute("role", "option");
+  li.className = "ad-new";
+  li.dataset.create = id;
+  const title = document.createElement("span");
+  title.className = "ad-title";
+  title.textContent = "New ticket";
+  const name = document.createElement("b");
+  name.className = "ad-id";
+  name.textContent = id;
+  li.append(name, title);
+  return li;
+}
+
+function picked(row) {
+  return row.dataset.create === undefined ? row.dataset.id : { create: row.dataset.create };
+}
+
 function ask(label, { value = "", input = true, pick = false } = {}) {
   const dialog = appDialog();
   const form = dialog.querySelector("form");
@@ -612,8 +631,10 @@ function ask(label, { value = "", input = true, pick = false } = {}) {
   const render = () => {
     const words = field.value.toLowerCase().split(/\s+/).filter(Boolean);
     const hits = options.filter((t) => words.every((w) => `${t.id} ${t.title ?? ""}`.toLowerCase().includes(w)));
+    const typed = field.value.trim();
+    const fresh = typed !== "" && !/\s/.test(typed) && !options.some((t) => t.id.toLowerCase() === typed.toLowerCase());
     active = 0;
-    list.replaceChildren(...hits.map(pickRow));
+    list.replaceChildren(...hits.map(pickRow), ...(fresh ? [newTicketRow(typed)] : []));
     mark();
   };
   return new Promise((resolve) => {
@@ -632,7 +653,7 @@ function ask(label, { value = "", input = true, pick = false } = {}) {
       if (!input) return finish(true);
       if (!pick) return finish(field.value.trim() || null);
       const row = rows()[active];
-      if (row) finish(row.dataset.id);
+      if (row) finish(picked(row));
     });
     on(dialog, "cancel", (e) => {
       e.preventDefault();
@@ -640,7 +661,7 @@ function ask(label, { value = "", input = true, pick = false } = {}) {
     });
     on(dialog, "click", (e) => {
       const row = e.target.closest(".ad-list li");
-      if (row) finish(row.dataset.id);
+      if (row) finish(picked(row));
       else if (e.target === dialog || e.target.closest("[data-ad-cancel]")) finish(null);
     });
     if (pick) {
@@ -671,18 +692,21 @@ async function act(button) {
   const data = { ...button.dataset };
   const name = data.act;
   closeMenus();
+  let create = false;
   if (data.ask !== undefined) {
-    const value = (await ask(data.ask, { value: data.askValue ?? "", pick: data.pick === "ticket" }))?.trim();
+    const answer = await ask(data.ask, { value: data.askValue ?? "", pick: data.pick === "ticket" });
+    create = typeof answer === "object" && answer !== null;
+    const value = (create ? answer.create : answer)?.trim();
     if (!value || value === data.askValue) return;
     data.value = value;
   }
   if (data.confirm !== undefined && !(await ask(data.confirm, { input: false }))) return;
   button.classList.add("busy");
   try {
+    if (create) await post("ticket-new", data);
     const r = await post(name, data);
     const result = await r.json().catch(() => ({}));
-    if (data.after !== undefined) {
-      await post(data.after, { ...data, ticket: data.value });
+    if (create) {
       navigate(`/?${new URLSearchParams({ tab: homeState().tab || "inbox", t: data.value })}`, "ticket");
       return;
     }
