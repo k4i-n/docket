@@ -2520,6 +2520,7 @@ describe("home panes", () => {
     const menu = `<button type="button" data-act="item-attach" data-id="${id}" data-title="Retry jitter" data-ask="Attach to ticket" data-pick="ticket">`;
     assert.ok(pane.includes(menu));
     assert.ok(keyRow(listBody(home.html), `l-item-${id}`).includes(menu));
+    assert.match(pane, /data-copy="Retry jitter"><svg[^>]*>[\s\S]*?<\/svg><span>Copy text<\/span>/);
     assert.match(
       pane,
       new RegExp(`data-act="item-ignore" data-id="${id}"><svg[^>]*>[\\s\\S]*?</svg><span>Drop</span>`),

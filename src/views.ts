@@ -104,6 +104,7 @@ type Need = {
   later: Later | null;
   drop?: Data;
   attach?: Data;
+  text?: string;
   stamps?: string;
   showStamps?: true;
   detach?: { id: number; ticket: string };
@@ -332,6 +333,7 @@ function rail(n: Need, pinned: boolean, target: string | null, scope: string): s
           menuItem("later", LATER_TEXT[later.act][f] ?? f, { act: later.act, ...later.data, for: f }),
         )),
     ...(target === null ? [] : [menuItem("open", "Open", { open: target }, "↵")]),
+    ...(n.text === undefined ? [] : [menuItem("copy", "Copy text", { copy: n.text })]),
     ...(n.href !== null && /^https?:/.test(n.href)
       ? [menuItem("link", "Copy link", { copy: n.href, hotkey: "C" }, "C")]
       : []),
@@ -723,6 +725,7 @@ function itemNeed(ctx: Ctx, i: ItemRow): Need {
     ok: { label: "Done", data: { act: "item-done", id: i.id } },
     undo: dim === null ? null : { act: itemUndo(i), id: i.id },
     later: dim === null ? { act: "item-snooze", data: { id: i.id } } : null,
+    text: i.body?.trim() || itemTitle(i),
     ...(i.ignored === null
       ? {
           drop: { act: "item-ignore", id: i.id },
