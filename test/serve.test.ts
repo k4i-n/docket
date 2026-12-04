@@ -2463,12 +2463,19 @@ describe("home panes", () => {
         bar.map((b) => [b.tab, b.label, b.href, b.on]),
         [
           ["inbox", "Inbox", "/?tab=inbox&amp;t=ENG-7", tab === "inbox"],
-          ["tickets", "Tickets", "/?tab=tickets&amp;t=ENG-7", tab === "tickets"],
+          ["tickets", "Tickets", "/?tab=tickets&amp;t=ENG-7", false],
           ["recurring", "Recurring", "/?tab=recurring&amp;t=ENG-7", tab === "recurring"],
           ["prs", "PRs", "/?tab=prs&amp;t=ENG-7", tab === "prs"],
           ["unplaced", "Unplaced", "/?tab=unplaced&amp;t=ENG-7", tab === "unplaced"],
-        ],
+        ].filter(([name]) => tab !== "tickets" || name !== "tickets"),
       );
+      if (tab === "tickets") {
+        assert.match(
+          html,
+          /<details class="menu tab-menu" data-key="tickets-pick"><summary class="tab on" role="tab" aria-selected="true" data-home-tab="tickets">Tickets <span class="tab-sub" data-tab-label>In progress<\/span> <b data-tab-count>\d+<\/b><svg[\s\S]*?<\/svg><\/summary><div class="menu-pop"><span class="tabs" role="tablist" data-tabs="tickets"><button type="button" role="tab" class="tab on" data-tab="inprogress"/,
+        );
+        assert.doesNotMatch(list, /data-tabs="tickets"/);
+      }
     }
     const { html } = await page("/?tab=inbox&t=ENG-7&part=1");
     const counts = Object.fromEntries(tabs(html).map((b) => [b.tab, b.count === undefined ? null : Number(b.count)]));

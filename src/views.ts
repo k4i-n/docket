@@ -1166,8 +1166,8 @@ function ticketList(ctx: Ctx, tab: TicketTab, on: boolean, needing: Map<string, 
   return `<div class="ticket-groups" data-tab-panel="${esc(tab.name)}"${hidden}>${groups.join("")}</div>`;
 }
 
-function ticketsSection(ctx: Ctx, tickets: Ticket[], needing: Map<string, Need[]>): string {
-  const groups: TicketTab[] = [
+function ticketTabs(ctx: Ctx, tickets: Ticket[]): TicketTab[] {
+  return [
     ...ctx.config.openDirs.map((dir) => ({
       name: dir,
       label: DIR_LABEL[dir] ?? dir,
@@ -1175,13 +1175,24 @@ function ticketsSection(ctx: Ctx, tickets: Ticket[], needing: Map<string, Need[]
     })),
     { name: "done", label: "Done", tickets: recentlyDone(ctx) },
   ];
-  const tabs = tabBar(
+}
+
+function ticketsSection(ctx: Ctx, groups: TicketTab[], needing: Map<string, Need[]>): string {
+  const grouped = isGrouped(
+    ctx.config.ticketGroups,
+    groups.filter((g) => g.name !== "done").flatMap((g) => g.tickets),
+  );
+  const lists = groups.map((g, i) => ticketList(ctx, g, i === 0, needing, grouped)).join("");
+  return `<div class="tickets">${lists}</div>`;
+}
+
+function ticketPick(groups: TicketTab[]): string {
+  const first = groups[0];
+  const bar = tabBar(
     "tickets",
     groups.map((g) => ({ name: g.name, label: g.label, count: g.tickets.length })),
   );
-  const grouped = isGrouped(ctx.config.ticketGroups, tickets);
-  const lists = groups.map((g, i) => ticketList(ctx, g, i === 0, needing, grouped)).join("");
-  return `<div class="tickets"><div class="sec-head">${tabs}</div>${lists}</div>`;
+  return `<details class="menu tab-menu" data-key="tickets-pick"><summary class="tab on" role="tab" aria-selected="true" data-home-tab="tickets">Tickets <span class="tab-sub" data-tab-label>${esc(first?.label ?? "")}</span> <b data-tab-count>${first?.tickets.length ?? 0}</b>${svg("down")}</summary><div class="menu-pop">${bar}</div></details>`;
 }
 
 function unplacedTab(ctx: Ctx, items: ItemRow[]): string {
@@ -1744,9 +1755,11 @@ function tabNav(
   tab: string,
   counts: Record<string, number | null>,
   at: { ticket: string | null; item: number | null },
+  pick: TicketTab[] = [],
 ): string {
   const links = HOME_TABS.map((t) => {
     const on = t.name === tab;
+    if (on && t.name === "tickets") return ticketPick(pick);
     const n = counts[t.name];
     const count = n === null || n === undefined ? "" : ` <b>${n}</b>`;
     return `<a class="tab${on ? " on" : ""}" role="tab" aria-selected="${on}" data-home-tab="${t.name}" href="${esc(homeHref(t.name, at))}">${esc(t.label)}${count}</a>`;
@@ -1862,14 +1875,16 @@ export function indexBody(ctx: Ctx, live: Live, home: Home, settings: () => stri
   const tab = HOME_TABS.some((t) => t.name === home.tab) ? home.tab : "inbox";
   const item = home.item === null ? null : (one<ItemRow>(ctx.db, "SELECT * FROM item WHERE id = ?", home.item) ?? null);
   const ticket = item === null ? pickTicket(ctx, home, rows, tickets) : null;
+  const ticketGroups =
+    tab === "tickets"
+      ? ticketTabs(
+          ctx,
+          tickets.filter((t) => t.recurring === 0),
+        )
+      : [];
   const body: Record<string, () => string> = {
     inbox: () => inboxTab(ctx, rows),
-    tickets: () =>
-      ticketsSection(
-        ctx,
-        tickets.filter((t) => t.recurring === 0),
-        needing,
-      ),
+    tickets: () => ticketsSection(ctx, ticketGroups, needing),
     recurring: () => recurringTab(ctx, recurring, needing),
     prs: () => prsTab(ctx, prs),
     unplaced: () => unplacedTab(ctx, unplaced),
@@ -1891,7 +1906,7 @@ export function indexBody(ctx: Ctx, live: Live, home: Home, settings: () => stri
   return `${header(ctx, live, rows.length, home)}
 <div class="overview-band">${overviewSection(ctx)}</div>
 <main class="split" style="--list: ${ctx.config.listWidth}%" data-needs-count="${rows.length}" data-tab="${tab}"${shown}>
-<section class="pane pane-list" aria-label="List">${tabNav(tab, counts, { ticket, item: item?.id ?? null })}<div class="list-body" data-keep-scroll data-key="list-${tab}">${body[tab]?.() ?? ""}</div></section>
+<section class="pane pane-list" aria-label="List">${tabNav(tab, counts, { ticket, item: item?.id ?? null }, ticketGroups)}<div class="list-body" data-keep-scroll data-key="list-${tab}">${body[tab]?.() ?? ""}</div></section>
 <div class="splitter" role="separator" aria-orientation="vertical" aria-label="Resize the list" aria-valuemin="20" aria-valuemax="60" aria-valuenow="${ctx.config.listWidth}" tabindex="0" data-splitter></div>
 <section class="pane pane-ticket" aria-label="Ticket"><button type="button" class="pane-back" data-pane-back>${svg("left")} Back</button>${right}</section>
 </main>${

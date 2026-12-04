@@ -804,6 +804,12 @@ function applyTab(shown = new Set()) {
       b.classList.toggle("on", on);
       b.setAttribute("aria-selected", String(on));
     }
+    const pick = bar.closest(".tab-menu");
+    const chosen = buttons.find((b) => b.dataset.tab === current);
+    if (pick && chosen) {
+      pick.querySelector("[data-tab-label]").textContent = chosen.firstChild.textContent.trim();
+      pick.querySelector("[data-tab-count]").textContent = chosen.querySelector("b")?.textContent ?? "";
+    }
     for (const el of bar.closest("section")?.querySelectorAll("[data-tab-panel]") ?? []) {
       const key = el.dataset.key;
       const out = !el.dataset.tabPanel.split(" ").includes(current);
@@ -1155,6 +1161,7 @@ document.addEventListener("click", async (e) => {
     if (fold) saveFold(fold, false);
     store(`docket.tab.${b.closest("[data-tabs]")?.dataset.tabs}`, b.dataset.tab);
     applyTab();
+    if (b.closest(".tab-menu")) closeMenus();
     return;
   }
   if (b?.dataset.wsFilter !== undefined) {
@@ -1286,6 +1293,13 @@ document.addEventListener(
   (e) => {
     const g = e.target;
     if (!(g instanceof HTMLDetailsElement)) return;
+    if (g.classList.contains("tab-menu")) {
+      const r = g.querySelector("summary").getBoundingClientRect();
+      const pop = g.querySelector(".menu-pop");
+      pop.style.top = `${r.bottom + 4}px`;
+      pop.style.left = `${r.left}px`;
+      return;
+    }
     if (g.parentElement?.classList.contains("folder")) {
       const open = new Set(stored("docket.openFolders", []));
       if (g.open) open.add(g.dataset.key);
