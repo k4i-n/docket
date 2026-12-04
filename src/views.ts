@@ -1448,7 +1448,6 @@ function panelHref(home: Home | null, panel: Panel | null, day: string | null = 
 function drawer(home: Home, title: string, body: string): string {
   return `<aside class="drawer" data-drawer="${home.panel}" aria-label="${esc(title)}">
 <div class="drawer-grip" role="separator" aria-orientation="vertical" aria-label="Resize the panel" data-drawer-grip></div>
-<div class="drawer-head"><h2>${esc(title)}</h2><a class="ic drawer-close" href="${esc(panelHref(home, null))}" title="Close · Esc" aria-label="Close" data-drawer-close>×</a></div>
 <div class="drawer-body" data-keep-scroll data-key="drawer-${home.panel}">${body}</div>
 </aside>`;
 }

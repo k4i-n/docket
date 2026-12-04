@@ -3039,23 +3039,6 @@ span.ic-ok {
 .is-resizing .drawer-grip {
   background: color-mix(in srgb, var(--accent) 35%, transparent);
 }
-.drawer-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 20px;
-  border-bottom: 1px solid var(--line);
-}
-.drawer-head h2 {
-  margin: 0;
-  font-size: 16px;
-}
-.drawer-close {
-  color: var(--muted);
-  font-size: 22px;
-  line-height: 1;
-  text-decoration: none;
-}
 .drawer-body {
   flex: 1;
   overflow: auto;

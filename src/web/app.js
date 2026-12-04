@@ -1518,7 +1518,7 @@ document.addEventListener("keydown", (e) => {
     box.focus();
     box.select();
   } else if (e.key === "Escape") {
-    const close = app.querySelector("[data-drawer-close]");
+    const close = app.querySelector(".top-tools .gear.on");
     if (app.querySelector("details.menu[open]")) closeMenus();
     else if (close) navigate(close.getAttribute("href"));
     else if (showPane === "ticket" && onHome()) {
