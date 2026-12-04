@@ -535,6 +535,26 @@ describe("serve", () => {
     );
   });
 
+  test("a Slack row titles the message alone and names its channel beside the author", async () => {
+    await docket(
+      ["item", "put", "--stdin"],
+      JSON.stringify({
+        source: "slack",
+        kind: "message",
+        url: "https://acme.slack.com/archives/C1/p7",
+        author: "mia",
+        title: "#ops · mia: is the deploy done?",
+        needs_me: true,
+      }),
+    );
+    const id = query<{ id: number }>("SELECT id FROM item WHERE author = 'mia'")[0]?.id;
+    const row = keyRow(listBody(await (await fetch(`${server.url}/?part=1`)).text()), `l-item-${id}`);
+    assert.match(row, /class="need-title"[^>]*>is the deploy done\?</);
+    assert.match(row, / · #ops · mia<\/span>/);
+    const pane = await (await fetch(`${server.url}/?item=${id}&part=1`)).text();
+    assert.match(pane, /<div class="page-head"><h1>is the deploy done\?<\/h1>/);
+  });
+
   test("rows show or copy the id the tools take, and search finds each row by it", async () => {
     await docket(
       ["item", "put", "--stdin"],

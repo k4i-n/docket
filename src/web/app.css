@@ -2187,6 +2187,13 @@ main.single > .tpane {
   padding: 20px;
   box-shadow: var(--shadow);
 }
+.item-pane h1 {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
 .pair-dialog::backdrop,
 .app-dialog::backdrop {
   background: rgb(0 0 0 / 40%);

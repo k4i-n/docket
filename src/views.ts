@@ -433,7 +433,18 @@ function trackerPill(t: Ticket): string {
   return pill(`${trackerName(t.tracker_url)}: ${state}`, "violet");
 }
 
+function slackParts(i: ItemRow): { where: string | null; text: string } | null {
+  if (i.source !== "slack" || i.title === null || i.author === null) return null;
+  const who = `${i.author}: `;
+  if (i.title.startsWith(who)) return { where: null, text: i.title.slice(who.length) };
+  const at = i.title.indexOf(` · ${who}`);
+  if (at <= 0) return null;
+  return { where: i.title.slice(0, at), text: i.title.slice(at + 3 + who.length) };
+}
+
 function itemTitle(i: ItemRow): string {
+  const slack = slackParts(i);
+  if (slack !== null) return slack.text;
   const title = i.title?.trim() ?? "";
   if (title.endsWith(":")) return `${title} ${flat(i.body ?? "").slice(0, 200) || NO_TEXT}`;
   if (title !== "") return title;
@@ -682,7 +693,7 @@ function itemNeed(ctx: Ctx, i: ItemRow): Need {
   const drafts = itemDrafts(ctx, i, dim === null);
   const ws = i.source === "slack" ? workspace(ctx, url) : null;
   const source = [
-    githubRef(url) ?? i.source,
+    slackParts(i)?.where ?? githubRef(url) ?? i.source,
     folded === null ? null : `×${folded.count}, last ${when(ctx, folded.last)}`,
     wsFilter(ws),
     i.author,
