@@ -107,6 +107,11 @@ function findDraft(ctx: Ctx, owner: Owner, label: string): DraftRow | undefined 
   return rows[0];
 }
 
+function adoptable(ctx: Ctx, owner: Owner, item: string | null, label: string): DraftRow | undefined {
+  if (owner.ticket === null || !item) return undefined;
+  return one<DraftRow>(ctx.db, "SELECT * FROM draft WHERE ticket_id IS NULL AND item = ? AND label = ?", item, label);
+}
+
 export function getDraft(ctx: Ctx, id: string, label: string): DraftRow {
   const draft = findDraft(ctx, draftOwnerOf(ctx, id), label);
   if (!draft) throw new DocketError(`no draft "${label}" on ${id} (ticket ${id} lists its drafts)`);
@@ -867,7 +872,7 @@ export function draft(
     throw new DocketError(`draft "${label}" is empty: give its text with --file or --stdin`);
   const owner = draftOwnerOf(ctx, id);
   const given = extra.item == null ? null : itemKey(extra.item.trim());
-  const existing = findDraft(ctx, owner, label);
+  const existing = findDraft(ctx, owner, label) ?? adoptable(ctx, owner, given, label);
   const link = owner.item ?? (given === null ? (existing?.item ?? null) : given || null);
   if (existing?.ticket_id === null && given === "")
     throw new DocketError(`draft "${label}" has no ticket, so it keeps its item`);
@@ -891,11 +896,12 @@ export function draft(
     } else {
       ctx.db
         .prepare(
-          `UPDATE draft SET body = ?, status = 'draft', item = ?, channel = coalesce(?, channel), send_at = ?, verdict = ?,
+          `UPDATE draft SET ticket_id = coalesce(ticket_id, ?), body = ?, status = 'draft', item = ?, channel = coalesce(?, channel), send_at = ?, verdict = ?,
              internal = ?, posted_at = NULL, sent_text = NULL, sent_ref = NULL, answer = NULL, match_text = NULL, match_ref = NULL,
              match_verdict = NULL, closed_item = NULL, dropped_at = NULL, updated_at = ? WHERE id = ?`,
         )
         .run(
+          owner.ticket,
           body,
           existing.ticket_id === null ? existing.item : link,
           channel,
@@ -915,7 +921,7 @@ export function draft(
     }
     touch(ctx, owner.ticket ?? existing?.ticket_id ?? null);
   });
-  const ticket = existing === undefined ? owner.ticket : existing.ticket_id;
+  const ticket = existing?.ticket_id ?? owner.ticket;
   const name = ticket ?? owner.item ?? id;
   const when = send === null ? "" : `, send at ${nowTs(new Date(send), ctx.config.timezone)}`;
   return {

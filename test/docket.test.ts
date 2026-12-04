@@ -1427,10 +1427,18 @@ describe("drafts on items", () => {
 
     await ok("draft", review, "nit", "--stdin");
     await ok("draft", "ENG-7", "nit", "--stdin", "--item", review);
-    assert.match((await docket("done", `${review}/nit`)).err, /2 drafts "nit" on .*: name the ticket \(.*ENG-7/);
+    assert.equal(sql<{ n: number }>("SELECT count(*) AS n FROM draft WHERE label = 'nit'")[0]?.n, 1);
+    assert.match(await draftsOf(review), /^nit \| draft \| ENG-7$/m);
+    await ok("draft", "ENG-42", "nit", "--stdin", "--item", review);
+    assert.match(
+      (await docket("draft", review, "nit", "--stdin")).err,
+      /2 drafts "nit" on .*: name the ticket \(.*ENG-7/,
+    );
     await ok("done", "ENG-7/review");
     assert.equal(await itemsOf("--needs-me"), "no items");
     await act("draft_remove", { id: "ENG-7", label: "nit" });
+    await act("draft_remove", { id: "ENG-42", label: "nit" });
+    await ok("draft", review, "nit", "--stdin");
     assert.match(
       (await docket("draft", review, "nit", "--stdin", "--item", "")).err,
       /has no ticket, so it keeps its item/,
