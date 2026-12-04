@@ -255,7 +255,7 @@ const ICON: Record<string, string> = {
   copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>',
   issue: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="1.5"/>',
   link: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
-  log: '<path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/>',
+  log: '<path d="M15 12h-5"/><path d="M15 8h-5"/><path d="M19 17V5a2 2 0 0 0-2-2H4"/><path d="M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3"/>',
   unlink:
     '<path d="m18.8 12.3 1.7-1.7a5 5 0 0 0-7.1-7.1l-1.7 1.7"/><path d="m5.2 11.7-1.7 1.7a5 5 0 0 0 7.1 7.1l1.7-1.7"/><path d="M8 2v3"/><path d="M2 8h3"/><path d="M16 19v3"/><path d="M19 16h3"/>',
   down: '<path d="m6 9 6 6 6-6"/>',
@@ -1186,13 +1186,12 @@ function ticketsSection(ctx: Ctx, groups: TicketTab[], needing: Map<string, Need
   return `<div class="tickets">${lists}</div>`;
 }
 
-function ticketPick(groups: TicketTab[]): string {
-  const first = groups[0];
+function ticketPick(groups: TicketTab[], count: string): string {
   const bar = tabBar(
     "tickets",
     groups.map((g) => ({ name: g.name, label: g.label, count: g.tickets.length })),
   );
-  return `<details class="menu tab-menu" data-key="tickets-pick"><summary class="tab on" role="tab" aria-selected="true" data-home-tab="tickets">Tickets <span class="tab-sub" data-tab-label>${esc(first?.label ?? "")}</span> <b data-tab-count>${first?.tickets.length ?? 0}</b>${svg("down")}</summary><div class="menu-pop">${bar}</div></details>`;
+  return `<details class="menu tab-menu" data-key="tickets-pick"><summary class="tab on" role="tab" aria-selected="true" data-home-tab="tickets">Tickets${count}${svg("down")}</summary><div class="menu-pop">${bar}</div></details>`;
 }
 
 function unplacedTab(ctx: Ctx, items: ItemRow[]): string {
@@ -1759,9 +1758,9 @@ function tabNav(
 ): string {
   const links = HOME_TABS.map((t) => {
     const on = t.name === tab;
-    if (on && t.name === "tickets") return ticketPick(pick);
     const n = counts[t.name];
     const count = n === null || n === undefined ? "" : ` <b>${n}</b>`;
+    if (on && t.name === "tickets") return ticketPick(pick, count);
     return `<a class="tab${on ? " on" : ""}" role="tab" aria-selected="${on}" data-home-tab="${t.name}" href="${esc(homeHref(t.name, at))}">${esc(t.label)}${count}</a>`;
   });
   return `<nav class="home-tabs" role="tablist">${links.join("")}</nav>`;

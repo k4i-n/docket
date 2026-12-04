@@ -3083,10 +3083,6 @@ span.ic-ok {
   stroke: currentColor;
   stroke-width: 2;
 }
-.tab-sub {
-  color: var(--muted);
-  font-weight: 500;
-}
 .home-tabs .tab-menu .menu-pop {
   position: fixed;
   right: auto;

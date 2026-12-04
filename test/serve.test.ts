@@ -2472,7 +2472,7 @@ describe("home panes", () => {
       if (tab === "tickets") {
         assert.match(
           html,
-          /<details class="menu tab-menu" data-key="tickets-pick"><summary class="tab on" role="tab" aria-selected="true" data-home-tab="tickets">Tickets <span class="tab-sub" data-tab-label>In progress<\/span> <b data-tab-count>\d+<\/b><svg[\s\S]*?<\/svg><\/summary><div class="menu-pop"><span class="tabs" role="tablist" data-tabs="tickets"><button type="button" role="tab" class="tab on" data-tab="inprogress"/,
+          /<details class="menu tab-menu" data-key="tickets-pick"><summary class="tab on" role="tab" aria-selected="true" data-home-tab="tickets">Tickets <b>\d+<\/b><svg[\s\S]*?<\/svg><\/summary><div class="menu-pop"><span class="tabs" role="tablist" data-tabs="tickets"><button type="button" role="tab" class="tab on" data-tab="inprogress"/,
         );
         assert.doesNotMatch(list, /data-tabs="tickets"/);
       }

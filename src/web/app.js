@@ -804,12 +804,6 @@ function applyTab(shown = new Set()) {
       b.classList.toggle("on", on);
       b.setAttribute("aria-selected", String(on));
     }
-    const pick = bar.closest(".tab-menu");
-    const chosen = buttons.find((b) => b.dataset.tab === current);
-    if (pick && chosen) {
-      pick.querySelector("[data-tab-label]").textContent = chosen.firstChild.textContent.trim();
-      pick.querySelector("[data-tab-count]").textContent = chosen.querySelector("b")?.textContent ?? "";
-    }
     for (const el of bar.closest("section")?.querySelectorAll("[data-tab-panel]") ?? []) {
       const key = el.dataset.key;
       const out = !el.dataset.tabPanel.split(" ").includes(current);
