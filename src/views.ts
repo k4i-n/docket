@@ -310,12 +310,6 @@ function rail(n: Need, pinned: boolean, target: string | null, scope: string): s
       ? iconButton("ok", n.ok?.label ?? "Done", "e", n.ok?.data ?? null)
       : iconButton("undo", "Undo", "u", n.undo);
   const later = n.later;
-  const clock = iconButton(
-    "later",
-    later === null ? "Later" : (LATER_TEXT[later.act].tomorrow ?? ""),
-    "s",
-    later === null ? null : { act: later.act, ...later.data, for: "tomorrow" },
-  );
   const items = [
     ...(n.pin === false
       ? []
@@ -327,11 +321,7 @@ function rail(n: Need, pinned: boolean, target: string | null, scope: string): s
             "p",
           ),
         ]),
-    ...(later === null
-      ? []
-      : LATER_CHOICES[later.act].map((f) =>
-          menuItem("later", LATER_TEXT[later.act][f] ?? f, { act: later.act, ...later.data, for: f }),
-        )),
+    ...(later === null ? [] : [laterMenu(later)]),
     ...(target === null ? [] : [menuItem("open", "Open", { open: target }, "↵")]),
     ...(n.text === undefined ? [] : [menuItem("copy", "Copy text", { copy: n.text, hotkey: "t" }, "t")]),
     ...(n.href !== null && /^https?:/.test(n.href)
@@ -342,7 +332,19 @@ function rail(n: Need, pinned: boolean, target: string | null, scope: string): s
     ...(n.drop === undefined ? [] : [menuItem("ignore", "Drop", n.drop)]),
     ...(n.detach === undefined ? [] : [menuItem("ignore", "Detach", { act: "item-detach", ...n.detach })]),
   ];
-  return `<span class="rail">${first}${clock}<details class="menu" data-key="menu-${esc(scope + n.key)}"><summary class="ic ic-more" title="More" aria-label="More">${svg("more")}</summary><div class="menu-pop">${items.join("")}</div></details></span>`;
+  return `<span class="rail">${first}<details class="menu" data-key="menu-${esc(scope + n.key)}"><summary class="ic ic-more" title="More" aria-label="More">${svg("more")}</summary><div class="menu-pop">${items.join("")}</div></details></span>`;
+}
+
+function laterMenu(later: Later): string {
+  const choices = LATER_CHOICES[later.act].map((f) =>
+    menuItem(
+      "later",
+      LATER_TEXT[later.act][f] ?? f,
+      { act: later.act, ...later.data, for: f, ...(f === "tomorrow" ? { hotkey: "s" } : {}) },
+      f === "tomorrow" ? "s" : "",
+    ),
+  );
+  return `<details class="submenu"><summary>${svg("later")}<span>Later</span></summary><div class="submenu-items">${choices.join("")}</div></details>`;
 }
 
 function askChips(prompt: string, chips: string[]): string {

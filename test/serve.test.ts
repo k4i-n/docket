@@ -350,7 +350,7 @@ describe("serve", () => {
     assert.doesNotMatch(page, /data-key="timeline-(work|all)"|data-tabs="(waits|items|timeline)"/);
   });
 
-  test("every needs row has the same three controls, and a pinned row moves to the top", async () => {
+  test("every needs row has the same three controls, Later folds into ⋯, and a pinned row moves to the top", async () => {
     await askGate();
     await docket(
       ["item", "put", "--stdin"],
@@ -362,10 +362,16 @@ describe("serve", () => {
     for (const row of rows) {
       assert.match(
         row,
-        /<span class="rail"><button[^>]*class="ic ic-(ok|undo)"[\s\S]*?class="ic ic-later"[\s\S]*?<summary class="ic ic-more"/,
+        /<span class="rail"><button[^>]*class="ic ic-(ok|undo)"[^>]*>[\s\S]*?<\/button><details class="menu"[^>]*><summary class="ic ic-more"/,
       );
       assert.match(row, /data-act="pin"/);
     }
+    const alert = rows.find((r) => r.includes("item-snooze")) ?? "";
+    assert.match(
+      alert,
+      /<details class="submenu"><summary><svg[^>]*>[\s\S]*?<\/svg><span>Later<\/span><\/summary><div class="submenu-items"><button type="button" data-act="item-snooze"[^>]*data-for="1h">/,
+    );
+    assert.match(alert, /data-for="tomorrow" data-hotkey="s"/);
     const keyOf = (row: string | undefined) => /data-key="l-([^"]+)"/.exec(row ?? "")?.[1] ?? "";
     const last = keyOf(rows.at(-1));
     assert.notEqual(keyOf(rows[0]), last);

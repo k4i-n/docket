@@ -1506,6 +1506,34 @@ a.chip-btn:hover {
   height: 15px;
   color: var(--muted);
 }
+.submenu > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 7px;
+  font-size: 13px;
+  cursor: pointer;
+  list-style: none;
+}
+.submenu > summary::-webkit-details-marker {
+  display: none;
+}
+.submenu > summary::after {
+  content: "›";
+  margin-left: auto;
+  color: var(--muted);
+}
+.submenu[open] > summary::after {
+  content: "⌄";
+}
+.submenu > summary:hover {
+  background: var(--sunk);
+}
+.submenu-items {
+  padding-left: 14px;
+}
 .menu-pop .key {
   margin-left: auto;
   font:
