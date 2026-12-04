@@ -71,7 +71,7 @@ Each answers with the row's new line (`ENG-42#3  write the migration · done`). 
 |---|---|
 | `docket config [key] [<json>]` | prints the effective config, or stores a value checked against the default's type |
 | `docket slack add <workspace>`, `docket slack remove <workspace>` | adds a [Slack workspace](sources.md#sources-docket-fetches-itself) as the source `slack-<workspace>` with the key `slack-<workspace>` (also Settings → Sources), removes one |
-| `docket source add <name> --every 5m -- <program> [args]`, `docket source set <name> [--on \| --off] [--every 5m] [--section <title>]`, `docket source remove <name>` | adds a [script source](sources.md#script-sources), turns one off or on, changes its interval or the dashboard card its items go to, removes one |
+| `docket source add <name> --every 5m -- <program> [args]`, `docket source set <name> [--on \| --off] [--every 5m]`, `docket source remove <name>` | adds a [script source](sources.md#script-sources), turns one off or on, changes its interval, removes one; a `recurring` rule with its `source` puts its items on a ticket |
 | `docket backups`, `docket restore <name>` | lists the backups newest first; backs up the current database and files as `…-before-restore.db`, then replaces both with the named backup while docket keeps running |
 | `docket import --root <dir> [--apply]`, `docket file import-refs --from <root> [--apply]` | [imports a markdown ticket folder](#import-from-a-markdown-ticket-folder); moves plan files notes point at into their tickets |
 | `docket serve`, `docket service install\|status\|uninstall` | see [Dashboard](dashboard.md) |
@@ -114,10 +114,8 @@ Config lives in the database. `docket config` lists every key with its value:
 | `autoSync` | `false` | run the agent every `syncEvery` after its last run |
 | `syncEvery` | `4h` | 5m to 8h |
 | `fetchEvery` | `1m` | how often built-in sources fetch, 1m to 60m |
-| `layout` | `{"top":["overview"],"left":[…],"right":[…]}` | where each dashboard card sits |
-| `hiddenBlocks` | `[]` | dashboard cards that are hidden |
 | `progressStyle` | `"ring"` | step progress as `ring`, `half` or `bar` |
-| `horizon` | `"14d"` | the period for Steps done, the Done tab, the done count and Activity: `7d`, `14d`, `30d`, `week`, `month` or `all` |
+| `horizon` | `"14d"` | the period for the Tickets Done tab and the done count: `7d`, `14d`, `30d`, `week`, `month` or `all` |
 | `githubReviewQuery` | `"is:pr is:open review-requested:@me archived:false draft:false"` | the GitHub search for review requests |
 | `issueRepo` | `""` | `owner/name` a note's "Open as GitHub issue" files into when the ticket's `repo` is not one |
 | `githubPrQuery` | `"is:pr author:@me"` | the GitHub search for your PRs (docket adds `updated:>=` the last fetch) |

@@ -43,7 +43,7 @@ docket asks "Review this?" on every new review request itself; do not ask it. Th
 
 Only for sources not named in the first line of `sources`, and only through a connector this session has. Read the delta since the source's cursor (no cursor: the last 2 days). A source with no connector: `source_status` with `name` and `error: "no connector"`. A failed read: `source_status` with the `error` and no `cursor`, then go on.
 
-- **mail** (Gmail or the mail connector): mail to the engineer since the cursor from a person, not a newsletter, notification or bulk sender: a `mail` item, `needs_me: true` when it asks for something; alert mail: an `alert` item. An item that needs no one (an alert that resolved, a notification that only informs) goes in with `handled` saying why in a few words, so it is kept under Activity → Automatic and not on the plate. Cursor: the time this sync started.
+- **mail** (Gmail or the mail connector): mail to the engineer since the cursor from a person, not a newsletter, notification or bulk sender: a `mail` item, `needs_me: true` when it asks for something; alert mail: an `alert` item. An item that needs no one (an alert that resolved, a notification that only informs) goes in with `handled` saying why in a few words, so it is kept on its ticket's handled rows and not on the plate. Cursor: the time this sync started.
 - **github, slack, tracker** only when docket does not fetch them: the same items docket's built-ins write (review requests and the engineer's PRs; mentions, and the engineer's own messages judged as in step 2; issues assigned and mentions), through the connector.
 
 Write each source's items in one `item_put` call, then `source_status` with `name` and `cursor`.
