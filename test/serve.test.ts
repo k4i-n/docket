@@ -2565,10 +2565,12 @@ describe("home panes", () => {
     assert.equal(count(tickets.html, "recurring"), 1);
 
     const recurring = await page("/?tab=recurring&part=1");
-    assert.equal(
-      listBody(recurring.html),
-      '<ul class="rows ticket-list"><li class="ticket recurring" data-key="r-ENG-7" data-id="ENG-7" data-open="/?tab=recurring&amp;t=ENG-7"><div class="t-top"><a class="tid" href="/t/ENG-7" title="ENG-7">ENG-7</a><span class="t-title">Add a rate limit to the export endpoint</span></div></li></ul>',
+    const row = listBody(recurring.html);
+    assert.match(
+      row,
+      /^<ul class="rows ticket-list"><li class="ticket recurring" data-key="r-ENG-7" data-id="ENG-7" data-href="\/t\/ENG-7" data-open="\/\?tab=recurring&amp;t=ENG-7">\n<div class="t-top"><span class="prio tone-grey" aria-hidden="true"><svg[\s\S]*?<\/svg><\/span><a class="tid" href="\/t\/ENG-7" title="ENG-7">ENG-7<\/a><span class="t-title">Add a rate limit to the export endpoint<\/span><\/div>\n<div class="t-meta"><span class="t-next">places slack · alert · #alerts; Grafana<\/span><span class="chips"><span class="chip tone-grey" title="[^"]+">last [^<]+<\/span><\/span><\/div>\n<\/li><\/ul>$/,
     );
+    assert.doesNotMatch(row, /draggable|class="t-progress/);
     const pane = rightPane((await page("/?tab=recurring&t=ENG-7&part=1")).html);
     assert.match(pane, /<span class="pill tone-violet">Recurring<\/span>/);
     assert.match(pane, /<dt>Places<\/dt><dd class="md"><p>slack · alert · #alerts; Grafana<\/p><\/dd>/);

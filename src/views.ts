@@ -865,7 +865,31 @@ function needPill(list: Need[]): string {
   return `<span class="pill tone-red need-pill" title="${esc(kinds)}">${list.length} need${list.length === 1 ? "s" : ""} you</span>`;
 }
 
+function recurringMeta(ctx: Ctx, t: Ticket, items: ItemRow[]): string {
+  const rules = ctx.config.recurring.filter((r) => r.ticket === t.id).map(ruleText);
+  const what = rules.length > 0 ? `places ${rules.join("; ")}` : (t.status ?? "");
+  const last = one<{ at: string | null }>(
+    ctx.db,
+    "SELECT max(first_seen) AS at FROM item WHERE ticket_id = ?",
+    t.id,
+  )?.at;
+  const chips = [
+    items.length > 0 ? `<span class="chip tone-blue">${items.length} open</span>` : "",
+    last ? `<span class="chip tone-grey" title="${esc(when(ctx, last))}">last ${esc(ago(ctx, last))}</span>` : "",
+  ].join("");
+  return `<div class="t-meta"><span class="t-next">${line(ctx, what || "–", 160)}</span><span class="chips">${chips}</span></div>`;
+}
+
 function ticketRow(ctx: Ctx, t: Ticket, done = false, needing: Need[] = [], place?: number): string {
+  if (t.recurring === 1 && !done) {
+    const open = all<ItemRow>(ctx.db, "SELECT * FROM item WHERE ticket_id = ? AND closed_at IS NULL", t.id).filter(
+      (i) => !itemFinished(i),
+    );
+    return `<li class="ticket recurring" data-key="r-${esc(t.id)}" data-id="${esc(t.id)}" data-href="/t/${encodeURIComponent(t.id)}" data-open="${esc(homeHref("recurring", { ticket: t.id }))}">
+<div class="t-top">${priorityMark(t.tracker_priority)}${ticketLink(t.id)}<span class="t-title">${line(ctx, t.title ?? "")}</span>${needPill(needing)}</div>
+${recurringMeta(ctx, t, open)}
+</li>`;
+  }
   const p = progress(ctx.db, t.id);
   const items = all<ItemRow>(ctx.db, "SELECT * FROM item WHERE ticket_id = ? AND closed_at IS NULL ORDER BY id", t.id);
   const waiting =
@@ -1509,9 +1533,11 @@ function prsTab(ctx: Ctx, rows: Need[]): string {
 
 function recurringTab(ctx: Ctx, tickets: Ticket[], needing: Map<string, Need[]>): string {
   if (tickets.length === 0) return `<p class="empty">No recurring tickets</p>`;
-  const row = (t: Ticket) =>
-    `<li class="ticket recurring" data-key="r-${esc(t.id)}" data-id="${esc(t.id)}" data-open="${esc(homeHref("recurring", { ticket: t.id }))}"><div class="t-top">${ticketLink(t.id)}<span class="t-title">${line(ctx, t.title ?? "")}</span>${needPill(needing.get(t.id) ?? [])}</div></li>`;
-  return `<ul class="rows ticket-list">${tickets.map(row).join("")}</ul>`;
+  const row = (t: Ticket) => ticketRow(ctx, t, false, needing.get(t.id) ?? []);
+  if (!isGrouped(ctx.config.ticketGroups, tickets))
+    return `<ul class="rows ticket-list">${tickets.map(row).join("")}</ul>`;
+  const groups = groupTickets(ctx.config.ticketGroups, tickets).map((g) => ticketGroup(g, row, needing));
+  return `<div class="ticket-groups">${groups.join("")}</div>`;
 }
 
 function logTab(ctx: Ctx, asked: string | null): string {
