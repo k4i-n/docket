@@ -301,7 +301,9 @@ describe("plate", () => {
     plate(ctx(), { agent: "s1" });
     later(1);
     for (let n = 1; n <= 10; n++) item({ url: `https://acme.slack.com/archives/C1/p${n}`, title: `m${n}` });
-    assert.match(plate(ctx(), { level: "new", agent: "s1" }).text, /\n {2}\(\+2 more\)$/);
+    const first = plate(ctx(), { level: "new", agent: "s1" });
+    assert.match(first.text, /\n {2}\(\+2 more\)$/);
+    assert.deepEqual([(first.json as { rows: unknown[] }).rows.length, (first.json as { more: number }).more], [8, 2]);
     assert.equal(plate(ctx(), { level: "new", agent: "s1" }).text.split("\n").length, 3);
     assert.equal(plate(ctx(), { level: "new", agent: "s1" }).text, "Nothing new since your last look.");
   });

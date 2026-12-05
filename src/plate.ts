@@ -606,7 +606,13 @@ function newSince(ctx: Ctx, agent: string): Result {
   const body = freshBody(p, fresh);
   return {
     text: body.length === 0 ? "Nothing new since your last look." : [NEW_HEAD, ...body].join("\n"),
-    json: { at: p.at, need: p.need, rows: fresh, from_you: p.fromYou },
+    json: {
+      at: p.at,
+      need: p.need,
+      rows: fresh.slice(0, MAX_FROM_YOU),
+      more: Math.max(0, fresh.length - MAX_FROM_YOU),
+      from_you: p.fromYou,
+    },
   };
 }
 
