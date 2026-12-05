@@ -9,7 +9,7 @@ import { type Io, run } from "../src/cli.ts";
 import { openDb, SCHEMA_VERSION } from "../src/db.ts";
 import { intervalText, ladder } from "../src/intervals.ts";
 import { type Server, serve } from "../src/serve.ts";
-import { draftsText, eventsText, human, itemsText, seed, stepsText, waitsOpen } from "./support.ts";
+import { didOf, draftsText, eventsText, human, itemsText, seed, stepsText, waitsOpen } from "./support.ts";
 
 const NOW = new Date("2026-07-31T05:20:00Z");
 
@@ -52,6 +52,7 @@ async function act(name: string, args: Record<string, unknown> = {}): Promise<st
 }
 
 const itemsOf = (...flags: string[]) => itemsText(dbFile, now, flags);
+const did = (row: string) => didOf(dbFile, row);
 const draftsOf = (owner?: string) => draftsText(dbFile, owner);
 const eventsOf = (ticket: string, ...flags: string[]) => eventsText(dbFile, ticket, flags);
 const stepsOf = (ticket: string) => stepsText(dbFile, ticket);
@@ -187,7 +188,7 @@ describe("writes", () => {
     stdin = "Can we cap exports at 10 a minute?";
     await ok("draft", "ENG-7", "ask product", "--stdin", "--channel", "#product");
     assert.match(await draftsOf(), /ENG-7 \| ask product \| Can we cap exports/);
-    await ok("done", "ENG-7/ask product", "--at", "2026-07-31 15:00", "--answer", "yes, 10");
+    await ok("done", did("ENG-7/ask product"), "--at", "2026-07-31 15:00", "--answer", "yes, 10");
     assert.equal(draftsOf("ENG-7"), "ask product | answered | #product | 2026-07-31 15:00 | wording pending");
   });
 
@@ -195,24 +196,33 @@ describe("writes", () => {
     await imported();
     stdin = "Can we cap exports at 10 a minute?";
     await ok("draft", "ENG-7", "ask product", "--stdin", "--channel", "#product");
-    assert.equal(await ok("done", "ENG-7/ask product"), 'ENG-7/ask product  "ask product" · posted, wording pending');
+    assert.equal(
+      await ok("done", did("ENG-7/ask product")),
+      `${did("ENG-7/ask product")}  ENG-7  "ask product" · posted, wording pending`,
+    );
     assert.equal(await draftsOf("ENG-7"), "ask product | posted | #product | 2026-07-31 14:20 | wording pending");
 
     stdin = "hey, ok to limit exports to ten per minute per user?";
     const permalink = "https://acme.slack.com/archives/C1/p1763011200";
-    await ok("done", "ENG-7/ask product", "--stdin", "--ref", permalink);
+    await ok("done", did("ENG-7/ask product"), "--stdin", "--ref", permalink);
     assert.equal(await draftsOf("ENG-7"), "ask product | posted | #product | 2026-07-31 14:20");
     assert.equal(
       await ok("ticket", "ENG-7", "--draft", "ask product"),
       `Can we cap exports at 10 a minute?\n\n--- sent ${permalink}\nhey, ok to limit exports to ten per minute per user?`,
     );
-    assert.match(await ok("search", "ten per minute"), /^draft ENG-7 ask product:/m);
+    assert.match(await ok("search", "ten per minute"), /^draft d#\d+ ENG-7 ask product:/m);
 
-    assert.equal(await ok("reopen", "ENG-7/ask product"), 'ENG-7/ask product  "ask product" · not sent');
+    assert.equal(
+      await ok("reopen", did("ENG-7/ask product")),
+      `${did("ENG-7/ask product")}  ENG-7  "ask product" · not sent`,
+    );
     assert.equal(await draftsOf("ENG-7"), "ask product | draft | #product");
     assert.equal(await ok("ticket", "ENG-7", "--draft", "ask product"), "Can we cap exports at 10 a minute?");
-    assert.equal(await ok("reopen", "ENG-7/ask product"), 'already open\nENG-7/ask product  "ask product" · not sent');
-    await ok("done", "ENG-7/ask product");
+    assert.equal(
+      await ok("reopen", did("ENG-7/ask product")),
+      `already open\n${did("ENG-7/ask product")}  ENG-7  "ask product" · not sent`,
+    );
+    await ok("done", did("ENG-7/ask product"));
 
     stdin = "Second try: cap at 20?";
     await ok("draft", "ENG-7", "ask product", "--stdin");
@@ -460,7 +470,7 @@ describe("edit notes, drafts and steps", () => {
     );
     await act("draft_rename", { id: "ENG-42", label: "M1", to: "Ask Ana" });
     assert.deepEqual(sql("SELECT key FROM pin"), [{ key: "match-ENG-42-Ask Ana" }]);
-    await ok("done", "ENG-42/M2");
+    await ok("done", did("ENG-42/M2"));
     assert.match(
       (await human(server, "draft_remove", { id: "ENG-42", label: "M2" })).text,
       /was sent; it stays as the record/,
@@ -477,46 +487,59 @@ describe("edit notes, drafts and steps", () => {
     await ok("ticket-new", "ENG-42", "Sync sessions");
     stdin = "Can we drop the old table?";
     await ok("draft", "ENG-42", "M1", "--stdin");
-    assert.equal(await ok("drop", "ENG-42/M1"), 'ENG-42/M1  "M1" · dropped');
+    assert.equal(await ok("drop", did("ENG-42/M1")), `${did("ENG-42/M1")}  ENG-42  "M1" · dropped`);
     assert.deepEqual(sql("SELECT status, dropped_at FROM draft"), [
       { status: "dropped", dropped_at: "2026-07-31T05:20:00.000Z" },
     ]);
     assert.equal(await draftsOf(), "no open drafts");
     assert.doesNotMatch(await draftsOf("ENG-42"), /wording pending/);
-    assert.equal(await ok("drop", "ENG-42/M1"), 'already dropped\nENG-42/M1  "M1" · dropped');
-    assert.equal(await ok("reopen", "ENG-42/M1"), 'ENG-42/M1  "M1" · not sent');
+    assert.equal(await ok("drop", did("ENG-42/M1")), `already dropped\n${did("ENG-42/M1")}  ENG-42  "M1" · dropped`);
+    assert.equal(await ok("reopen", did("ENG-42/M1")), `${did("ENG-42/M1")}  ENG-42  "M1" · not sent`);
     assert.deepEqual(sql("SELECT status, dropped_at FROM draft"), [{ status: "draft", dropped_at: null }]);
-    assert.equal(await ok("reopen", "ENG-42/M1"), 'already open\nENG-42/M1  "M1" · not sent');
-    await ok("drop", "ENG-42/M1");
+    assert.equal(await ok("reopen", did("ENG-42/M1")), `already open\n${did("ENG-42/M1")}  ENG-42  "M1" · not sent`);
+    await ok("drop", did("ENG-42/M1"));
     await ok("draft", "ENG-42", "M1", "--stdin");
     assert.deepEqual(sql("SELECT status, dropped_at FROM draft"), [{ status: "draft", dropped_at: null }]);
-    await ok("drop", "ENG-42/M1");
+    await ok("drop", did("ENG-42/M1"));
     await act("draft_remove", { id: "ENG-42", label: "M1" });
     assert.deepEqual(sql("SELECT label FROM draft"), []);
   });
 
-  test("a step keeps its number for life: after only orders, drop keeps the number, reopen brings it back", async () => {
+  test("a step keeps its d# for life: --after takes a d# and only orders, drop keeps it, reopen brings it back", async () => {
     await ok("ticket-new", "ENG-42", "Sync sessions");
     await ok("step", "add", "ENG-42", "read the code");
     await ok("step", "add", "ENG-42", "ship it");
-    assert.match(await ok("step", "add", "ENG-42", "write the migration", "--after", "1"), /step 3 added/);
-    await ok("step", "add", "ENG-42", "plan", "--after", "0");
-    await ok("done", "ENG-42#1", "--evidence", "https://example.com/1");
-    await ok("step", "edit", "ENG-42", "2", "ship", "behind", "a", "flag");
+    assert.equal(
+      await ok("step", "add", "ENG-42", "write the migration", "--after", "d#2"),
+      "d#4  ENG-42  write the migration · added",
+    );
+    await ok("step", "add", "d#1", "plan", "--after", "0");
+    await ok("done", "d#2", "--evidence", "https://example.com/1");
+    await ok("step", "edit", "d#3", "ship", "behind", "a", "flag");
     assert.equal(
       await stepsOf("ENG-42"),
-      "1. #4 [ ] plan\n2. #1 [x] read the code | https://example.com/1\n3. #3 [ ] write the migration\n4. #2 [ ] ship behind a flag",
+      "1. d#5 [ ] plan\n2. d#2 [x] read the code | https://example.com/1\n3. d#4 [ ] write the migration\n4. d#3 [ ] ship behind a flag",
     );
-    await ok("reopen", "ENG-42#1");
-    assert.equal(await ok("reopen", "ENG-42#1"), "already open\nENG-42#1  read the code · open");
-    assert.match(await eventsOf("ENG-42", "-n", "1"), /step 1 not done: read the code$/);
-    await ok("drop", "ENG-42#3");
-    assert.equal(await stepsOf("ENG-42"), "1. #4 [ ] plan\n2. #1 [ ] read the code\n3. #2 [ ] ship behind a flag");
-    assert.match(await ok("step", "add", "ENG-42", "tell QA"), /step 5 added/);
-    assert.match(await ok("reopen", "ENG-42#3"), /^ENG-42#3 {2}write the migration · open$/);
-    assert.equal((await stepsOf("ENG-42")).split("\n")[2], "3. #3 [ ] write the migration");
-    assert.match((await docket("drop", "ENG-42#9")).err, /no step 9 on ENG-42/);
-    assert.match((await docket("step", "add", "ENG-42", "x", "--after=-1")).err, /after takes a step number/);
+    await ok("reopen", "d#2");
+    assert.equal(await ok("reopen", "d#2"), "already open\nd#2  ENG-42  read the code · open");
+    assert.match(await eventsOf("ENG-42", "-n", "1"), /step d#2 not done: read the code$/);
+    await ok("drop", "d#4");
+    assert.equal(await stepsOf("ENG-42"), "1. d#5 [ ] plan\n2. d#2 [ ] read the code\n3. d#3 [ ] ship behind a flag");
+    assert.equal(await ok("step", "add", "ENG-42", "tell QA"), "d#6  ENG-42  tell QA · added");
+    assert.match(await ok("reopen", "d#4"), /^d#4 {2}ENG-42 {2}write the migration · open$/);
+    assert.equal((await stepsOf("ENG-42")).split("\n")[2], "3. d#4 [ ] write the migration");
+    assert.match((await docket("drop", "d#9")).err, /no d#9/);
+    assert.match((await docket("step", "add", "ENG-42", "x", "--after", "2")).err, /--after takes a step's d#, or 0/);
+    assert.match((await docket("step", "add", "ENG-42", "x", "--after", "d#1")).err, /d#1 is a ticket, not a step/);
+    assert.match((await docket("step", "edit", "d#1", "x")).err, /d#1 is a ticket/);
+    await ok("log", "d#1", "read it");
+    assert.match(await eventsOf("ENG-42", "-n", "1"), /\[log\] read it$/);
+    assert.match(await ok("ticket", "d#1"), /^ENG-42 d#1 \| /);
+    assert.match(
+      (await docket("ticket", "d#3")).err,
+      /d#3 is a step on ENG-42: give a ticket id or a ticket's d# \(ENG-42\)/,
+    );
+    assert.match((await docket("log", "d#99", "x")).err, /no d#99/);
   });
 });
 
@@ -525,14 +548,14 @@ describe("items", () => {
     await imported();
     const url = "https://github.com/acme/web/pull/120";
     await ok("log", "ENG-7", "--ref", url);
-    assert.equal(await itemsOf("--ticket", "ENG-7"), `#3 github/pr | ENG-7 | ${url}`);
+    assert.equal(await itemsOf("--ticket", "ENG-7"), `d#18 github/pr | ENG-7 | ${url}`);
     const before = sql<{ changed_at: string }>("SELECT changed_at FROM item WHERE ref = ?", url);
     now = new Date("2026-08-01T00:00:00Z");
     await ok("log", "ENG-7", "--ref", url);
     assert.deepEqual(sql<{ changed_at: string }>("SELECT changed_at FROM item WHERE ref = ?", url), before);
     await ok("log", "ENG-42", "--ref", url);
     assert.equal(await itemsOf("--ticket", "ENG-7"), "no items");
-    assert.match(await ok("ticket", "ENG-42"), /^ {2}item 3 {2}acme\/web#120$/m);
+    assert.match(await ok("ticket", "ENG-42"), /^ {2}d#18 {2}acme\/web#120$/m);
     assert.match((await docket("log", "ENG-7", "--ref", url, "--kind", "page")).err, /kind must be one of/);
   });
   test("a link takes the log line as its title only when it has none; a GitHub page with none gets a name", async () => {
@@ -545,10 +568,10 @@ describe("items", () => {
     await ok("log", "ENG-7", "--ref", "https://github.com/acme/web/commit/b4893281d0c");
     await ok("log", "ENG-7", "--ref", "https://github.com/acme/web/commits/main");
     const shown = await ok("ticket", "ENG-7");
-    assert.match(shown, /item \d+ {2}bottles published$/m);
-    assert.match(shown, /item \d+ {2}acme\/web release v0\.3\.0$/m);
-    assert.match(shown, /item \d+ {2}acme\/web commit b489328$/m);
-    assert.match(shown, /item \d+ {2}acme\/web commits on main$/m);
+    assert.match(shown, /d#\d+ {2}bottles published$/m);
+    assert.match(shown, /d#\d+ {2}acme\/web release v0\.3\.0$/m);
+    assert.match(shown, /d#\d+ {2}acme\/web commit b489328$/m);
+    assert.match(shown, /d#\d+ {2}acme\/web commits on main$/m);
   });
   test("a Slack reply takes the ticket its thread is already on", async () => {
     await imported();
@@ -590,18 +613,18 @@ describe("items", () => {
     assert.equal(await ok("item", "put", "--stdin"), "items: 0 new, 0 changed, 2 unchanged");
     assert.equal(
       await itemsOf("--needs-me"),
-      `#3 github/review_request | needs you | ENG-7: cap exports | open | ENG-7 | ${review} | ask: Review this? (no answer yet)`,
+      `d#18 github/review_request | needs you | ENG-7: cap exports | open | ENG-7 | ${review} | ask: Review this? (no answer yet)`,
     );
     assert.match(await eventsOf("ENG-7"), /\[sync\] New Review request ENG-7: cap exports/);
 
-    await ok("done", "item 3");
+    await ok("done", "d#18");
     assert.equal(await itemsOf("--needs-me"), "no items");
     stdin = JSON.stringify({ source: "github", kind: "review_request", url: review, state: "open", needs_me: true });
     assert.equal(await ok("item", "put", "--stdin"), "items: 0 new, 0 changed, 1 unchanged");
     assert.equal(await itemsOf("--needs-me"), "no items");
     stdin = JSON.stringify({ source: "github", kind: "review_request", url: review, state: "merged" });
     assert.equal(await ok("item", "put", "--stdin"), "items: 0 new, 1 changed, 0 unchanged");
-    assert.match(await itemsOf("--all", "--ticket", "ENG-7"), /^#3 .* \| merged \| ENG-7 \| .* \| closed$/);
+    assert.match(await itemsOf("--all", "--ticket", "ENG-7"), /^d#18 .* \| merged \| ENG-7 \| .* \| closed$/);
     assert.match(await eventsOf("ENG-7", "-n", "1"), /Review request ENG-7: cap exports: open → merged$/);
 
     await ok("later", "item alert-991", "--for", "2h");
@@ -687,11 +710,11 @@ describe("items", () => {
       needs_me: true,
     });
     await ok("item", "put", "--stdin");
-    await ok("done", "item 3");
-    await ok("reopen", "item 3");
-    await ok("later", "item 3");
-    await ok("reopen", "item 3");
-    assert.match(await itemsOf("--needs-me"), /^#3 slack\/message \| needs you/);
+    await ok("done", "item 18");
+    await ok("reopen", "d#18");
+    await ok("later", "d#18");
+    await ok("reopen", "item 18");
+    assert.match(await itemsOf("--needs-me"), /^d#18 slack\/message \| needs you/);
   });
 });
 
@@ -707,12 +730,12 @@ describe("detach and wait edit", () => {
     });
     stdin = line;
     await ok("item", "put", "--stdin");
-    assert.match(await ok("attach", "1"), /#1 detached from ENG-42/);
+    assert.match(await ok("attach", "d#2"), /d#2 detached from ENG-42/);
     assert.match(await eventsOf("ENG-42", "-n", "1"), /Detached/);
     stdin = line.replace('"open"', '"merged"');
     await ok("item", "put", "--stdin");
     assert.deepEqual(sql("SELECT ticket_id, detached FROM item"), [{ ticket_id: null, detached: 1 }]);
-    await ok("attach", "1", "ENG-42");
+    await ok("attach", "d#2", "ENG-42");
     assert.deepEqual(sql("SELECT ticket_id, detached FROM item"), [{ ticket_id: "ENG-42", detached: 0 }]);
   });
 });
@@ -721,13 +744,13 @@ describe("waits", () => {
   test("a dropped wait closes without an answer and reopens as a plain open wait", async () => {
     await ok("ticket-new", "ENG-42", "Sync sessions");
     await ok("wait", "ENG-42", "Ana", "https://acme.slack.com/archives/C1/p1");
-    assert.equal(await ok("drop", "wait 1"), "wait 1  ENG-42  Ana · dropped");
+    assert.equal(await ok("drop", did("wait 1")), `${did("wait 1")}  ENG-42  Ana · dropped`);
     assert.deepEqual(sql("SELECT closed_at, dropped_at FROM wait"), [
       { closed_at: "2026-07-31T05:20:00.000Z", dropped_at: "2026-07-31T05:20:00.000Z" },
     ]);
     assert.deepEqual(waitsOpen(dbFile), []);
-    assert.equal(await ok("drop", "wait 1"), "already dropped\nwait 1  ENG-42  Ana · dropped");
-    await ok("reopen", "wait 1");
+    assert.equal(await ok("drop", did("wait 1")), `already dropped\n${did("wait 1")}  ENG-42  Ana · dropped`);
+    await ok("reopen", did("wait 1"));
     assert.deepEqual(sql("SELECT closed_at, dropped_at FROM wait"), [{ closed_at: null, dropped_at: null }]);
   });
 
@@ -736,30 +759,30 @@ describe("waits", () => {
     const thread = "https://acme.slack.com/archives/C1/p1763011200";
     assert.equal(
       await ok("wait", "ENG-7", "product", thread, "--ping-after", "1d"),
-      "wait #1 on ENG-7: product, ping after 2026-08-01 14:20",
+      "d#18 on ENG-7: product, ping after 2026-08-01 14:20",
     );
     assert.equal(
       await ok("wait", "ENG-7", "product", thread, "--ping-after", "2h"),
-      "wait #1 on ENG-7: product, ping after 2026-07-31 16:20",
+      "d#18 on ENG-7: product, ping after 2026-07-31 16:20",
     );
     await ok("wait", "ENG-42", "design", "https://acme.slack.com/archives/C2/p1");
     assert.doesNotMatch(await ok("plate"), /Ping product/);
-    assert.match(await ok("ticket", "ENG-7"), /^ {2}wait 1 {2}product · ping 2026-07-31 16:20 · /m);
+    assert.match(await ok("ticket", "ENG-7"), /^ {2}d#18 {2}product · ping 2026-07-31 16:20 · /m);
     now = new Date("2026-07-31T08:00:00Z");
     assert.match(
       await ok("plate"),
-      new RegExp(`^ {2}wait 1 {2}(new {2})?ENG-7 {2}Ping product · asked 14:20 · ${thread}$`, "m"),
+      new RegExp(`^ {2}d#18 {2}(new {2})?ENG-7 {2}Ping product · asked 14:20 · ${thread}$`, "m"),
     );
-    assert.equal(await ok("done", "wait 1"), "wait 1  ENG-7  product · answered");
-    assert.equal(await ok("done", "wait 2"), "wait 2  ENG-42  design · answered");
+    assert.equal(await ok("done", did("wait 1")), `${did("wait 1")}  ENG-7  product · answered`);
+    assert.equal(await ok("done", did("wait 2")), `${did("wait 2")}  ENG-42  design · answered`);
     assert.deepEqual(waitsOpen(dbFile), []);
-    assert.equal(await ok("done", "wait 2"), "already closed\nwait 2  ENG-42  design · answered");
+    assert.equal(await ok("done", did("wait 2")), `already closed\n${did("wait 2")}  ENG-42  design · answered`);
     assert.match(
       (await docket("wait", "ENG-7", "a", "u", "--ping-after", "tomorrow")).err,
       /--ping-after takes a duration/,
     );
-    await ok("reopen", "wait 1");
-    assert.equal(await ok("later", "wait 1", "--for", "4h"), "wait 1  ENG-7  product · ping 21:00");
+    await ok("reopen", did("wait 1"));
+    assert.equal(await ok("later", did("wait 1"), "--for", "4h"), `${did("wait 1")}  ENG-7  product · ping 21:00`);
     assert.doesNotMatch(await ok("plate"), /Ping product/);
     assert.match(await eventsOf("ENG-7", "-n", "1"), /\[log\] Pinged product$/);
   });
@@ -794,15 +817,15 @@ describe("sync", () => {
     await imported();
     stdin = "Can we cap exports at 10 a minute?";
     await ok("draft", "ENG-7", "ask product", "--stdin", "--channel", "#product");
-    await ok("done", "ENG-7/ask product");
+    await ok("done", did("ENG-7/ask product"));
     await ok("wait", "ENG-7", "product", "https://acme.slack.com/archives/C1/p1");
     await ok("source", "slack", "--cursor", "1763011200.0001");
     const text = await ok("sources");
     assert.match(text, /^sources:\n {2}slack \| last sync 2026-07-31 14:20 \| cursor 1763011200.0001$/m);
     assert.match(text, /^tickets:\n {2}ENG-42 Sync login sessions across devices\n {2}ENG-7 /m);
-    assert.match(text, /^drafts not sent:\n {2}ENG-42 \| D24/m);
-    assert.match(text, /^sent, wording pending:\n {2}ENG-7 \| ask product \| #product \| Can we cap exports/m);
-    assert.match(text, /^waits:\n {2}#1 ENG-7 \| product \| /m);
+    assert.match(text, /^drafts not sent:\n {2}d#\d+ \| ENG-42 \| D24/m);
+    assert.match(text, /^sent, wording pending:\n {2}d#\d+ \| ENG-7 \| ask product \| #product \| Can we cap exports/m);
+    assert.match(text, /^waits:\n {2}d#19 ENG-7 \| product \| /m);
     assert.match(text, /^unplaced: none$/m);
     assert.ok(text.split("\n").every((line) => line.length <= 162));
   });
@@ -842,21 +865,21 @@ describe("steps", () => {
     await ok("step", "add", "ENG-7", "add", "the", "limiter");
     await ok("step", "add", "ENG-7", "open the PR");
     const pr = "https://github.com/acme/web/pull/140";
-    assert.equal(await ok("done", "ENG-7#1"), "ENG-7#1  read the export handler · done");
+    assert.equal(await ok("done", did("ENG-7#1")), `${did("ENG-7#1")}  ENG-7  read the export handler · done`);
     assert.match(await ok("ticket", "ENG-7"), /^steps: 1\/3$/m);
-    await ok("done", "ENG-7#3", "--evidence", pr);
+    await ok("done", did("ENG-7#3"), "--evidence", pr);
     assert.equal(
       await stepsOf("ENG-7"),
-      `1. #1 [x] read the export handler\n2. #2 [ ] add the limiter\n3. #3 [x] open the PR | ${pr}`,
+      `1. d#18 [x] read the export handler\n2. d#19 [ ] add the limiter\n3. d#20 [x] open the PR | ${pr}`,
     );
-    assert.match(await eventsOf("ENG-7", "-n", "1"), /\[step\] step 3 done: open the PR$/);
-    assert.equal(await ok("done", "ENG-7#3"), "already done\nENG-7#3  open the PR · done");
-    assert.match((await docket("done", "ENG-7#9")).err, /no step 9 on ENG-7/);
+    assert.match(await eventsOf("ENG-7", "-n", "1"), /\[step\] step d#20 done: open the PR$/);
+    assert.equal(await ok("done", did("ENG-7#3")), `already done\n${did("ENG-7#3")}  ENG-7  open the PR · done`);
+    assert.match((await docket("done", "d#99")).err, /no d#99/);
     assert.match((await docket("step", "add", "ENG-7", "x".repeat(81))).err, /max 80\); put the rest in description/);
     await ok("step", "edit", "ENG-7", "2", "--description", "limit per token\nreturn 429 with Retry-After");
     assert.match(
       await ok("ticket", "ENG-7"),
-      /^ {2}2\. #2 \[ \] add the limiter\n {6}limit per token\n {6}return 429 with Retry-After$/m,
+      /^ {2}2\. d#19 \[ \] add the limiter\n {6}limit per token\n {6}return 429 with Retry-After$/m,
     );
     await ok("step", "edit", "ENG-7", "2", "--description", "");
     assert.doesNotMatch(await ok("ticket", "ENG-7"), /limit per token/);
@@ -868,21 +891,24 @@ describe("doing steps", () => {
     await imported();
     for (const title of ["schema", "world-v2 prod PRs", "world prod PRs", "cleanup"])
       await ok("step", "add", "ENG-7", title);
-    assert.equal(await ok("start", "ENG-7#2"), "ENG-7#2  world-v2 prod PRs · doing");
-    await ok("start", "ENG-7#3");
-    assert.equal(await ok("start", "ENG-7#2"), "already started\nENG-7#2  world-v2 prod PRs · doing");
+    assert.equal(await ok("start", did("ENG-7#2")), `${did("ENG-7#2")}  ENG-7  world-v2 prod PRs · doing`);
+    await ok("start", did("ENG-7#3"));
+    assert.equal(
+      await ok("start", did("ENG-7#2")),
+      `already started\n${did("ENG-7#2")}  ENG-7  world-v2 prod PRs · doing`,
+    );
     assert.match(
       await ok("ticket", "ENG-7"),
-      /^steps: 0\/4\n {2}1\. #1 \[ \] schema\n {2}2\. #2 \[>\] world-v2 prod PRs\n/m,
+      /^steps: 0\/4\n {2}1\. d#18 \[ \] schema\n {2}2\. d#19 \[>\] world-v2 prod PRs\n/m,
     );
     assert.equal(
       await stepsOf("ENG-7"),
-      "1. #1 [ ] schema\n2. #2 [>] world-v2 prod PRs\n3. #3 [>] world prod PRs\n4. #4 [ ] cleanup",
+      "1. d#18 [ ] schema\n2. d#19 [>] world-v2 prod PRs\n3. d#20 [>] world prod PRs\n4. d#21 [ ] cleanup",
     );
-    assert.equal(await ok("done", "ENG-7#2"), "ENG-7#2  world-v2 prod PRs · done");
-    assert.match((await docket("start", "ENG-7#2")).err, /step 2 on ENG-7 is done: reopen ENG-7#2 first/);
-    assert.equal(await ok("reopen", "ENG-7#3"), "ENG-7#3  world prod PRs · open");
-    await ok("done", "ENG-7#1");
+    assert.equal(await ok("done", did("ENG-7#2")), `${did("ENG-7#2")}  ENG-7  world-v2 prod PRs · done`);
+    assert.match((await docket("start", did("ENG-7#2"))).err, /step d#19 on ENG-7 is done: reopen d#19 first/);
+    assert.equal(await ok("reopen", did("ENG-7#3")), `${did("ENG-7#3")}  ENG-7  world prod PRs · open`);
+    await ok("done", did("ENG-7#1"));
     const started = sql<{ n: number; started_at: string | null }>(
       "SELECT n, started_at FROM step WHERE ticket_id = 'ENG-7' ORDER BY n",
     );
@@ -890,9 +916,51 @@ describe("doing steps", () => {
       started.map((r) => r.started_at !== null),
       [true, true, false, false],
     );
-    assert.equal(await ok("reopen", "ENG-7#1"), "ENG-7#1  schema · open");
-    assert.equal(stepsOf("ENG-7").split("\n")[0], "1. #1 [ ] schema");
-    assert.match(await eventsOf("ENG-7", "-n", "6"), /\[step\] step 2 started: world-v2 prod PRs/);
+    assert.equal(await ok("reopen", did("ENG-7#1")), `${did("ENG-7#1")}  ENG-7  schema · open`);
+    assert.equal(stepsOf("ENG-7").split("\n")[0], "1. d#18 [ ] schema");
+    assert.match(await eventsOf("ENG-7", "-n", "6"), /\[step\] step d#19 started: world-v2 prod PRs/);
+  });
+});
+
+describe("schema upgrade to v45", () => {
+  test("items keep their numbers as their d#; every other row is numbered after them in creation order", async () => {
+    await imported();
+    await ok("step", "add", "ENG-7", "one");
+    await server.close();
+    const db = new DatabaseSync(dbFile);
+    for (const { name } of db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'did%'")
+      .all() as { name: string }[])
+      db.exec(`DROP TRIGGER ${name}`);
+    db.exec(
+      "DROP TABLE did; DELETE FROM sqlite_sequence WHERE name = 'did'; UPDATE meta SET value = '44' WHERE key = 'schema_version'",
+    );
+    db.exec("UPDATE item SET id = id + 100");
+    db.close();
+    server = await serve({ dbPath: dbFile, port: 0, now: () => now, env: {}, fetchers: [] });
+    const kept = sql<{ id: number; did: number }>(
+      "SELECT item.id, did.id AS did FROM item JOIN did ON did.kind = 'item' AND did.row = item.id",
+    );
+    assert.equal(kept.length, sql<{ n: number }>("SELECT count(*) AS n FROM item")[0]?.n);
+    for (const i of kept) assert.equal(i.did, i.id);
+    const top = Math.max(...kept.map((i) => i.id));
+    const rest = sql<{ id: number; kind: string }>("SELECT id, kind FROM did WHERE kind <> 'item' ORDER BY id");
+    assert.deepEqual(
+      rest.map((r) => r.id),
+      rest.map((_, i) => top + 1 + i),
+    );
+    assert.equal(rest[0]?.kind, "ticket");
+    const step = Number(/^1\. d#(\d+) \[ \] one$/.exec(await stepsOf("ENG-7"))?.[1]);
+    assert.ok(step > top);
+    await ok("done", `d#${step}`);
+    stdin = JSON.stringify({
+      source: "slack",
+      kind: "message",
+      url: "https://acme.slack.com/archives/D1/p9",
+      needs_me: true,
+    });
+    await ok("item", "put", "--stdin");
+    assert.match(await itemsOf("--needs-me"), new RegExp(`^d#${top + rest.length + 1} slack/message`, "m"));
   });
 });
 
@@ -901,13 +969,13 @@ describe("schema upgrade to v27", () => {
     await imported();
     await ok("step", "add", "ENG-7", "one");
     await ok("step", "add", "ENG-7", "two");
-    await ok("done", "ENG-7#1");
+    await ok("done", did("ENG-7#1"));
     await server.close();
     const db = new DatabaseSync(dbFile);
     db.exec("ALTER TABLE step DROP COLUMN started_at; UPDATE meta SET value = '26' WHERE key = 'schema_version'");
     db.close();
     server = await serve({ dbPath: dbFile, port: 0, now: () => now, env: {}, fetchers: [] });
-    assert.equal(await stepsOf("ENG-7"), "1. #1 [x] one\n2. #2 [ ] two");
+    assert.equal(await stepsOf("ENG-7"), "1. d#18 [x] one\n2. d#19 [ ] two");
     assert.equal(sql<{ n: number }>("SELECT count(*) AS n FROM step WHERE started_at IS NOT NULL")[0]?.n, 0);
   });
 });
@@ -919,9 +987,9 @@ describe("reads", () => {
     const text = await ok("ticket", "ENG-42");
     const lines = text.split("\n");
     assert.ok(lines.length < 30);
-    assert.equal(lines[0], "ENG-42 | inprogress | Sync login sessions across devices");
-    assert.match(text, /^steps: 0\/1\n {2}1\. #1 \[ \] write the migration$/m);
-    assert.match(text, /^open rows: \d+\n(?: {2}.*\n)* {2}ENG-42\/D24 - ask design about the banner/m);
+    assert.equal(lines[0], "ENG-42 d#1 | inprogress | Sync login sessions across devices");
+    assert.match(text, /^steps: 0\/1\n {2}1\. d#\d+ \[ \] write the migration$/m);
+    assert.match(text, /^open rows: \d+\n(?: {2}.*\n)* {2}d#15 {2}D24 - ask design about the banner/m);
     assert.match(
       text,
       /^notes: Ticket body as filed; Detail; Inventory; State notes \(migrated 2026-07-31\); tasks\/inprogress\/ENG-42-baseline\.md; Other files\nfiles: 0\nlog: 4 of 4$/m,
@@ -931,9 +999,9 @@ describe("reads", () => {
 
   test("search finds a term in a note, an event and a draft", async () => {
     await imported();
-    assert.match(await ok("search", "shared session table"), /^note ENG-42 Detail:/m);
+    assert.match(await ok("search", "shared session table"), /^note d#\d+ ENG-42 Detail:/m);
     assert.match(await ok("search", "middleware"), /^event ENG-42 2026-07-30 14:2x:/m);
-    assert.match(await ok("search", "banner"), /^draft ENG-42 D24/m);
+    assert.match(await ok("search", "banner"), /^draft d#15 ENG-42 D24/m);
     assert.match(await ok("search", 'quote"d'), /no matches/);
   });
 });
@@ -1219,7 +1287,7 @@ describe("schema upgrade to v25", () => {
       sql<{ n: number }>("SELECT count(*) AS n FROM pragma_table_info('ticket') WHERE name = 'decide'")[0]?.n,
       0,
     );
-    assert.match(await ok("search", "design"), /ticket ENG-42/);
+    assert.match(await ok("search", "design"), /ticket d#1 ENG-42/);
   });
 });
 
@@ -1355,7 +1423,7 @@ describe("send at", () => {
     assert.match(await send("2026-08-07 09:30"), /send at 2026-08-07 09:30$/);
     assert.match((await docket("draft", "ENG-7", "x", "--stdin", "--send-at", "noon")).err, /send_at takes 30m, 4h/);
     assert.match((await docket("draft", "ENG-7", "x", "--stdin", "--send-at", "25:00")).err, /no time 25:00/);
-    assert.match(await ok("later", "ENG-7/x", "--for", "tomorrow 08:00"), / · send 8\/1 08:00$/);
+    assert.match(await ok("later", did("ENG-7/x"), "--for", "tomorrow 08:00"), / · send 8\/1 08:00$/);
     assert.match(await ok("sources"), /ENG-7 \| x \| - \| send 2026-08-01 08:00 \| text/);
     stdin = "text again";
     await ok("draft", "ENG-7", "x", "--stdin");
@@ -1389,14 +1457,14 @@ describe("drafts on items", () => {
     assert.equal(await draftsOf(review), "review | draft");
     assert.match(await ok("sources"), new RegExp(`${review} \\| review \\| - \\| LGTM`));
 
-    await ok("done", `${review}/review`);
+    await ok("done", did(`${review}/review`));
     assert.equal(await itemsOf("--needs-me"), "no items");
-    await ok("reopen", `${review}/review`);
+    await ok("reopen", did(`${review}/review`));
     assert.match(await itemsOf("--needs-me"), /Cap exports/);
 
     await ok("done", `item ${review}`);
-    await ok("done", `${review}/review`);
-    await ok("reopen", `${review}/review`);
+    await ok("done", did(`${review}/review`));
+    await ok("reopen", did(`${review}/review`));
     assert.equal(await itemsOf("--needs-me"), "no items");
 
     await act("draft_rename", { id: review, label: "review", to: "review 2" });
@@ -1417,12 +1485,12 @@ describe("drafts on items", () => {
     await ok("draft", "ENG-7", "reply", "--stdin", "--item", thread);
     await ok("draft", "ENG-7", "pr body", "--stdin", "--item", pr);
 
-    await ok("done", "ENG-7/reply");
+    await ok("done", did("ENG-7/reply"));
     assert.doesNotMatch(await itemsOf("--needs-me"), /ana answered/);
-    await ok("reopen", "ENG-7/reply");
+    await ok("reopen", did("ENG-7/reply"));
     assert.match(await itemsOf("--needs-me"), /ana answered/);
 
-    await ok("done", "ENG-7/pr body");
+    await ok("done", did("ENG-7/pr body"));
     assert.match(await itemsOf("--needs-me"), /Cap exports/);
   });
 
@@ -1456,13 +1524,13 @@ describe("drafts on items", () => {
       "INSERT INTO draft(ticket_id, item, label, body, status, created_at, updated_at) VALUES (NULL, ?, 'nit', '', 'draft', 'x', 'x')",
       review,
     );
-    assert.match(await ok("drop", `${review}/nit`), /dropped/);
+    assert.match(await ok("drop", did(`${review}/nit`)), /dropped/);
     sql("DELETE FROM draft WHERE ticket_id IS NULL AND label = 'nit'");
     assert.match(
       (await docket("draft", review, "nit", "--stdin")).err,
       /2 drafts "nit" on .*: name the ticket \(.*ENG-7/,
     );
-    await ok("done", "ENG-7/review");
+    await ok("done", did("ENG-7/review"));
     assert.equal(await itemsOf("--needs-me"), "no items");
     await act("draft_remove", { id: "ENG-7", label: "nit" });
     await act("draft_remove", { id: "ENG-42", label: "nit" });
@@ -1538,16 +1606,16 @@ describe("item questions", () => {
       needs_me: true,
     });
     await ok("item", "put", "--stdin");
-    assert.equal(await ok("ask", pr, "Review", "this?"), "#3 asks: Review this?");
+    assert.equal(await ok("ask", pr, "Review", "this?"), "d#18 asks: Review this?");
     assert.match(await itemsOf("--needs-me"), /\| ask: Review this\? \(no answer yet\)$/);
     assert.match(await ok("sources"), /Retry webhooks .*\| ask: Review this\? \(no answer yet\)/);
-    assert.equal(await act("item_answer", { key: pr, answer: "yes" }), "#3 Review this? yes");
+    assert.equal(await act("item_answer", { key: pr, answer: "yes" }), "d#18 Review this? yes");
     assert.match(await itemsOf("--needs-me"), /\| ask: Review this\? yes$/);
     assert.match((await human(server, "item_answer", { key: pr, answer: "maybe" })).text, /answer must be yes or no/);
-    assert.equal(await act("item_unanswer", { key: pr }), "#3 asks again: Review this?");
+    assert.equal(await act("item_unanswer", { key: pr }), "d#18 asks again: Review this?");
     assert.match((await human(server, "item_unanswer", { key: pr })).text, /has no answer/);
     assert.match((await docket("ask", pr, "x".repeat(201))).err, /one line of at most 200/);
-    assert.equal(await ok("ask", pr, ""), "#3 has no question");
+    assert.equal(await ok("ask", pr, ""), "d#18 has no question");
     assert.match((await human(server, "item_answer", { key: pr, answer: "no" })).text, /has no question/);
   });
 });
@@ -1566,7 +1634,7 @@ describe("sources for judging", () => {
     assert.match(brief, /^docket fetches itself, do not read: github, slack\n/);
     assert.match(
       brief,
-      /to judge, the user's sent messages:\n {2}#\d+ \| #web khai: shipped it \| https:\/\/acme\.slack\.com\/archives\/C1\/p1763350000000100\n {4}> shipped it\n {4}> staging is on 1\.4\n/,
+      /to judge, the user's sent messages:\n {2}d#\d+ \| #web khai: shipped it \| https:\/\/acme\.slack\.com\/archives\/C1\/p1763350000000100\n {4}> shipped it\n {4}> staging is on 1\.4\n/,
     );
     const head = "unplaced Message (1, 1 open):";
     assert.ok(brief.includes(head));
@@ -1575,7 +1643,7 @@ describe("sources for judging", () => {
     assert.match(tracked, /on call\?.* \| why: new thread$/m);
     stdin = "shipped it";
     await ok("draft", "ENG-7", "tell web", "--stdin");
-    await ok("done", "ENG-7/tell web", "--ref", "https://acme.slack.com/archives/C1/p1763350000000100", "--stdin");
+    await ok("done", did("ENG-7/tell web"), "--ref", "https://acme.slack.com/archives/C1/p1763350000000100", "--stdin");
     assert.match(await ok("sources"), /to judge, the user's sent messages: none/);
     assert.match(await itemsOf("--all", "--source", "slack"), /shipped it \| sent \| https:\S+ \| closed/);
   });
@@ -1694,7 +1762,7 @@ describe("alert folding", () => {
     minutes(1);
     const plate = await ok("plate", "--as", "s1");
     assert.equal(plate.split("\n").filter((l) => l.includes("SSL alert")).length, 1);
-    assert.match(plate, /^ {2}item \d+ {2}new {2}.*SSL alert.* · ×7, last \d{2}:\d{2} · alert$/m);
+    assert.match(plate, /^ {2}d#\d+ {2}new {2}unplaced {2}.*SSL alert.* · ×7, last \d{2}:\d{2} · alert$/m);
     const home = await (await fetch(`${server.url}/?part=1`)).text();
     assert.match(home, /×7, last \d{2}:\d{2}/);
     assert.match(home, /p1795750000000007/);
@@ -1750,7 +1818,7 @@ describe("plate hook", () => {
     await ok("item", "put", "--stdin");
     assert.match(
       await ok("plate", "--new", "--as", "s1"),
-      /^docket, new since your last look:\n {2}item \d+ {2}unplaced {2}5xx$/,
+      /^docket, new since your last look:\n {2}d#\d+ {2}unplaced {2}5xx$/,
     );
     assert.match(await ok("plate", "--open"), /^Alerts 1$/m);
     assert.match((await docket("plate", "--open", "--all")).err, /plate takes one of --new, --open, --all/);
@@ -1807,7 +1875,7 @@ describe("cli", () => {
       title: "cap exports",
       needs_me: true,
     });
-    const runs: string[][] = [
+    const runs: (string | (() => string))[][] = [
       ["plate"],
       ["ticket", "ENG-42"],
       ["search", "banner"],
@@ -1817,19 +1885,19 @@ describe("cli", () => {
       ["ticket-new", "ENG-60", "Export retries", "--dir", "todo"],
       ["set", "ENG-60", "status", "reading the handler", "owner", "me", "recurring", "no"],
       ["step", "add", "ENG-60", "read the handler"],
-      ["start", "ENG-60#1"],
+      ["start", () => did("ENG-60#1")],
       ["log", "ENG-60", "read it", "--kind", "reading"],
-      ["done", "ENG-60#1"],
+      ["done", () => did("ENG-60#1")],
       ["wait", "ENG-60", "Mai", "https://acme.slack.com/archives/C1/p1", "--ping-after", "1d"],
       ["attach", item, "ENG-60"],
       ["ask", item, "Take it?"],
-      ["later", "wait 1", "--for", "2h"],
-      ["drop", "wait 1", "--why", "asked elsewhere"],
-      ["reopen", "wait 1"],
+      ["later", () => did("wait 1"), "--for", "2h"],
+      ["drop", () => did("wait 1"), "--why", "asked elsewhere"],
+      ["reopen", () => did("wait 1")],
       ["source", "mail", "--cursor", "2026-07-31T00:00:00Z"],
       ["backup"],
     ];
-    for (const argv of runs) await ok(...argv);
+    for (const argv of runs) await ok(...argv.map((a) => (typeof a === "string" ? a : a())));
     stdin = "the plan";
     await ok("note-save", "ENG-60", "Plan", "--stdin");
     assert.equal(await ok("note", "ENG-60", "Plan"), "the plan");
@@ -1842,12 +1910,12 @@ describe("cli", () => {
   test("ticket folds done steps into one line; --all lists them", async () => {
     await imported();
     for (const title of ["one", "two", "three"]) await ok("step", "add", "ENG-7", title);
-    await ok("done", "ENG-7#1");
-    await ok("done", "ENG-7#2");
+    await ok("done", did("ENG-7#1"));
+    await ok("done", did("ENG-7#2"));
     const folded = await ok("ticket", "ENG-7");
-    assert.match(folded, /^steps: 2\/3\n {2}2 done, last 2026-07-31 \(--all lists them\)\n {2}3\. #3 \[ \] three\n/m);
+    assert.match(folded, /^steps: 2\/3\n {2}2 done, last 2026-07-31 \(--all lists them\)\n {2}3\. d#20 \[ \] three\n/m);
     assert.doesNotMatch(folded, /\[x\]/);
-    assert.match(await ok("ticket", "ENG-7", "--all"), /^steps: 2\/3\n {2}1\. #1 \[x\] one/m);
+    assert.match(await ok("ticket", "ENG-7", "--all"), /^steps: 2\/3\n {2}1\. d#18 \[x\] one/m);
   });
 
   test("unknown command prints usage and exits 2", async () => {

@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { params, ROUTES } from "../src/api.ts";
 import type { DraftRow, EventRow, ItemRow, WaitRow } from "../src/db.ts";
 import { itemLine } from "../src/items.ts";
-import { listSteps, stepLine } from "../src/steps.ts";
+import { listSteps, stepDid, stepLine } from "../src/steps.ts";
 import { cut, nowTs, today } from "../src/util.ts";
 
 export type Target = { url: string; token: string };
@@ -25,6 +25,36 @@ function rows<T>(db: DatabaseSync, sql: string, ...args: (string | number)[]): T
 function flag(flags: string[], name: string): string | undefined {
   const i = flags.indexOf(name);
   return i === -1 ? undefined : flags[i + 1];
+}
+
+export function didOf(dbFile: string, row: string): string {
+  return read(dbFile, (db) => {
+    const one = (sql: string, ...args: (string | number)[]) =>
+      (db.prepare(sql).get(...args) as { id: number } | undefined)?.id;
+    const step = /^(\S+)#(\d+)$/.exec(row);
+    const wait = /^wait (\d+)$/.exec(row);
+    const gate = /^gate (\S+)$/.exec(row);
+    const draft = /^(.+?)\/([^/]+)$/.exec(row);
+    const id = step
+      ? one(
+          "SELECT d.id FROM did d JOIN step s ON s.id = d.row WHERE d.kind = 'step' AND s.ticket_id = ? AND s.n = ?",
+          step[1] as string,
+          Number(step[2]),
+        )
+      : wait
+        ? one("SELECT id FROM did WHERE kind = 'wait' AND row = ?", Number(wait[1]))
+        : gate
+          ? one("SELECT max(id) AS id FROM did WHERE kind = 'gate' AND ticket = ?", gate[1] as string)
+          : draft
+            ? one(
+                "SELECT d.id FROM did d JOIN draft r ON r.id = d.row WHERE d.kind = 'draft' AND coalesce(r.ticket_id, r.item) = ? AND r.label = ?",
+                draft[1] as string,
+                draft[2] as string,
+              )
+            : one("SELECT max(id) AS id FROM did WHERE kind = 'ticket' AND ticket = ?", row);
+    if (id === undefined || id === null) throw new Error(`no d# for ${row}`);
+    return `d#${id}`;
+  });
 }
 
 export function itemsText(dbFile: string, now: Date, flags: string[] = []): string {
@@ -51,7 +81,7 @@ export function itemsText(dbFile: string, now: Date, flags: string[] = []): stri
       `SELECT * FROM item ${where.length > 0 ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY needs_me DESC, changed_at DESC, id DESC`,
       ...args,
     );
-    return found.map(itemLine).join("\n") || "no items";
+    return found.map((i) => itemLine(db, i)).join("\n") || "no items";
   });
 }
 
@@ -130,7 +160,7 @@ export function stepsText(dbFile: string, ticket: string): string {
     dbFile,
     (db) =>
       listSteps(db, ticket)
-        .map((s, i) => stepLine(s, i + 1))
+        .map((s, i) => stepLine(s, i + 1, stepDid(db, s)))
         .join("\n") || "no steps",
   );
 }

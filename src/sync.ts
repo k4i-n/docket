@@ -1,5 +1,6 @@
 import type { Ctx, Result } from "./commands.ts";
 import { all, type DraftRow, draftOwner, type ItemRow, one, type Ticket, type WaitRow } from "./db.ts";
+import { dids } from "./did.ts";
 import { itemLine, KIND_NAME, UNPLACED_HINT, unplacedItems, unplacedWhy } from "./items.ts";
 import { sources as sourceList } from "./sources.ts";
 import { cut, nowTs } from "./util.ts";
@@ -28,6 +29,7 @@ function firstLine(text: string): string {
 
 export function syncContext(ctx: Ctx): Result {
   const shown = (iso: string) => nowTs(new Date(iso), ctx.config.timezone);
+  const ids = dids(ctx.db);
   const dirs = ctx.config.openDirs;
   const sources = sourceList(ctx);
   const tickets = all<Pick<Ticket, "id" | "title">>(
@@ -62,6 +64,7 @@ export function syncContext(ctx: Ctx): Result {
   };
   const draftLine = (d: DraftRow) =>
     [
+      ids.row("draft", d.id),
       draftOwner(d),
       d.label,
       d.channel ?? "-",
@@ -85,18 +88,20 @@ export function syncContext(ctx: Ctx): Result {
     ),
     ...section(
       "waits",
-      waits.map((w) => `#${w.id} ${w.ticket_id} | ${w.who} | ${w.url} | asked ${shown(w.asked_at)}`),
+      waits.map((w) => `${ids.row("wait", w.id)} ${w.ticket_id} | ${w.who} | ${w.url} | asked ${shown(w.asked_at)}`),
     ),
     ...section(
       "to judge, the user's sent messages",
-      toJudge.map((i) => `${cut(`#${i.id} | ${i.title ?? ""} | ${i.url ?? i.ref}`, MAX_LINE)}${quoted(i.body)}`),
+      toJudge.map(
+        (i) => `${cut(`${ids.row("item", i.id)} | ${i.title ?? ""} | ${i.url ?? i.ref}`, MAX_LINE)}${quoted(i.body)}`,
+      ),
       true,
     ),
     ...(kinds.length === 0 ? section("unplaced", []) : [`unplaced, each: ${UNPLACED_HINT}`]),
     ...kinds.flatMap((k) =>
       section(
         `unplaced ${KIND_NAME[k.kind] ?? k.kind} (${k.items.length}, ${k.open} open)`,
-        k.items.map((i) => `${itemLine(i)} | why: ${unplacedWhy(ctx, i)}`),
+        k.items.map((i) => `${itemLine(ctx.db, i)} | why: ${unplacedWhy(ctx, i)}`),
       ),
     ),
   ];

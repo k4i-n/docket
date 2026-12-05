@@ -1,9 +1,22 @@
 import type { Ctx, Result } from "./commands.ts";
 import { all, getTicket, one, transaction, type WaitRow } from "./db.ts";
+import { didText, findDid, isDid, rowDid } from "./did.ts";
 import { afterDuration, DocketError, laterTime, nowIso, nowTs } from "./util.ts";
 
 const MAX_WHO = 120;
 const MAX_URL = 2048;
+
+function waitDid(ctx: Ctx, id: number): string {
+  const d = rowDid(ctx.db, "wait", id);
+  return d === null ? "d#?" : didText(d);
+}
+
+function waitKey(ctx: Ctx, key: string): string {
+  if (!isDid(key)) return key;
+  const d = findDid(ctx.db, key);
+  if (d.kind !== "wait") throw new DocketError(`${didText(d.id)} is a ${d.kind}, not a wait`);
+  return String(d.row);
+}
 
 function shown(ctx: Ctx, iso: string): string {
   return nowTs(new Date(iso), ctx.config.timezone);
@@ -35,12 +48,13 @@ export function wait(ctx: Ctx, id: string, who: string, url: string, ping: strin
   });
   const pingNote = after === null ? "" : `, ping after ${shown(ctx, after)}`;
   return {
-    text: `wait #${waitId} on ${id}: ${who}${pingNote}`,
+    text: `${waitDid(ctx, waitId)} on ${id}: ${who}${pingNote}`,
     json: { id: waitId, ticket_id: id, who, ping_after: after },
   };
 }
 
-function openWait(ctx: Ctx, key: string): WaitRow {
+function openWait(ctx: Ctx, given: string): WaitRow {
+  const key = waitKey(ctx, given);
   const row = /^\d+$/.test(key)
     ? one<WaitRow>(ctx.db, "SELECT * FROM wait WHERE id = ?", Number(key))
     : one<WaitRow>(ctx.db, "SELECT * FROM wait WHERE url = ? ORDER BY closed_at IS NOT NULL, id DESC", key);
@@ -50,7 +64,7 @@ function openWait(ctx: Ctx, key: string): WaitRow {
 
 export function pinged(ctx: Ctx, key: string, again: string): Result {
   const w = openWait(ctx, key);
-  if (w.closed_at !== null) throw new DocketError(`wait #${w.id} is closed`);
+  if (w.closed_at !== null) throw new DocketError(`${waitDid(ctx, w.id)} is closed`);
   const after = laterTime(ctx.now, again, ctx.config.timezone, ctx.config.laterHour, "--for");
   const at = nowIso(ctx.now);
   transaction(ctx.db, () => {
@@ -63,15 +77,15 @@ export function pinged(ctx: Ctx, key: string, again: string): Result {
     ctx.db.prepare("UPDATE ticket SET updated_at = ? WHERE id = ?").run(at, w.ticket_id);
   });
   return {
-    text: `wait #${w.id}: pinged ${w.who}, next ping after ${shown(ctx, after)}`,
+    text: `${waitDid(ctx, w.id)}: pinged ${w.who}, next ping after ${shown(ctx, after)}`,
     json: { id: w.id, ping_after: after, before: { ping_after: w.ping_after, pinged_at: w.pinged_at } },
   };
 }
 
 export function unpinged(ctx: Ctx, key: string, pingAfter: string | null, pingedAt: string | null): Result {
   const w = openWait(ctx, key);
-  if (w.closed_at !== null) throw new DocketError(`wait #${w.id} is closed`);
-  if (w.pinged_at === null) throw new DocketError(`wait #${w.id} was not pinged`);
+  if (w.closed_at !== null) throw new DocketError(`${waitDid(ctx, w.id)} is closed`);
+  if (w.pinged_at === null) throw new DocketError(`${waitDid(ctx, w.id)} was not pinged`);
   for (const value of [pingAfter, pingedAt])
     if (value !== null && Number.isNaN(Date.parse(value))) throw new DocketError(`not a time: ${value}`);
   const at = nowIso(ctx.now);
@@ -85,7 +99,7 @@ export function unpinged(ctx: Ctx, key: string, pingAfter: string | null, pinged
       .run(w.ticket_id, `Pinged ${w.who}`, w.url, w.pinged_at);
     ctx.db.prepare("UPDATE ticket SET updated_at = ? WHERE id = ?").run(at, w.ticket_id);
   });
-  return { text: `wait #${w.id}: ping taken back`, json: { id: w.id, ping_after: pingAfter } };
+  return { text: `${waitDid(ctx, w.id)}: ping taken back`, json: { id: w.id, ping_after: pingAfter } };
 }
 
 export function reopenWait(ctx: Ctx, key: string): Result {
@@ -93,10 +107,11 @@ export function reopenWait(ctx: Ctx, key: string): Result {
   ctx.db
     .prepare("UPDATE wait SET closed_at = NULL, dropped_at = NULL, reopened_at = ? WHERE id = ?")
     .run(nowIso(ctx.now), w.id);
-  return { text: `wait #${w.id} reopened`, json: { id: w.id } };
+  return { text: `${waitDid(ctx, w.id)} reopened`, json: { id: w.id } };
 }
 
-export function closeWait(ctx: Ctx, key: string): Result {
+export function closeWait(ctx: Ctx, given: string): Result {
+  const key = waitKey(ctx, given);
   const rows = /^\d+$/.test(key)
     ? all<WaitRow>(ctx.db, "SELECT * FROM wait WHERE id = ? AND closed_at IS NULL", Number(key))
     : all<WaitRow>(ctx.db, "SELECT * FROM wait WHERE url = ? AND closed_at IS NULL", key);
@@ -105,13 +120,13 @@ export function closeWait(ctx: Ctx, key: string): Result {
   transaction(ctx.db, () => {
     for (const w of rows) ctx.db.prepare("UPDATE wait SET closed_at = ? WHERE id = ?").run(at, w.id);
   });
-  return { text: `closed ${rows.map((w) => `#${w.id}`).join(", ")}`, json: rows.map((w) => w.id) };
+  return { text: `closed ${rows.map((w) => waitDid(ctx, w.id)).join(", ")}`, json: rows.map((w) => w.id) };
 }
 
 export function dropWait(ctx: Ctx, key: string): Result {
   const w = openWait(ctx, key);
-  if (w.closed_at !== null) throw new DocketError(`wait #${w.id} is closed`);
+  if (w.closed_at !== null) throw new DocketError(`${waitDid(ctx, w.id)} is closed`);
   const at = nowIso(ctx.now);
   ctx.db.prepare("UPDATE wait SET closed_at = ?, dropped_at = ? WHERE id = ?").run(at, at, w.id);
-  return { text: `wait #${w.id} dropped`, json: { id: w.id } };
+  return { text: `${waitDid(ctx, w.id)} dropped`, json: { id: w.id } };
 }

@@ -80,20 +80,21 @@ describe("item", () => {
     commands.draft(ctx(), "ENG-1", "reply", "Yes, on it.", "#rel", null, {
       item: "https://acme.slack.com/archives/C1/p2",
     });
-    const r = items.show(ctx(), "item 1");
+    const r = items.show(ctx(), "d#2");
     assert.equal(
       r.text,
       [
-        "item 1 · slack/message · needs you · ENG-1",
+        "d#2 · slack/message · needs you · ENG-1",
         "Mai: can you look?",
         "https://acme.slack.com/archives/C1/p2",
         "from Mai · seen 2026-12-02 09:00",
-        "draft ENG-1/reply (not sent): Yes, on it.",
+        "draft d#3 reply (not sent): Yes, on it.",
         "",
         "Can you look at the\nrelease notes before 15:00?",
       ].join("\n"),
     );
     assert.equal(items.show(ctx(), "https://acme.slack.com/archives/C1/p2").text, r.text);
+    assert.equal(items.show(ctx(), "item 2").text, r.text);
     assert.throws(() => items.show(ctx(), "item 9"), /no item 9/);
   });
 });
@@ -112,7 +113,7 @@ describe("plate", () => {
       author: "Shoma",
     });
     assert.match(
-      items.show(ctx(), "item 1").text,
+      items.show(ctx(), "d#2").text,
       /\nreplies 2:\n {2}2026-12-02 09:00 Shoma: yes\n {2}2026-12-02 09:01 Shoma: and rotate it$/,
     );
     later(1);
@@ -134,8 +135,8 @@ describe("plate", () => {
     steps.start(ctx(), "ENG-2", "1");
     later(5);
     steps.start(ctx(), "ENG-1", "1");
-    assert.deepEqual(ids("reply"), ["item 2", "item 1"]);
-    assert.deepEqual(ids("doing"), ["ENG-1#1", "ENG-2#1"]);
+    assert.deepEqual(ids("reply"), ["d#4", "d#3"]);
+    assert.deepEqual(ids("doing"), ["d#6", "d#5"]);
   });
 
   test("my approved PRs are Ready to ship; changes requested or failing ones are Fix PR", () => {
@@ -145,8 +146,8 @@ describe("plate", () => {
     pr(2, "changes requested");
     pr(3, "checks failing, approved");
     pr(4, "in review");
-    assert.deepEqual(ids("ship"), ["item 1"]);
-    assert.deepEqual(ids("fixpr"), ["item 2", "item 3"]);
+    assert.deepEqual(ids("ship"), ["d#1"]);
+    assert.deepEqual(ids("fixpr"), ["d#2", "d#3"]);
   });
 
   test("an item a source marks handled leaves the plate and keeps why; needing you again clears it", () => {
@@ -160,7 +161,7 @@ describe("plate", () => {
     assert.match(items.show(ctx(), "item 1").text, /handled automatically: comment on someone else's issue/);
     assert.match(items.show(ctx(), "item 2").text, /handled automatically: alert that needs nobody/);
     item({ source: "linear", url: "https://linear.app/acme/issue/PLF-1#comment-1", needs_me: true });
-    assert.deepEqual(ids("reply"), ["item 1"]);
+    assert.deepEqual(ids("reply"), ["d#1"]);
     assert.doesNotMatch(items.show(ctx(), "item 1").text, /handled automatically/);
   });
 
@@ -170,13 +171,13 @@ describe("plate", () => {
     alert(1, "#alerts · Grafana: [FIRING:1] API 5xx above 2%");
     alert(2, "#alerts · Grafana: disk full on db-1");
     alert(3, "#alerts · Grafana: [RESOLVED] API 5xx above 2%");
-    assert.deepEqual(ids("alerts"), ["item 2"]);
+    assert.deepEqual(ids("alerts"), ["d#2"]);
     item({
       kind: "alert",
       url: "https://acme.slack.com/archives/C1/p4",
       title: "incident.io: page cancelled, the alert resolved",
     });
-    assert.deepEqual(ids("alerts"), ["item 2"]);
+    assert.deepEqual(ids("alerts"), ["d#2"]);
     assert.equal(
       items.alertSubject("Recovered: CPU high on web-1"),
       items.alertSubject("Triggered: CPU high on web-1"),
@@ -199,11 +200,11 @@ describe("plate", () => {
       title: "ENG-1 Ship",
       state: "In Progress",
     });
-    assert.deepEqual(ids("unplaced"), ["item 1"]);
-    assert.deepEqual(ids("reply"), ["item 2"]);
+    assert.deepEqual(ids("unplaced"), ["d#2"]);
+    assert.deepEqual(ids("reply"), ["d#3"]);
     assert.match(
       plate(ctx()).text,
-      /\nUnplaced 1 · attach to a ticket, ticket_new then attach, or drop with why \(not mine\)\n {2}item 1 {2}unplaced {2}PLF-3897 Export fails · Todo · assigned to Khai · High\n/,
+      /\nUnplaced 1 · attach to a ticket, ticket_new then attach, or drop with why \(not mine\)\n {2}d#2 {2}unplaced {2}PLF-3897 Export fails · Todo · assigned to Khai · High\n/,
     );
   });
 
@@ -217,35 +218,35 @@ describe("plate", () => {
     item({ url: "https://acme.slack.com/archives/C1/p6", title: "fyi", needs_me: false });
     item({ url: "https://acme.slack.com/archives/C1/p7", title: "placed", ticket: "ENG-1" });
     later(1);
-    items.close(ctx(), ["2"]);
-    items.snooze(ctx(), "3", "2h");
-    items.detach(ctx(), "4");
-    items.ignore(ctx(), "5");
+    items.close(ctx(), ["d#3"]);
+    items.snooze(ctx(), "d#4", "2h");
+    items.detach(ctx(), "d#5");
+    items.ignore(ctx(), "d#6");
     commands.draft(ctx(), "https://acme.slack.com/archives/C1/p1", "reply", "on it", null, null);
 
-    assert.deepEqual(ids("reply"), ["item 4", "item 1", "item 7"]);
+    assert.deepEqual(ids("reply"), ["d#5", "d#2", "d#8"]);
     assert.deepEqual(ids("unplaced"), []);
     const p = buildPlate(ctx(), { all: true });
     const unplaced = p.rows.filter((r) => r.group === "unplaced");
     assert.deepEqual(
       unplaced.map((r) => [r.id, r.text]),
       [
-        ["item 1", 'open one · draft "reply"'],
-        ["item 2", "handled one · handled 09:01"],
-        ["item 3", "snoozed one · until 11:01"],
+        ["d#2", 'open one · draft "reply"'],
+        ["d#3", "handled one · handled 09:01"],
+        ["d#4", "snoozed one · until 11:01"],
       ],
     );
-    assert.deepEqual(ids("reply", { all: true }), ["item 4", "item 7"]);
+    assert.deepEqual(ids("reply", { all: true }), ["d#5", "d#8"]);
     assert.deepEqual(ids("due", { all: true }), []);
     assert.equal(p.need, 4);
     assert.deepEqual(
       items.unplacedItems(ctx()).map((i) => i.id),
-      [3, 1, 2],
+      [4, 2, 3],
     );
     now = new Date("2026-12-14T00:00:00Z");
     assert.deepEqual(
       items.unplacedItems(ctx()).map((i) => i.id),
-      [3, 1],
+      [4, 2],
     );
   });
 
@@ -259,23 +260,19 @@ describe("plate", () => {
     const open = plate(ctx(), { level: "open", agent: "s1" });
     assert.equal(
       open.text,
-      [
-        "plate 09:00 · 2 need you",
-        "Reply 1",
-        "  item 1  ENG-1  can you look?",
-        "Decide 1",
-        "  gate ENG-1  Ship it?",
-      ].join("\n"),
+      ["plate 09:00 · 2 need you", "Reply 1", "  d#5  ENG-1  can you look?", "Decide 1", "  d#2  ENG-1  Ship it?"].join(
+        "\n",
+      ),
     );
     assert.equal(plate(ctx(), { level: "new", agent: "s1" }).text, "Nothing new since your last look.");
     later(1);
     item({ url: "https://acme.slack.com/archives/C1/p2", title: "and this?", ticket: "ENG-1" });
     assert.equal(
       plate(ctx(), { level: "new", agent: "s1" }).text,
-      "docket, new since your last look:\n  item 2  ENG-1  and this?",
+      "docket, new since your last look:\n  d#6  ENG-1  and this?",
     );
     assert.equal(plate(ctx(), { level: "new", agent: "s1" }).text, "Nothing new since your last look.");
-    assert.match(plate(ctx(), { agent: "s1" }).text, /Doing 1\n {2}ENG-1#1 {2}\(1\/1\) build/);
+    assert.match(plate(ctx(), { agent: "s1" }).text, /Doing 1\n {2}d#4 {2}ENG-1 {2}\(1\/1\) build/);
   });
 
   test("puts each open row in its group, with the id the row actions take", () => {
@@ -300,23 +297,23 @@ describe("plate", () => {
     steps.start(ctx(), "ENG-1", "1");
     later(61);
 
-    assert.deepEqual(ids("alerts"), ["item 1"]);
-    assert.deepEqual(ids("fixpr"), ["item 5"]);
-    assert.deepEqual(ids("review"), ["item 2"]);
-    assert.deepEqual(ids("reply"), ["item 3"]);
-    assert.deepEqual(ids("due"), ["wait 1", "ENG-1/ask"]);
-    assert.deepEqual(ids("decide"), ["gate ENG-1"]);
-    assert.deepEqual(ids("doing"), ["ENG-1#1"]);
-    assert.deepEqual(ids("next"), ["ENG-2"]);
+    assert.deepEqual(ids("alerts"), ["d#5"]);
+    assert.deepEqual(ids("fixpr"), ["d#9"]);
+    assert.deepEqual(ids("review"), ["d#6"]);
+    assert.deepEqual(ids("reply"), ["d#7"]);
+    assert.deepEqual(ids("due"), ["d#12", "d#10"]);
+    assert.deepEqual(ids("decide"), ["d#2"]);
+    assert.deepEqual(ids("doing"), ["d#13"]);
+    assert.deepEqual(ids("next"), ["d#3"]);
     assert.deepEqual(ids("todo"), []);
-    assert.deepEqual(ids("todo", { all: true }), ["ENG-3"]);
+    assert.deepEqual(ids("todo", { all: true }), ["d#4"]);
   });
 
   test("the Also line counts what the plate does not list, and all lists it", () => {
     ticket("ENG-1", "inprogress");
     ticket("ENG-3", "todo");
     item({ url: "https://acme.slack.com/archives/C1/p1", title: "later one", ticket: "ENG-1" });
-    items.snooze(ctx(), "1", "2h");
+    items.snooze(ctx(), "d#3", "2h");
     commands.draft(ctx(), "ENG-1", "ask", "Can we?", null, "tomorrow");
     waits.wait(ctx(), "ENG-1", "Mai", "https://acme.slack.com/archives/C1/p3", "1d");
     item({ url: "https://acme.slack.com/archives/C1/p9", title: "me: sent it", state: "sent", needs_me: false });
@@ -329,8 +326,8 @@ describe("plate", () => {
       "1 sent message to match (sources)",
     ]);
     assert.deepEqual(ids("reply"), []);
-    assert.deepEqual(ids("later", { all: true }), ["item 1", "wait 1"]);
-    assert.deepEqual(ids("scheduled"), ["ENG-1/ask"]);
+    assert.deepEqual(ids("later", { all: true }), ["d#3", "d#5"]);
+    assert.deepEqual(ids("scheduled"), ["d#4"]);
   });
 
   test("Next is the first open step not started or dated; with no open step the status, with neither Planning", () => {
@@ -347,7 +344,7 @@ describe("plate", () => {
 
     const rows = buildPlate(ctx()).rows;
     const next = rows.find((r) => r.key === "next-ENG-1");
-    assert.equal(`${next?.id} ${next?.text} | ${next?.more}`, "ENG-1#2 (2/3) second | rotate the key first");
+    assert.equal(`${next?.id} ${next?.text} | ${next?.more}`, "d#3 (2/3) second | rotate the key first");
     assert.equal(rows.find((r) => r.key === "next-ENG-2")?.text, "runs on your ask");
     assert.equal(rows.find((r) => r.key === "next-ENG-3")?.text, "Planning");
     assert.equal(
@@ -356,7 +353,7 @@ describe("plate", () => {
     );
     assert.deepEqual(
       rows.filter((r) => r.group === "tidy").map((r) => `${r.id} ${r.text}`),
-      ["ENG-3 missing status, owner · bare"],
+      ["d#6 missing status, owner · bare"],
     );
     assert.throws(
       () => commands.set(ctx(), "ENG-1", "next", "x"),
@@ -373,13 +370,13 @@ describe("plate", () => {
     const rows = buildPlate(ctx()).rows.filter((r) => r.group === "dated");
     assert.deepEqual(
       rows.map((r) => `${r.id} ${r.text}`),
-      ["FML-8#2 (2/4) art club photos · 12/1", "FML-8#1 (1/4) toothbrush and the print"],
+      ["d#3 (2/4) art club photos · 12/1", "d#2 (1/4) toothbrush and the print"],
     );
     assert.deepEqual(buildPlate(ctx()).also, ["later: 1 dated step (all: true)"]);
-    assert.deepEqual(ids("later", { all: true }), ["FML-8#3"]);
+    assert.deepEqual(ids("later", { all: true }), ["d#4"]);
     steps.start(ctx(), "FML-8", "1");
-    assert.deepEqual(ids("dated"), ["FML-8#2"]);
-    assert.deepEqual(ids("doing"), ["FML-8#1"]);
+    assert.deepEqual(ids("dated"), ["d#3"]);
+    assert.deepEqual(ids("doing"), ["d#2"]);
   });
 
   test("a draft on a listed item rides on that item's row", () => {
@@ -388,15 +385,15 @@ describe("plate", () => {
     commands.draft(ctx(), "ENG-1", "reply", "Yes", null, null, { item: "https://acme.slack.com/archives/C1/p1" });
 
     assert.deepEqual(ids("due"), []);
-    assert.equal(buildPlate(ctx()).rows.find((r) => r.id === "item 1")?.text, 'can you look? · draft "reply"');
+    assert.equal(buildPlate(ctx()).rows.find((r) => r.id === "d#2")?.text, 'can you look? · draft "reply"');
   });
 
   test("a draft that answers no item stays a Due row, even beside an item with no url", () => {
     ticket("ENG-1", "inprogress");
     item({ kind: "alert", ref: "grafana:1", title: "disk full" });
     commands.draft(ctx(), "ENG-1", "ask", "Can we?", null, null);
-    assert.deepEqual(ids("due"), ["ENG-1/ask"]);
-    assert.equal(buildPlate(ctx()).rows.find((r) => r.id === "item 1")?.text, "disk full");
+    assert.deepEqual(ids("due"), ["d#3"]);
+    assert.equal(buildPlate(ctx()).rows.find((r) => r.id === "d#2")?.text, "disk full");
   });
 
   test("rows new or changed since the caller's last look say new; a ticket touch alone does not", () => {
@@ -408,7 +405,7 @@ describe("plate", () => {
     const second = buildPlate(ctx());
     assert.deepEqual(
       second.rows.filter((r) => r.fresh).map((r) => r.id),
-      ["item 1"],
+      ["d#2"],
     );
     assert.deepEqual(
       buildPlate(ctx()).rows.filter((r) => r.fresh),
@@ -419,7 +416,7 @@ describe("plate", () => {
       buildPlate(ctx())
         .rows.filter((r) => r.fresh)
         .map((r) => r.id),
-      ["ENG-1"],
+      ["d#1"],
     );
   });
 
@@ -434,7 +431,7 @@ describe("plate", () => {
       p.rows.filter((r) => r.kind === "item").map((r) => [r.group, r.text]),
       [["doing", "acme/web#7 Fix · Review this? yes · queued"]],
     );
-    assert.deepEqual(ids("due"), [`${pr}/review`]);
+    assert.deepEqual(ids("due"), ["d#2"]);
     assert.equal(p.need, 1);
   });
 
@@ -452,7 +449,7 @@ describe("plate", () => {
     item({ url: "https://acme.slack.com/archives/C1/p1", title: "can you look?" });
     assert.equal(
       freshText(ctx(), "s1", true),
-      "docket plate: 1 need you, 1 new. docket plate has the rest.\n  item 1  unplaced  can you look?",
+      "docket plate: 1 need you, 1 new. docket plate has the rest.\n  d#2  unplaced  can you look?",
     );
     assert.equal(freshText(ctx(), "s1", false), "");
     assert.equal(freshText(ctx(), "s2", false), "");
@@ -470,9 +467,9 @@ describe("plate", () => {
       [
         "plate 09:00 · 1 need you",
         "Decide 1",
-        "  gate ENG-1  Ship it?",
+        "  d#2  ENG-1  Ship it?",
         "Next 1",
-        "  ENG-1  status of ENG-1",
+        "  d#1  ENG-1  status of ENG-1",
         "Also: 1 To do ticket not listed (all: true)",
       ].join("\n"),
     );

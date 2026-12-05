@@ -14,6 +14,7 @@ import {
   type Ticket,
   type WaitRow,
 } from "./db.ts";
+import { type Dids, dids } from "./did.ts";
 import { folds, itemLabel, queued, UNPLACED, UNPLACED_HINT, unplacedItems } from "./items.ts";
 import { handledOn } from "./reflect.ts";
 import { firstLine, places } from "./steps.ts";
@@ -147,14 +148,6 @@ function shortDate(date: string): string {
   return `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
 }
 
-export function draftId(d: DraftRow): string {
-  return `${draftOwner(d)}/${d.label}`;
-}
-
-export function stepId(s: Pick<StepRow, "ticket_id" | "n">): string {
-  return `${s.ticket_id}#${s.n}`;
-}
-
 function draftText(ctx: Ctx, d: DraftRow): string {
   return [`Send "${d.label}"`, d.channel, d.verdict, d.send_at === null ? null : `send ${shown(ctx, d.send_at)}`]
     .filter((p) => p !== null && p !== "")
@@ -272,6 +265,7 @@ export function buildPlate(ctx: Ctx, options: PlateOptions = {}): Plate {
   const rows: Draft[] = [];
   const later = { items: 0, waits: 0, steps: 0, today: 0 };
   const day = today(ctx.now, ctx.config.timezone);
+  const d = dids(ctx.db);
 
   const drafts = all<DraftRow>(ctx.db, "SELECT * FROM draft WHERE status = 'draft' AND internal = 0 ORDER BY id");
   const items = openItems(ctx);
@@ -294,43 +288,43 @@ export function buildPlate(ctx: Ctx, options: PlateOptions = {}): Plate {
     }
     if (inUnplaced.has(i.id)) continue;
     if (snoozed) {
-      if (options.all) rows.push(itemRow(ctx, i, "later", [], `until ${shown(ctx, i.snoozed_until ?? now)}`));
+      if (options.all) rows.push(itemRow(ctx, d, i, "later", [], `until ${shown(ctx, i.snoozed_until ?? now)}`));
       continue;
     }
     if (waiting) {
-      rows.push(itemRow(ctx, i, group, [], "queued"));
+      rows.push(itemRow(ctx, d, i, group, [], "queued"));
       continue;
     }
-    rows.push(itemRow(ctx, i, group, listed(i), null));
+    rows.push(itemRow(ctx, d, i, group, listed(i), null));
   }
   for (const i of unplaced) {
-    const row = itemRow(ctx, i, "unplaced", listed(i), unplacedExtra(ctx, i, now));
+    const row = itemRow(ctx, d, i, "unplaced", listed(i), unplacedExtra(ctx, i, now));
     rows.push(i.closed_at === null ? row : { ...row, handled: true });
   }
 
-  for (const d of drafts) {
-    if (d.match_ref !== null) {
+  for (const dr of drafts) {
+    if (dr.match_ref !== null) {
       rows.push({
-        key: `match-${draftOwner(d)}-${d.label}`,
-        id: draftId(d),
+        key: `match-${draftOwner(dr)}-${dr.label}`,
+        id: d.row("draft", dr.id),
         group: "decide",
         kind: "match",
-        ticket: d.ticket_id,
-        text: `Sent? "${cut(d.match_text ?? "", 80)}" as draft "${d.label}"`,
-        since: d.posted_at ?? d.updated_at ?? now,
+        ticket: dr.ticket_id,
+        text: `Sent? "${cut(dr.match_text ?? "", 80)}" as draft "${dr.label}"`,
+        since: dr.posted_at ?? dr.updated_at ?? now,
       });
       continue;
     }
-    if (d.item !== null && listedItems.has(d.item)) continue;
-    const waiting = d.send_at !== null && d.send_at > now;
+    if (dr.item !== null && listedItems.has(dr.item)) continue;
+    const waiting = dr.send_at !== null && dr.send_at > now;
     rows.push({
-      key: `send-${draftOwner(d)}-${d.label}`,
-      id: draftId(d),
+      key: `send-${draftOwner(dr)}-${dr.label}`,
+      id: d.row("draft", dr.id),
       group: waiting ? "scheduled" : "due",
       kind: "draft",
-      ticket: d.ticket_id,
-      text: draftText(ctx, d),
-      since: d.send_at !== null && !waiting ? d.send_at : (d.updated_at ?? d.created_at ?? now),
+      ticket: dr.ticket_id,
+      text: draftText(ctx, dr),
+      since: dr.send_at !== null && !waiting ? dr.send_at : (dr.updated_at ?? dr.created_at ?? now),
     });
   }
 
@@ -340,7 +334,7 @@ export function buildPlate(ctx: Ctx, options: PlateOptions = {}): Plate {
     if (!due && !options.all) continue;
     rows.push({
       key: `wait-${w.id}`,
-      id: `wait ${w.id}`,
+      id: d.row("wait", w.id),
       group: due ? "due" : "later",
       kind: "wait",
       ticket: w.ticket_id,
@@ -360,7 +354,7 @@ export function buildPlate(ctx: Ctx, options: PlateOptions = {}): Plate {
     if (!asks(t.gate)) continue;
     rows.push({
       key: `gate-${t.id}`,
-      id: `gate ${t.id}`,
+      id: d.ticket("gate", t.id),
       group: "decide",
       kind: "gate",
       ticket: t.id,
@@ -383,7 +377,7 @@ export function buildPlate(ctx: Ctx, options: PlateOptions = {}): Plate {
     if (!open.has(s.ticket_id)) continue;
     rows.push({
       key: `step-${s.ticket_id}-${s.n}`,
-      id: stepId(s),
+      id: d.row("step", s.id),
       group: "doing",
       kind: "step",
       ticket: s.ticket_id,
@@ -405,7 +399,7 @@ export function buildPlate(ctx: Ctx, options: PlateOptions = {}): Plate {
     const when = s.on_date === day ? "" : ` · ${shortDate(s.on_date ?? "")}`;
     rows.push({
       key: `step-${s.ticket_id}-${s.n}`,
-      id: stepId(s),
+      id: d.row("step", s.id),
       group: due ? "dated" : "later",
       kind: "step",
       ticket: s.ticket_id,
@@ -422,7 +416,7 @@ export function buildPlate(ctx: Ctx, options: PlateOptions = {}): Plate {
     if (inScope && missing.length > 0) {
       rows.push({
         key: `tidy-${t.id}`,
-        id: t.id,
+        id: d.ticket("ticket", t.id),
         group: "tidy",
         kind: "ticket",
         ticket: t.id,
@@ -439,7 +433,7 @@ export function buildPlate(ctx: Ctx, options: PlateOptions = {}): Plate {
     if (up === null) continue;
     rows.push({
       key: `next-${t.id}`,
-      id: up.step === null ? t.id : stepId(up.step),
+      id: up.step === null ? d.ticket("ticket", t.id) : d.row("step", up.step.id),
       group: listed ? "next" : "todo",
       kind: up.step === null ? "ticket" : "step",
       ticket: t.id,
@@ -501,11 +495,11 @@ export function buildPlate(ctx: Ctx, options: PlateOptions = {}): Plate {
   };
 }
 
-function itemRow(ctx: Ctx, i: ItemRow, group: GroupKey, drafts: DraftRow[], extra: string | null): Draft {
+function itemRow(ctx: Ctx, d: Dids, i: ItemRow, group: GroupKey, drafts: DraftRow[], extra: string | null): Draft {
   const text = itemText(ctx, i, drafts);
   return {
     key: `item-${i.id}`,
-    id: `item ${i.id}`,
+    id: d.row("item", i.id),
     group,
     kind: "item",
     ticket: i.ticket_id,
@@ -514,9 +508,8 @@ function itemRow(ctx: Ctx, i: ItemRow, group: GroupKey, drafts: DraftRow[], extr
   };
 }
 
-export function rowLine(r: Pick<PlateRow, "id" | "kind" | "ticket" | "text"> & { fresh?: boolean }): string {
-  const ticket = r.kind === "item" || r.kind === "wait" ? `  ${r.ticket ?? UNPLACED}` : "";
-  return `${r.id}${r.fresh ? "  new" : ""}${ticket}  ${r.text}`;
+export function rowLine(r: Pick<PlateRow, "id" | "ticket" | "text"> & { fresh?: boolean }): string {
+  return `${r.id}${r.fresh ? "  new" : ""}  ${r.ticket ?? UNPLACED}  ${r.text}`;
 }
 
 export function plateText(ctx: Ctx, p: Plate): string {

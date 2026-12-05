@@ -1,10 +1,11 @@
 import type { Ctx, Result } from "./commands.ts";
 import * as commands from "./commands.ts";
 import { asks } from "./commands.ts";
-import { type DraftRow, draftOwner, getTicket, type ItemRow, one, type WaitRow } from "./db.ts";
+import { type DraftRow, draftOwner, getTicket, type ItemRow, one, type StepRow, type WaitRow } from "./db.ts";
+import { type DidRow, dids, didText, findDid, isDid, ticketDid } from "./did.ts";
 import * as items from "./items.ts";
 import { findItem } from "./items.ts";
-import { draftId, rowLine, shown } from "./plate.ts";
+import { rowLine, shown } from "./plate.ts";
 import * as steps from "./steps.ts";
 import { DocketError, nowIso, nowTs } from "./util.ts";
 import * as waits from "./waits.ts";
@@ -21,22 +22,54 @@ const ITEM = /^(?:item\s+#?|#)(.+)$/i;
 const WAIT = /^wait\s+#?(\d+)$/i;
 const GATE = /^gate\s+(\S+)$/i;
 const STEP = /^(\S+)#(\d+)$/;
-const IDS =
-  "item 1913 (or the item's url, or owner/repo#12), wait 13, gate ENG-42, ENG-42#3, ENG-42/<draft label> or ENG-42";
+const IDS = "d#2047 as plate shows it, an item's url or owner/repo#12, or a ticket id";
 const MAX_TEXT = 120;
+const ACTION_KINDS = "items, waits, drafts, steps and gates";
 
 function ticketId(ctx: Ctx, id: string): string | null {
   return one<{ id: string }>(ctx.db, "SELECT id FROM ticket WHERE id = ? COLLATE NOCASE", id)?.id ?? null;
 }
 
-export function parseRow(ctx: Ctx, raw: string): Row {
-  const id = raw.trim();
-  const item = ITEM.exec(id);
-  if (item) return { kind: "item", item: findItem(ctx.db, (item[1] as string).trim()) };
+function gone(ctx: Ctx, d: DidRow): DocketError {
+  const moved =
+    d.ticket === null
+      ? undefined
+      : one<{ value: string }>(ctx.db, "SELECT value FROM meta WHERE key = ?", `moved-id:${d.ticket}`)?.value;
+  if (moved !== undefined && d.kind === "ticket")
+    return new DocketError(`${didText(d.id)} was ${d.ticket}, now ${moved}`);
+  return new DocketError(`${didText(d.id)} is gone: its ${d.kind} was deleted`);
+}
+
+function gateRow(ctx: Ctx, d: DidRow): Row {
+  const t = getTicket(ctx.db, d.ticket ?? "");
+  const open = asks(t.gate) ? ticketDid(ctx.db, "gate", t.id) : null;
+  if (open === d.id) return { kind: "gate", ticket: t.id };
+  const now = open === null ? `${t.id} has no open gate` : `the open gate is ${didText(open)}`;
+  throw new DocketError(`${didText(d.id)} was a gate on ${t.id} that has been answered or replaced: ${now}`);
+}
+
+function fromDid(ctx: Ctx, d: DidRow): Row {
+  if (d.gone_at !== null) throw gone(ctx, d);
+  const id = d.row ?? 0;
+  if (d.kind === "ticket") return { kind: "ticket", ticket: d.ticket ?? "" };
+  if (d.kind === "gate") return gateRow(ctx, d);
+  if (d.kind === "item") return { kind: "item", item: findItem(ctx.db, String(id)) };
+  if (d.kind === "wait")
+    return { kind: "wait", wait: one<WaitRow>(ctx.db, "SELECT * FROM wait WHERE id = ?", id) as WaitRow };
+  if (d.kind === "draft")
+    return { kind: "draft", draft: one<DraftRow>(ctx.db, "SELECT * FROM draft WHERE id = ?", id) as DraftRow };
+  if (d.kind === "step") {
+    const s = one<StepRow>(ctx.db, "SELECT * FROM step WHERE id = ?", id) as StepRow;
+    return { kind: "step", ticket: s.ticket_id, n: s.n };
+  }
+  throw new DocketError(`${didText(d.id)} is a note; row actions take ${ACTION_KINDS}`);
+}
+
+function oldForm(ctx: Ctx, id: string): Row | null {
   const wait = WAIT.exec(id);
   if (wait) {
     const w = one<WaitRow>(ctx.db, "SELECT * FROM wait WHERE id = ?", Number(wait[1]));
-    if (w === undefined) throw new DocketError(`no wait ${wait[1]} (plate lists open rows)`);
+    if (w === undefined) throw new DocketError(`no wait ${wait[1]} (plate lists open rows by d#)`);
     return { kind: "wait", wait: w };
   }
   const gate = GATE.exec(id);
@@ -52,12 +85,21 @@ export function parseRow(ctx: Ctx, raw: string): Row {
     "SELECT * FROM draft WHERE ticket_id || '/' || label = ?1 OR (ticket_id IS NULL AND item || '/' || label = ?1)",
     id,
   );
-  if (draft !== undefined) return { kind: "draft", draft };
+  return draft === undefined ? null : { kind: "draft", draft };
+}
+
+export function parseRow(ctx: Ctx, raw: string): Row {
+  const id = raw.trim();
+  if (isDid(id)) return fromDid(ctx, findDid(ctx.db, id));
+  const item = ITEM.exec(id);
+  if (item) return { kind: "item", item: findItem(ctx.db, (item[1] as string).trim()) };
+  const old = oldForm(ctx, id);
+  if (old !== null) throw new DocketError(`${id} is an old row id; use the d#: ${describeRow(ctx, old)}`);
   const ticket = ticketId(ctx, id);
   if (ticket !== null) return { kind: "ticket", ticket };
   const byRef = items.itemByRef(ctx.db, id) ?? items.itemByGithubRef(ctx.db, id);
   if (byRef !== undefined) return { kind: "item", item: byRef };
-  throw new DocketError(`no row ${id}: ids look like ${IDS}, as plate shows them`);
+  throw new DocketError(`no row ${id}: ids look like ${IDS}`);
 }
 
 function itemState(ctx: Ctx, i: ItemRow): string {
@@ -81,46 +123,47 @@ function draftState(ctx: Ctx, d: DraftRow): string {
   return "not sent";
 }
 
-export function describeRow(ctx: Ctx, raw: string): string {
-  const row = parseRow(ctx, raw);
+export function rowDidText(ctx: Ctx, row: Row): string {
+  const d = dids(ctx.db);
+  if (row.kind === "item") return d.row("item", row.item.id);
+  if (row.kind === "wait") return d.row("wait", row.wait.id);
+  if (row.kind === "draft") return d.row("draft", row.draft.id);
+  if (row.kind === "step") return d.row("step", steps.getStep(ctx, row.ticket, row.n).id);
+  return d.ticket(row.kind, row.ticket);
+}
+
+export function describeRow(ctx: Ctx, row: Row): string {
+  const id = rowDidText(ctx, row);
   if (row.kind === "item") {
     const i = row.item;
     const text = `${items.itemLabel(i, MAX_TEXT)} · ${itemState(ctx, i)}`;
-    return rowLine({ id: `item ${i.id}`, kind: "item", ticket: i.ticket_id, text });
+    return rowLine({ id, ticket: i.ticket_id, text });
   }
   if (row.kind === "wait") {
     const w = row.wait;
-    return rowLine({ id: `wait ${w.id}`, kind: "wait", ticket: w.ticket_id, text: `${w.who} · ${waitState(ctx, w)}` });
+    return rowLine({ id, ticket: w.ticket_id, text: `${w.who} · ${waitState(ctx, w)}` });
   }
   if (row.kind === "draft") {
     const d = row.draft;
-    return rowLine({
-      id: draftId(d),
-      kind: "draft",
-      ticket: d.ticket_id,
-      text: `"${d.label}" · ${draftState(ctx, d)}`,
-    });
+    return rowLine({ id, ticket: d.ticket_id, text: `"${d.label}" · ${draftState(ctx, d)}` });
   }
   if (row.kind === "step") {
     const s = steps.getStep(ctx, row.ticket, row.n);
     return rowLine({
-      id: `${s.ticket_id}#${s.n}`,
-      kind: "step",
+      id,
       ticket: s.ticket_id,
       text: `${s.title}${s.on_date === null ? "" : ` · on ${s.on_date}`} · ${steps.stepState(s)}`,
     });
   }
   const t = getTicket(ctx.db, row.ticket);
-  if (row.kind === "gate") {
-    const text = asks(t.gate) ? t.gate : "no open gate";
-    return rowLine({ id: `gate ${t.id}`, kind: "gate", ticket: t.id, text });
-  }
-  return rowLine({ id: t.id, kind: "ticket", ticket: t.id, text: `${t.title ?? ""} · ${t.dir ?? ""}` });
+  if (row.kind === "gate") return rowLine({ id, ticket: t.id, text: asks(t.gate) ? t.gate : "no open gate" });
+  return rowLine({ id, ticket: t.id, text: `${t.title ?? ""} · ${t.dir ?? ""}` });
 }
 
 function answer(ctx: Ctx, raw: string, said: string): Result {
-  const line = describeRow(ctx, raw);
-  return { text: said === "" ? line : `${said}\n${line}`, json: { row: raw, line } };
+  const row = parseRow(ctx, raw);
+  const line = describeRow(ctx, row);
+  return { text: said === "" ? line : `${said}\n${line}`, json: { row: rowDidText(ctx, row), line } };
 }
 
 const GATE_FIX = 'a gate is answered by the human on the dashboard; to clear it: ticket_set gate ""';
@@ -188,17 +231,17 @@ export function later(ctx: Ctx, raw: string, duration: string | null): Result {
   return answer(ctx, raw, "");
 }
 
-function logWhy(ctx: Ctx, ticket: string | null, raw: string, why: string | null): void {
+function logWhy(ctx: Ctx, ticket: string | null, row: Row, why: string | null): void {
   if (why === null || why.trim() === "") return;
   if (ticket === null) {
     ctx.db
       .prepare(
         "INSERT INTO event(ticket_id, ts, kind, text, source, created_at) VALUES (NULL, ?, 'log', ?, 'agent', ?)",
       )
-      .run(nowTs(ctx.now, ctx.config.timezone), `dropped ${raw}: ${why.trim()}`, nowIso(ctx.now));
+      .run(nowTs(ctx.now, ctx.config.timezone), `dropped ${rowDidText(ctx, row)}: ${why.trim()}`, nowIso(ctx.now));
     return;
   }
-  commands.log(ctx, ticket, `dropped ${raw}: ${why.trim()}`, {
+  commands.log(ctx, ticket, `dropped ${rowDidText(ctx, row)}: ${why.trim()}`, {
     kind: "log",
     source: "agent",
     ref: null,
@@ -212,27 +255,27 @@ export function drop(ctx: Ctx, raw: string, why: string | null): Result {
   if (row.kind === "ticket") throw new DocketError(TICKET_FIX);
   if (row.kind === "step") {
     const r = steps.drop(ctx, row.ticket, String(row.n));
-    if (!r.text.includes("already")) logWhy(ctx, row.ticket, raw, why);
+    if (!r.text.includes("already")) logWhy(ctx, row.ticket, row, why);
     return answer(ctx, raw, r.text.includes("already") ? "already dropped" : "");
   }
   if (row.kind === "item") {
     if (row.item.ignored !== null) return answer(ctx, raw, "already dropped");
     items.ignore(ctx, String(row.item.id));
-    logWhy(ctx, row.item.ticket_id, raw, why);
+    logWhy(ctx, row.item.ticket_id, row, why);
     return answer(ctx, raw, "");
   }
   if (row.kind === "wait") {
     if (row.wait.dropped_at !== null) return answer(ctx, raw, "already dropped");
-    if (row.wait.closed_at !== null) throw new DocketError(`wait ${row.wait.id} is answered: reopen it first`);
+    if (row.wait.closed_at !== null) throw new DocketError(`${rowDidText(ctx, row)} is answered: reopen it first`);
     waits.dropWait(ctx, String(row.wait.id));
-    logWhy(ctx, row.wait.ticket_id, raw, why);
+    logWhy(ctx, row.wait.ticket_id, row, why);
     return answer(ctx, raw, "");
   }
   const d = row.draft;
   if (d.status === "dropped") return answer(ctx, raw, "already dropped");
   if (d.status !== "draft") throw new DocketError(`draft "${d.label}" was sent; it stays as the record`);
   commands.draftDrop(ctx, draftOwner(d), d.label);
-  logWhy(ctx, d.ticket_id, raw, why);
+  logWhy(ctx, d.ticket_id, row, why);
   return answer(ctx, raw, "");
 }
 

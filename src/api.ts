@@ -12,6 +12,7 @@ import {
   sameChannel,
 } from "./config.ts";
 import { getTicket, NEXT_GONE, one, SETTABLE_FIELDS, transaction, type WaitRow } from "./db.ts";
+import { resolveDids } from "./did.ts";
 import type { Resolved } from "./fetchers/slack.ts";
 import * as items from "./items.ts";
 import * as pins from "./pins.ts";
@@ -95,8 +96,13 @@ function opt(a: Args, key: string): string | null {
   return value === undefined ? null : (value as string);
 }
 
-function int(a: Args, key: string): number | null {
-  return a[key] === undefined ? null : (a[key] as number);
+const STEP_REF: Field = { type: "any" };
+
+function stepRef(a: Args, key: string): number | null {
+  const value = a[key];
+  if (value === undefined) return null;
+  if (!Number.isInteger(value)) throw new DocketError(`${key} takes a step's d#, or 0 for the top`);
+  return value as number;
 }
 
 function count(a: Args, key: string, fallback: number): number {
@@ -261,8 +267,8 @@ export const ROUTES: Route[] = [
     name: "gate",
     method: "POST",
     path: "/tickets/{id}/gate",
-    body: { answer: { type: "string", required: true } },
-    run: (ctx, a) => commands.answerGate(ctx, str(a, "id"), str(a, "answer")),
+    body: { answer: { type: "string", required: true }, did: { type: "string" } },
+    run: (ctx, a) => commands.answerGate(ctx, str(a, "id"), str(a, "answer"), opt(a, "did")),
   },
   {
     name: "gate_reopen",
@@ -430,9 +436,9 @@ export const ROUTES: Route[] = [
     path: "/tickets/{id}/steps/{n}",
     body: {
       title: { type: "string" },
-      after: { type: "integer" },
+      after: STEP_REF,
     },
-    run: (ctx, a) => steps.edit(ctx, str(a, "id"), str(a, "n"), opt(a, "title"), int(a, "after")),
+    run: (ctx, a) => steps.edit(ctx, str(a, "id"), str(a, "n"), opt(a, "title"), stepRef(a, "after")),
   },
   {
     name: "step_start",
@@ -735,21 +741,21 @@ export const ROUTES: Route[] = [
     method: "POST",
     path: "/tickets/{id}/step",
     body: {
-      n: { type: "integer" },
+      n: STEP_REF,
       title: { type: "string" },
       description: { type: "string" },
-      after: { type: "integer" },
+      after: STEP_REF,
       on: { type: "string" },
     },
     run: (ctx, a) => {
-      const n = int(a, "n");
+      const n = stepRef(a, "n");
       const on = opt(a, "on");
       const description = opt(a, "description");
       if (n !== null)
-        return steps.edit(ctx, str(a, "id"), String(n), opt(a, "title"), int(a, "after"), on, description);
+        return steps.edit(ctx, str(a, "id"), String(n), opt(a, "title"), stepRef(a, "after"), on, description);
       const title = opt(a, "title");
       if (title === null) throw new DocketError("give title to add a step, or n to change one");
-      return steps.add(ctx, str(a, "id"), title, int(a, "after"), on, description);
+      return steps.add(ctx, str(a, "id"), title, stepRef(a, "after"), on, description);
     },
   },
   {
@@ -986,7 +992,10 @@ const HUMAN_NOTES: Record<string, (ctx: Ctx, a: Args) => Note | Note[] | null> =
   item_answer: (ctx, a) => {
     const i = items.findItem(ctx.db, str(a, "key"));
     const named = githubRef(i.url ?? i.ref) ?? cut(i.title ?? i.ref, 80);
-    return { ticket: i.ticket_id, text: `answered: #${i.id} ${i.ask ?? ""} ${str(a, "answer")} (${named})` };
+    return {
+      ticket: i.ticket_id,
+      text: `answered: ${items.itemDid(ctx.db, i)} ${i.ask ?? ""} ${str(a, "answer")} (${named})`,
+    };
   },
   item_unanswer: (ctx, a) => itemNote(ctx, str(a, "key"), "answer taken back"),
   wait_close: (ctx, a) => waitNote(ctx, str(a, "wait"), "answered"),
@@ -1009,6 +1018,7 @@ const HUMAN_NOTES: Record<string, (ctx: Ctx, a: Args) => Note | Note[] | null> =
 };
 
 export async function runRoute(ctx: Ctx, route: Route, args: Args, hooks: Hooks, human: boolean): Promise<Result> {
+  resolveDids(ctx.db, route.path, args);
   const describe = human ? HUMAN_NOTES[route.name] : undefined;
   const notes = describe === undefined ? [] : [describe(ctx, args) ?? []].flat();
   const result = await route.run(ctx, args, hooks);

@@ -9,6 +9,7 @@ import { type Io, run } from "../src/cli.ts";
 import { type Server, serve } from "../src/serve.ts";
 import { saveTeam } from "../src/slackteam.ts";
 import {
+  didOf,
   draftsText,
   drawerBody,
   eventsText,
@@ -45,6 +46,7 @@ async function docket(argv: string[], stdin = ""): Promise<string> {
 }
 
 const itemsOf = (...flags: string[]) => itemsText(dbFile, new Date(), flags);
+const did = (row: string) => didOf(dbFile, row);
 const draftsOf = (owner?: string) => draftsText(dbFile, owner);
 const eventsOf = (ticket: string, ...flags: string[]) => eventsText(dbFile, ticket, flags);
 
@@ -224,7 +226,15 @@ describe("serve", () => {
       keys(before).filter((k) => k !== `item-${id}`),
     );
     assert.match(after, /data-needs-count="3"/);
-    assert.equal((await call("POST", "/tickets/ENG-42/gate", { answer: "yes" })).status, 200);
+    const asked = did("gate ENG-42");
+    await docket(["set", "ENG-42", "gate", "Merge #101 now?"]);
+    const stale = await call("POST", "/tickets/ENG-42/gate", { answer: "yes", did: asked });
+    assert.equal(stale.status, 400);
+    assert.match(
+      ((await stale.json()) as { error: string }).error,
+      new RegExp(`^${asked} was replaced: ENG-42 now asks ${did("gate ENG-42")} Merge #101 now\\?$`),
+    );
+    assert.equal((await call("POST", "/tickets/ENG-42/gate", { answer: "yes", did: did("gate ENG-42") })).status, 200);
     const answered = await (await fetch(`${server.url}/?part=1`)).text();
     assert.doesNotMatch(answered, /data-key="l-gate-ENG-42"/);
     assert.match(answered, /data-needs-count="2"/);
@@ -313,10 +323,10 @@ describe("serve", () => {
   test("a ticket page opens Steps on what is still open and folds handled items and waits", async () => {
     await docket(["step", "add", "ENG-7", "measure"]);
     await docket(["step", "add", "ENG-7", "fix"]);
-    await docket(["done", "ENG-7#1"]);
+    await docket(["done", did("ENG-7#1")]);
     await docket(["wait", "ENG-7", "ana", "https://acme.slack.com/archives/C1/p1"]);
     await docket(["wait", "ENG-7", "bo", "https://acme.slack.com/archives/C1/p2"]);
-    await docket(["done", "wait 2"]);
+    await docket(["done", did("wait 2")]);
     await docket(
       ["item", "put", "--stdin"],
       ["https://github.com/acme/web/pull/71", "https://github.com/acme/web/pull/72"]
@@ -594,17 +604,23 @@ describe("serve", () => {
     const wait = query<{ id: number }>("SELECT id FROM wait WHERE who = 'ana'")[0]?.id;
     const home = await (await fetch(`${server.url}/?part=1`)).text();
     const rowOf = (key: string) => keyRow(listBody(home), `l-${key}`);
-    assert.match(rowOf(`item-${id}`), new RegExp(`<span class="row-id">#${id}</span>`));
-    assert.match(rowOf(`item-${id}`), new RegExp(`data-copy="item ${id}" data-hotkey="c"`));
-    assert.match(rowOf("gate-ENG-7"), /data-copy="gate ENG-7" data-hotkey="c"/);
-    assert.match(rowOf("send-ENG-7-ask ops"), /data-copy="ENG-7\/ask ops" data-hotkey="c"/);
+    const [waitDid, stepDid, draftDid, gateDid] = [`wait ${wait}`, "ENG-7#1", "ENG-7/ask ops", "gate ENG-7"].map(
+      did,
+    ) as [string, string, string, string];
+    assert.match(rowOf(`item-${id}`), new RegExp(`<span class="row-id">d#${id}</span>`));
+    assert.match(rowOf(`item-${id}`), new RegExp(`data-copy="d#${id}" data-hotkey="c"`));
+    assert.match(rowOf("gate-ENG-7"), new RegExp(`<span class="row-id">${gateDid}</span>`));
+    assert.match(rowOf("gate-ENG-7"), new RegExp(`data-copy="${gateDid}" data-hotkey="c"`));
+    assert.match(rowOf("send-ENG-7-ask ops"), new RegExp(`data-copy="${draftDid}" data-hotkey="c"`));
     const page = await (await fetch(`${server.url}/t/ENG-7?part=1`)).text();
-    assert.match(page, new RegExp(`<span class="row-id">wait ${wait}</span>`));
+    assert.match(page, new RegExp(`<span class="row-id">${waitDid}</span>`));
+    assert.match(page, new RegExp(`data-copy="${did("ENG-7")}" data-hotkey="c"`));
     assert.match(
       page,
       /measure webhook latency<\/span><\/span>[\s\S]*?<button type="button" class="ic ic-copy"[^>]*data-copy="measure webhook latency"/,
     );
-    assert.match(page, /data-copy="ENG-7#1" data-hotkey="c"/);
+    assert.match(page, new RegExp(`data-copy="${stepDid}" data-hotkey="c"`));
+    assert.doesNotMatch(page, new RegExp(`<span class="row-id">${stepDid}</span>`));
     assert.match(
       page,
       /<button type="button" class="ic ic-ok" title="Done · e" aria-label="Done" data-act="step-done" data-ticket="ENG-7" data-n="1"/,
@@ -615,14 +631,16 @@ describe("serve", () => {
     assert.match(settings, /<kbd>t<\/kbd><\/dt><dd>copy text<\/dd>/);
     const first = async (q: string) =>
       ((await (await call("GET", `/find?q=${encodeURIComponent(q)}`)).json()) as { kind: string; title: string }[])[0];
-    const byWait = await first(`wait ${wait}`);
+    const byWait = await first(waitDid);
     assert.equal(byWait?.kind, "Wait");
     assert.equal(byWait?.title, "ana");
-    assert.equal((await first("ENG-7#1"))?.title, "1. measure webhook latency");
+    assert.equal((await first(`wait ${wait}`))?.kind, "Wait");
+    assert.equal((await first(stepDid))?.title, "measure webhook latency");
     assert.equal((await first("step ENG-7#1"))?.kind, "Step");
-    assert.equal((await first("ENG-7/ask ops"))?.kind, "Draft");
-    assert.equal((await first("gate ENG-7"))?.kind, "Gate");
-    await docket(["done", "ENG-7#1"]);
+    assert.equal((await first(draftDid))?.kind, "Draft");
+    assert.equal((await first(gateDid))?.kind, "Gate");
+    assert.equal((await first(`d#${id}`))?.title, "deploy?");
+    await docket(["done", did("ENG-7#1")]);
     assert.match(
       await (await fetch(`${server.url}/t/ENG-7?part=1`)).text(),
       /class="ic ic-undo" title="Not done · u" aria-label="Not done" data-act="step-undo" data-ticket="ENG-7" data-n="1"/,
@@ -669,7 +687,7 @@ describe("serve", () => {
     }
 
     await docket(["draft", "ENG-7", "c", "--stdin"], "Title: Later title");
-    await docket(["done", "ENG-7/c", "--ref", "https://github.com/acme/web/pull/31"]);
+    await docket(["done", did("ENG-7/c"), "--ref", "https://github.com/acme/web/pull/31"]);
     assert.equal((await show("c")).sent_text, "body of 31");
   });
 
@@ -681,7 +699,7 @@ describe("serve", () => {
       "";
     assert.doesNotMatch(await row(), /<span class="t-next">1\. schema/);
     assert.equal((await call("POST", "/tickets/ENG-7/steps/2/start", {})).status, 200);
-    await docket(["start", "ENG-7#3"]);
+    await docket(["start", did("ENG-7#3")]);
     assert.match(await row(), /<span class="t-next">2, 3: world-v2 prod PRs<\/span>/);
     const page = await (await fetch(`${server.url}/t/ENG-7?part=1`)).text();
     assert.match(page, /<li class="" data-key="s-1">[\s\S]*?data-act="step-start"/);
@@ -828,7 +846,7 @@ describe("serve", () => {
     const drafted = await home();
     assert.match(
       drafted.reply,
-      /<li data-open="\/\?tab=inbox&amp;t=ENG-7&amp;row=send-ENG-7-tell\+qa" class="need tone-teal" data-key="l-send-ENG-7-tell qa"[^>]*>[\s\S]*?<span class="need-main"><span class="need-line"><span class="verb verb-inline">Send<\/span><span class="need-title">tell qa<\/span>[\s\S]*?<span class="need-sub"><a class="tid" href="\/t\/ENG-7" title="ENG-7">ENG-7<\/a> · #qa<\/span>[\s\S]*?data-copy="fix is on staging"/,
+      /<li data-open="\/\?tab=inbox&amp;t=ENG-7&amp;row=send-ENG-7-tell\+qa" class="need tone-teal" data-key="l-send-ENG-7-tell qa"[^>]*>[\s\S]*?<span class="need-main"><span class="need-line"><span class="verb verb-inline">Send<\/span><span class="need-title">tell qa<\/span>[\s\S]*?<span class="need-sub"><span class="sub-text"><a class="tid" href="\/t\/ENG-7" title="ENG-7">ENG-7<\/a> · #qa<\/span><span class="row-id">d#\d+<\/span>[\s\S]*?data-copy="fix is on staging"/,
     );
     assert.equal(drafted.needs, before.needs + 1);
     assert.equal(needRows(drafted.reply).length, needRows(before.reply).length + 1);
@@ -838,7 +856,7 @@ describe("serve", () => {
       /data-key="td-tell qa"[\s\S]*?class="ic ic-ok" title="Sent · e" aria-label="Sent" data-act="sent" data-ticket="ENG-7" data-label="tell qa"/,
     );
 
-    await docket(["done", "ENG-7/tell qa"]);
+    await docket(["done", did("ENG-7/tell qa")]);
     const sent = await home();
     assert.doesNotMatch(listBody(sent.html), /tell qa/);
     assert.equal(sent.needs, before.needs);
@@ -892,7 +910,9 @@ describe("serve", () => {
     const reply = verbRows(snoozed, "Send");
     assert.match(
       reply,
-      new RegExp(`data-key="l-send-${pr}-review"[\\s\\S]*?<span class="need-sub">acme/web#140</span>`),
+      new RegExp(
+        `data-key="l-send-${pr}-review"[\\s\\S]*?<span class="need-sub"><span class="sub-text">acme/web#140</span><span class="row-id">d#\\d+</span>`,
+      ),
     );
     assert.equal([...snoozed.matchAll(/class="ic ic-ok"[^>]*data-act="sent"[^>]*data-label="review"/g)].length, 1);
     assert.equal(needs(snoozed), needs(home));
@@ -1007,7 +1027,7 @@ describe("serve", () => {
       JSON.stringify({ source: "github", kind: "review_request", url: pr, title: "Cache tokens", needs_me: true }),
     );
     await docket(["plate", "--as", "agent-1"]);
-    const id = /^#(\d+)/m.exec(await itemsOf("--needs-me"))?.[1] ?? "";
+    const id = /^d#(\d+)/m.exec(await itemsOf("--needs-me"))?.[1] ?? "";
     const answer = (value: string) =>
       fetch(`${server.url}/api/v1/items/${id}/answer`, {
         method: "POST",
@@ -1017,7 +1037,7 @@ describe("serve", () => {
     assert.equal((await answer("yes")).status, 200);
     assert.match(
       await docket(["plate", "--as", "agent-1"]),
-      new RegExp(`^From you:\n {2}\\d{2}:\\d{2} - answered: #${id} Review this\\? yes \\(acme/web#150\\)$`, "m"),
+      new RegExp(`^From you:\n {2}\\d{2}:\\d{2} - answered: d#${id} Review this\\? yes \\(acme/web#150\\)$`, "m"),
     );
     assert.doesNotMatch(await docket(["plate", "--as", "agent-1"]), /From you:/);
 
@@ -1042,7 +1062,10 @@ describe("serve", () => {
     assert.match(send, /<span class="pill tone-orange">request changes<\/span>/);
     assert.match(send, comment);
     assert.doesNotMatch(send, /one-line/);
-    assert.match(send, /<span class="need-sub">acme\/web#142<\/span>/);
+    assert.match(
+      send,
+      /<span class="need-sub"><span class="sub-text">acme\/web#142<\/span><span class="row-id">d#\d+<\/span>/,
+    );
 
     await docket(
       ["item", "put", "--stdin"],
@@ -1136,7 +1159,7 @@ describe("serve", () => {
     assert.match(html, /<span class="need-title">use <code>retry_after<\/code> or <strong>backoff<\/strong>\?<\/span>/);
     assert.match(
       html,
-      /data-fold-key="nfold-l-gate-ENG-7">\s*<button type="button" class="n-caret" data-fold-toggle aria-expanded="false"[^>]*><svg[^>]*>[\s\S]*?<\/svg><\/button>\s*<span class="need-main"><span class="need-line"><span class="verb verb-inline">Approve\?<\/span><span class="need-title">use <code>retry_after[\s\S]*?<\/span><\/span><span class="need-sub"><span class="sub-text"><a class="tid" href="\/t\/ENG-7" title="ENG-7">ENG-7<\/a> · [^<]*<\/span><span class="ask"><button[^>]*data-act="gate"[^>]*data-answer="yes"[\s\S]*?<\/span><\/span><\/span>/,
+      /data-fold-key="nfold-l-gate-ENG-7">\s*<button type="button" class="n-caret" data-fold-toggle aria-expanded="false"[^>]*><svg[^>]*>[\s\S]*?<\/svg><\/button>\s*<span class="need-main"><span class="need-line"><span class="verb verb-inline">Approve\?<\/span><span class="need-title">use <code>retry_after[\s\S]*?<\/span><\/span><span class="need-sub"><span class="sub-text"><a class="tid" href="\/t\/ENG-7" title="ENG-7">ENG-7<\/a> · [^<]*<\/span><span class="row-id">d#\d+<\/span><span class="ask"><button[^>]*data-act="gate"[^>]*data-answer="yes"[\s\S]*?<\/span><\/span><\/span>/,
     );
     const page = await (await fetch(`${server.url}/t/ENG-7?part=1`)).text();
     assert.match(
@@ -1236,7 +1259,7 @@ describe("serve", () => {
 
   test("the Log opens with the performance chart: the cleared share boxed with the totals, a bar and a point per day", async () => {
     await docket(["step", "add", "ENG-42", "write the migration"]);
-    await docket(["done", "ENG-42#1"]);
+    await docket(["done", did("ENG-42#1")]);
     const html = await (await fetch(`${server.url}/?part=1`)).text();
     assert.doesNotMatch(html, /class="overview|panel=performance/);
     const log = drawerBody(await (await fetch(`${server.url}/?panel=log&part=1`)).text());
@@ -1258,7 +1281,7 @@ describe("serve", () => {
   test("ticket progress is a ring on its row and a bar on its page", async () => {
     await docket(["step", "add", "ENG-42", "write the migration"]);
     await docket(["step", "add", "ENG-42", "ship it"]);
-    await docket(["done", "ENG-42#1"]);
+    await docket(["done", did("ENG-42#1")]);
     const html = await (await fetch(`${server.url}/?tab=tickets&part=1`)).text();
     assert.match(
       html,
@@ -1402,7 +1425,7 @@ describe("serve", () => {
     assert.deepEqual(exact.slice(0, 3), [
       "Ticket ENG-42 Sync login sessions across devices",
       "Ticket ENG-420 Retry export",
-      "Step 1. ENG-42 handover",
+      "Step ENG-42 handover",
     ]);
     assert.ok(exact.slice(3).some((h) => h.startsWith("Log ")));
     assert.deepEqual((await find("eng-4")).slice(0, 2).sort(), [
@@ -1642,7 +1665,7 @@ describe("serve", () => {
       needs_me: true,
     });
     await docket(["item", "put", "--stdin"], review);
-    const id = /^#(\d+)/.exec(await itemsOf("--needs-me"))?.[1] ?? "";
+    const id = /^d#(\d+)/.exec(await itemsOf("--needs-me"))?.[1] ?? "";
     const page = await (await fetch(`${server.url}/`)).text();
     assert.match(page, /data-act="item-done" data-id="\d+"/);
     assert.match(
@@ -1907,7 +1930,7 @@ describe("api v1", () => {
     assert.equal(await docket(["ticket", "ENG-42"]), before);
     const ok = await call("PATCH", "/tickets/ENG-42", { owner: "ana", dir: "todo" });
     assert.equal(ok.status, 200);
-    assert.match(await docket(["ticket", "ENG-42"]), /^ENG-42 \| todo \|[\s\S]*owner: ana/);
+    assert.match(await docket(["ticket", "ENG-42"]), /^ENG-42 d#1 \| todo \|[\s\S]*owner: ana/);
     const gone = await call("PATCH", "/tickets/ENG-42", { next: "ship it" });
     assert.equal(gone.status, 400);
     assert.match(await gone.text(), /next is gone/);
@@ -2051,7 +2074,7 @@ describe("send later", () => {
     const bare = keyRow(reply, "l-send-ENG-7-post in ops");
     assert.match(
       bare,
-      /<span class="need-title">post in ops<\/span><span class="chip tone-grey"[^>]*>no link<\/span><\/span><span class="need-sub"><a class="tid" href="\/t\/ENG-7" title="ENG-7">ENG-7<\/a> · #ops<\/span><\/span>/,
+      /<span class="need-title">post in ops<\/span><span class="chip tone-grey"[^>]*>no link<\/span><\/span><span class="need-sub"><span class="sub-text"><a class="tid" href="\/t\/ENG-7" title="ENG-7">ENG-7<\/a> · #ops<\/span><span class="row-id">d#\d+<\/span><\/span><\/span>/,
     );
     assert.doesNotMatch(bare, /Copy &amp; open/);
   });
@@ -2300,7 +2323,7 @@ describe("today", () => {
     );
     await askGate();
     await docket(["step", "add", "ENG-42", "write the migration"]);
-    await docket(["start", "ENG-42#1"]);
+    await docket(["start", did("ENG-42#1")]);
     const html = await home();
     const list = listBody(html);
     assert.match(list, /^<div class="stack">[\s\S]*?<\/div><ul class="rows needs-list plate-list">/);
@@ -2318,7 +2341,7 @@ describe("today", () => {
     assert.doesNotMatch(list, /write the migration/);
     assert.match(
       rightPane(html),
-      /<li class="doing" data-key="s-1">[\s\S]*?write the migration[\s\S]*?data-copy="ENG-42#1"/,
+      /<li class="doing" data-key="s-1">[\s\S]*?write the migration[\s\S]*?data-copy="d#\d+"/,
     );
     const id = /data-key="l-item-(\d+)"/.exec(alert)?.[1];
     assert.equal([...html.matchAll(new RegExp(`data-key="(l-)?item-${id}"`, "g"))].length, 1);
@@ -2395,13 +2418,13 @@ describe("today", () => {
       }),
     );
     const id = query<{ id: number }>("SELECT id FROM item WHERE author = 'mia'")[0]?.id;
-    for (const q of [`${id}`, `#${id}`, `item ${id}`, `item:${id}`, `item #${id}`]) {
+    for (const q of [`d#${id}`, `${id}`, `#${id}`, `item ${id}`, `item:${id}`, `item #${id}`]) {
       const found = (await (await call("GET", `/find?q=${encodeURIComponent(q)}`)).json()) as {
         title: string;
         sub: string;
       }[];
       assert.equal(found[0]?.title, "can you check the deploy", q);
-      assert.match(found[0]?.sub ?? "", new RegExp(`^item ${id} · slack · mia`), q);
+      assert.match(found[0]?.sub ?? "", new RegExp(`^d#${id} · slack · mia`), q);
     }
   });
 });
@@ -2528,7 +2551,7 @@ describe("home panes", () => {
     assert.match(oldLog, /<aside class="drawer" data-drawer="log"/);
 
     await call("POST", `/items/${encodeURIComponent("a-7")}/close`, {});
-    await docket(["drop", "ENG-42/D24 - ask design about the banner (context)"]);
+    await docket(["drop", did("ENG-42/D24 - ask design about the banner (context)")]);
     const quiet = await page("/?part=1");
     assert.match(listBody(quiet.html), /<p class="empty">Nothing needs you<\/p>/);
     assert.match(
@@ -2708,14 +2731,15 @@ describe("row actions on the dashboard", () => {
   test("a dropped step keeps its number, shows under All and comes back from its menu", async () => {
     await docket(["step", "add", "ENG-42", "write the migration"]);
     await docket(["step", "add", "ENG-42", "ship it"]);
-    assert.equal((await call("POST", "/rows/drop", { row: "ENG-42#1" })).status, 200);
+    const first = did("ENG-42#1");
+    assert.equal((await call("POST", "/rows/drop", { row: first })).status, 200);
     const page = await (await fetch(`${server.url}/t/ENG-42?part=1`)).text();
     const dropped = /<li class="dropped" data-key="s-1"[^>]*>[\s\S]*?<\/li>/.exec(page)?.[0] ?? "";
     assert.match(dropped, /data-tab-panel="all" hidden/);
-    assert.match(dropped, /data-act="row-reopen" data-row="ENG-42#1"/);
+    assert.match(dropped, new RegExp(`data-act="row-reopen" data-row="${first}"`));
     assert.match(page, /<li class="" data-key="s-2">/);
-    const back = await call("POST", "/rows/reopen", { row: "ENG-42#1" });
-    assert.match(((await back.json()) as { line: string }).line, /^ENG-42#1 {2}write the migration · open$/);
+    const back = await call("POST", "/rows/reopen", { row: first });
+    assert.equal(((await back.json()) as { line: string }).line, `${first}  ENG-42  write the migration · open`);
   });
 });
 
@@ -2902,7 +2926,7 @@ describe("drop and times", () => {
     assert.doesNotMatch(after, new RegExp(`data-key="l-item-${reply}"`));
 
     await docket(["step", "add", "ENG-7", "read the handler"]);
-    await docket(["done", "ENG-7#1"]);
+    await docket(["done", did("ENG-7#1")]);
     const page = await (await fetch(`${server.url}/t/ENG-7?part=1`)).text();
     assert.match(page, /read the handler<\/span><\/span><span class="stamps">added [^<·]+ · done [^<]+<\/span>/);
     assert.match(

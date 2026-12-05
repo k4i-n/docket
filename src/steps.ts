@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { Ctx, Result } from "./commands.ts";
 import { all, getTicket, one, type StepRow, transaction } from "./db.ts";
+import { didText, rowDid } from "./did.ts";
 import { DocketError, isDate, nowIso, nowTs, shiftDate, today } from "./util.ts";
 
 const MAX_NAME = 80;
@@ -34,9 +35,14 @@ export function places(db: DatabaseSync, id: string): { at: Map<number, number>;
   return { at: new Map(open.map((s, i) => [s.n, i + 1])), total: open.length };
 }
 
-export function stepLine(s: StepRow, place: number | null): string {
+export function stepDid(db: DatabaseSync, s: Pick<StepRow, "id">): string {
+  const id = rowDid(db, "step", s.id);
+  return id === null ? "d#?" : didText(id);
+}
+
+export function stepLine(s: StepRow, place: number | null, id: string): string {
   const box = s.dropped_at !== null ? "-" : s.done_at !== null ? "x" : isDoing(s) ? ">" : " ";
-  return `${place ?? "-"}. #${s.n} [${box}] ${s.title}${s.on_date ? ` · on ${s.on_date}` : ""}${s.evidence ? ` | ${s.evidence}` : ""}`;
+  return `${place ?? "-"}. ${id} [${box}] ${s.title}${s.on_date ? ` · on ${s.on_date}` : ""}${s.evidence ? ` | ${s.evidence}` : ""}`;
 }
 
 export function firstLine(text: string | null): string | null {
@@ -111,7 +117,7 @@ function touch(ctx: Ctx, id: string): void {
 
 function checkAfter(after: number | null): void {
   if (after !== null && !(Number.isInteger(after) && after >= 0))
-    throw new DocketError("after takes a step number, or 0 for the top");
+    throw new DocketError("after takes a step's d#, or 0 for the top");
 }
 
 export function add(
@@ -128,18 +134,20 @@ export function add(
   const date = on === null ? null : onDate(ctx, on);
   const about = descriptionOf(description) || null;
   const n = (one<{ n: number | null }>(ctx.db, "SELECT max(n) AS n FROM step WHERE ticket_id = ?", id)?.n ?? 0) + 1;
-  transaction(ctx.db, () => {
+  const made = transaction(ctx.db, () => {
     const pos = placeAfter(ctx, id, after, null);
-    ctx.db
+    const row = ctx.db
       .prepare(
         "INSERT INTO step(ticket_id, n, title, created_at, pos, on_date, description) VALUES (?, ?, ?, ?, ?, ?, ?)",
       )
       .run(id, n, title, nowIso(ctx.now), pos, date, about);
     touch(ctx, id);
+    return Number(row.lastInsertRowid);
   });
+  const did = stepDid(ctx.db, { id: made });
   return {
-    text: `${id} step ${n} added${date === null ? "" : ` on ${date}`}`,
-    json: { ticket_id: id, n, title, on: date, description: about },
+    text: `${did}  ${id}  ${title}${date === null ? "" : ` · on ${date}`} · added`,
+    json: { did, ticket_id: id, n, title, on: date, description: about },
   };
 }
 
@@ -170,60 +178,63 @@ export function edit(
     touch(ctx, id);
   });
   return {
-    text: `${id} step ${step.n} changed${on === null ? "" : date === null ? ", no date" : ` to ${date}`}`,
+    text: `${id} step ${stepDid(ctx.db, step)} changed${on === null ? "" : date === null ? ", no date" : ` to ${date}`}`,
     json: { ticket_id: id, n: step.n, title: title ?? step.title, on: date, description: about },
   };
 }
 
 export function later(ctx: Ctx, id: string, n: string, when: string): Result {
   const step = getStep(ctx, id, n);
-  if (step.on_date === null) throw new DocketError(`step ${n} on ${id} has no date; step it with on to date it`);
+  if (step.on_date === null)
+    throw new DocketError(`step ${stepDid(ctx.db, step)} on ${id} has no date; step it with on to date it`);
   const date = onDate(ctx, when);
   if (date === null) throw new DocketError("later takes a date: tomorrow, 2d or YYYY-MM-DD");
   transaction(ctx.db, () => {
     ctx.db.prepare("UPDATE step SET on_date = ? WHERE id = ?").run(date, step.id);
     touch(ctx, id);
   });
-  return { text: `${id} step ${step.n} on ${date}`, json: { ticket_id: id, n: step.n, on: date } };
+  return { text: `${id} step ${stepDid(ctx.db, step)} on ${date}`, json: { ticket_id: id, n: step.n, on: date } };
 }
 
 export function start(ctx: Ctx, id: string, n: string): Result {
   const step = getStep(ctx, id, n);
-  if (step.dropped_at !== null) throw new DocketError(`step ${n} on ${id} is dropped: reopen ${id}#${n} first`);
-  if (step.done_at !== null) throw new DocketError(`step ${n} on ${id} is done: reopen ${id}#${n} first`);
+  if (step.dropped_at !== null)
+    throw new DocketError(`step ${stepDid(ctx.db, step)} on ${id} is dropped: reopen ${stepDid(ctx.db, step)} first`);
+  if (step.done_at !== null)
+    throw new DocketError(`step ${stepDid(ctx.db, step)} on ${id} is done: reopen ${stepDid(ctx.db, step)} first`);
   if (step.started_at !== null)
-    return { text: `${id} step ${step.n} was already started`, json: { ticket_id: id, n: step.n } };
+    return { text: `${id} step ${stepDid(ctx.db, step)} was already started`, json: { ticket_id: id, n: step.n } };
   transaction(ctx.db, () => {
     ctx.db.prepare("UPDATE step SET started_at = ? WHERE id = ?").run(nowIso(ctx.now), step.id);
-    stepEvent(ctx, id, `step ${step.n} started: ${step.title}`);
+    stepEvent(ctx, id, `step ${stepDid(ctx.db, step)} started: ${step.title}`);
     touch(ctx, id);
   });
-  return { text: `${id} step ${step.n} started`, json: { ticket_id: id, n: step.n } };
+  return { text: `${id} step ${stepDid(ctx.db, step)} started`, json: { ticket_id: id, n: step.n } };
 }
 
 export function undo(ctx: Ctx, id: string, n: string): Result {
   const step = getStep(ctx, id, n);
   if (step.done_at === null && step.started_at === null)
-    return { text: `${id} step ${step.n} is already open`, json: { ticket_id: id, n: step.n } };
+    return { text: `${id} step ${stepDid(ctx.db, step)} is already open`, json: { ticket_id: id, n: step.n } };
   const what = step.done_at === null ? "not started" : "not done";
   transaction(ctx.db, () => {
     ctx.db.prepare("UPDATE step SET done_at = NULL, started_at = NULL, evidence = NULL WHERE id = ?").run(step.id);
-    stepEvent(ctx, id, `step ${step.n} ${what}: ${step.title}`);
+    stepEvent(ctx, id, `step ${stepDid(ctx.db, step)} ${what}: ${step.title}`);
     touch(ctx, id);
   });
-  return { text: `${id} step ${step.n} ${what}`, json: { ticket_id: id, n: step.n } };
+  return { text: `${id} step ${stepDid(ctx.db, step)} ${what}`, json: { ticket_id: id, n: step.n } };
 }
 
 export function drop(ctx: Ctx, id: string, n: string): Result {
   const step = getStep(ctx, id, n);
   if (step.dropped_at !== null)
-    return { text: `${id} step ${step.n} was already dropped`, json: { ticket_id: id, n: step.n } };
+    return { text: `${id} step ${stepDid(ctx.db, step)} was already dropped`, json: { ticket_id: id, n: step.n } };
   transaction(ctx.db, () => {
     ctx.db.prepare("UPDATE step SET dropped_at = ? WHERE id = ?").run(nowIso(ctx.now), step.id);
-    stepEvent(ctx, id, `step ${step.n} dropped: ${step.title}`);
+    stepEvent(ctx, id, `step ${stepDid(ctx.db, step)} dropped: ${step.title}`);
     touch(ctx, id);
   });
-  return { text: `${id} step ${step.n} dropped`, json: { ticket_id: id, n: step.n } };
+  return { text: `${id} step ${stepDid(ctx.db, step)} dropped`, json: { ticket_id: id, n: step.n } };
 }
 
 export function reopen(ctx: Ctx, id: string, n: string): Result {
@@ -231,10 +242,10 @@ export function reopen(ctx: Ctx, id: string, n: string): Result {
   if (step.dropped_at === null) return undo(ctx, id, n);
   transaction(ctx.db, () => {
     ctx.db.prepare("UPDATE step SET dropped_at = NULL WHERE id = ?").run(step.id);
-    stepEvent(ctx, id, `step ${step.n} back: ${step.title}`);
+    stepEvent(ctx, id, `step ${stepDid(ctx.db, step)} back: ${step.title}`);
     touch(ctx, id);
   });
-  return { text: `${id} step ${step.n} back`, json: { ticket_id: id, n: step.n } };
+  return { text: `${id} step ${stepDid(ctx.db, step)} back`, json: { ticket_id: id, n: step.n } };
 }
 
 export function done(ctx: Ctx, id: string, n: string, evidence: string | null): Result {
@@ -242,9 +253,10 @@ export function done(ctx: Ctx, id: string, n: string, evidence: string | null): 
     throw new DocketError(`--evidence is ${evidence.length} chars (max ${MAX_EVIDENCE})`);
   }
   const step = getStep(ctx, id, n);
-  if (step.dropped_at !== null) throw new DocketError(`step ${n} on ${id} is dropped: reopen ${id}#${n} first`);
+  if (step.dropped_at !== null)
+    throw new DocketError(`step ${stepDid(ctx.db, step)} on ${id} is dropped: reopen ${stepDid(ctx.db, step)} first`);
   if (step.done_at !== null)
-    return { text: `${id} step ${step.n} was already done`, json: { ticket_id: id, n: step.n } };
+    return { text: `${id} step ${stepDid(ctx.db, step)} was already done`, json: { ticket_id: id, n: step.n } };
   const at = nowIso(ctx.now);
   transaction(ctx.db, () => {
     ctx.db
@@ -254,12 +266,12 @@ export function done(ctx: Ctx, id: string, n: string, evidence: string | null): 
       .prepare(
         "INSERT INTO event(ticket_id, ts, kind, text, source, ref, created_at) VALUES (?, ?, 'step', ?, 'agent', ?, ?)",
       )
-      .run(id, nowTs(ctx.now, ctx.config.timezone), `step ${step.n} done: ${step.title}`, evidence, at);
+      .run(id, nowTs(ctx.now, ctx.config.timezone), `step ${stepDid(ctx.db, step)} done: ${step.title}`, evidence, at);
     ctx.db.prepare("UPDATE ticket SET updated_at = ? WHERE id = ?").run(at, id);
   });
   const p = progress(ctx.db, id);
   return {
-    text: `${id} step ${step.n} done (${p.done}/${p.total})${p.doing.length > 0 ? `, still doing: ${p.doing.map((s) => s.n).join(", ")}` : ""}`,
+    text: `${id} step ${stepDid(ctx.db, step)} done (${p.done}/${p.total})${p.doing.length > 0 ? `, still doing: ${p.doing.map((s) => stepDid(ctx.db, s)).join(", ")}` : ""}`,
     json: { ticket_id: id, n: step.n, done: p.done, total: p.total },
   };
 }

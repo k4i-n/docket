@@ -29,11 +29,12 @@ import {
   type Ticket,
   type WaitRow,
 } from "./db.ts";
+import { dids } from "./did.ts";
 import { type FileEntry, fileHref, insideFolder, listFiles, separator, show, sizeText, ticketFolder } from "./files.ts";
 import { groupTickets, isGrouped, type TicketGroup } from "./groups.ts";
 import { span } from "./horizon.ts";
 import { type IntervalKey, intervalText, KEEP_RANGE, ladder, minutes } from "./intervals.ts";
-import { folds, KIND_NAME, queued, replies, unplacedItems, unplacedWhy } from "./items.ts";
+import { folds, itemDid, KIND_NAME, queued, replies, unplacedItems, unplacedWhy } from "./items.ts";
 import { esc, renderLine, renderMarkdown } from "./markdown.ts";
 import { cleared, firstHandled, HANDLED, throughput } from "./overview.ts";
 import type { Phone } from "./phones.ts";
@@ -543,6 +544,7 @@ function needs(ctx: Ctx, tickets: Ticket[]): Need[] {
   for (const t of tickets) {
     const page = `/t/${encodeURIComponent(t.id)}`;
     if (asks(t.gate)) {
+      const gateDid = dids(ctx.db).ticket("gate", t.id);
       list.push({
         key: `gate-${t.id}`,
         rank: 7,
@@ -554,12 +556,12 @@ function needs(ctx: Ctx, tickets: Ticket[]): Need[] {
         fold: true,
         sub: line(ctx, t.title ?? "", 80),
         question: askChips("", [
-          answerChip("Yes", { act: "gate", ticket: t.id, answer: "yes" }, "y"),
-          answerChip("No", { act: "gate", ticket: t.id, answer: "no" }, "n"),
+          answerChip("Yes", { act: "gate", ticket: t.id, answer: "yes", did: gateDid }, "y"),
+          answerChip("No", { act: "gate", ticket: t.id, answer: "no", did: gateDid }, "n"),
         ]),
         ask: "",
         ticket: t.id,
-        id: { shown: null, token: `gate ${t.id}` },
+        id: { shown: gateDid, token: gateDid },
         href: page,
         dim: null,
         ok: null,
@@ -628,7 +630,7 @@ function sendNeed(ctx: Ctx, d: DraftRow): Need {
     url === null ? `<span class="need-title">${line(ctx, d.label)}</span>` : linker(ctx)(url, d.label, "need-title");
   return {
     key: `send-${draftOwner(d)}-${d.label}`,
-    id: { shown: null, token: `${draftOwner(d)}/${d.label}` },
+    id: draftIdShown(ctx, d),
     rank: 2,
     since: d.send_at ?? d.created_at ?? now,
     verb: "Send",
@@ -666,7 +668,7 @@ function matchNeed(ctx: Ctx, d: DraftRow): Need {
   };
   return {
     key: `match-${draftOwner(d)}-${d.label}`,
-    id: { shown: null, token: `${draftOwner(d)}/${d.label}` },
+    id: draftIdShown(ctx, d),
     rank: 3,
     since: d.posted_at ?? nowIso(ctx.now),
     verb: pr === null ? "Sent?" : "Reviewed?",
@@ -731,7 +733,7 @@ function itemNeed(ctx: Ctx, i: ItemRow): Need {
   const oneLine = plain && (i.ask === null ? 0 : 1) + drafts.length === 1;
   return {
     key: `item-${i.id}`,
-    id: { shown: `#${i.id}`, token: `item ${i.id}` },
+    id: { shown: itemDid(ctx.db, i), token: itemDid(ctx.db, i) },
     rank: v.rank,
     since: i.first_seen,
     verb: v.verb,
@@ -777,7 +779,7 @@ function waitNeed(ctx: Ctx, w: WaitRow): Need {
   const ws = workspace(ctx, w.url);
   return {
     key: `wait-${w.id}`,
-    id: { shown: `wait ${w.id}`, token: `wait ${w.id}` },
+    id: { shown: dids(ctx.db).row("wait", w.id), token: dids(ctx.db).row("wait", w.id) },
     rank: 6,
     since: w.asked_at,
     verb: "Ping",
@@ -1092,6 +1094,11 @@ function draftStamps(ctx: Ctx, d: DraftRow): string {
   ]);
 }
 
+function draftIdShown(ctx: Ctx, d: DraftRow): { shown: string; token: string } {
+  const id = dids(ctx.db).row("draft", d.id);
+  return { shown: id, token: id };
+}
+
 const DRAFT_DIM: Record<string, string> = { posted: "sent", answered: "answered", dropped: "dropped" };
 
 function draftNeed(ctx: Ctx, d: DraftRow): Need {
@@ -1102,7 +1109,7 @@ function draftNeed(ctx: Ctx, d: DraftRow): Need {
   const remove = menuItem("trash", "Remove", { act: "draft-remove", ...draft, confirm: `Remove draft "${d.label}"?` });
   return {
     key: `td-${ticketDraftKey(d)}`,
-    id: { shown: null, token: `${draft.ticket}/${d.label}` },
+    id: draftIdShown(ctx, d),
     rank: 2,
     since: d.posted_at ?? d.created_at ?? nowIso(ctx.now),
     verb: open ? "Draft" : d.status === "dropped" ? "Dropped" : "Sent",
@@ -1226,8 +1233,15 @@ const PLATE_VERB: Record<string, { verb: string; tone: Tone }> = {
 function plateNeed(ctx: Ctx, r: PlateRow): Need {
   const page = r.ticket === null ? null : `/t/${encodeURIComponent(r.ticket)}`;
   const look = PLATE_VERB[r.group] ?? { verb: r.group, tone: "grey" };
-  const n = r.kind === "step" ? Number(r.id.slice(r.id.lastIndexOf("#") + 1)) : null;
-  const step = n === null || r.ticket === null ? null : { ticket: r.ticket, n };
+  const s =
+    r.kind === "step"
+      ? one<StepRow>(
+          ctx.db,
+          "SELECT step.* FROM did JOIN step ON step.id = did.row WHERE did.id = ? AND did.kind = 'step' AND did.gone_at IS NULL",
+          Number(r.id.slice(2)),
+        )
+      : undefined;
+  const step = s === undefined ? null : { ticket: s.ticket_id, n: s.n, did: r.id };
   return {
     key: r.key,
     rank: 0,
@@ -1246,7 +1260,7 @@ function plateNeed(ctx: Ctx, r: PlateRow): Need {
     undo: null,
     later: r.group === "dated" || r.group === "later" ? { act: "row-later", data: { row: r.id } } : null,
     ...(step === null ? {} : { drop: { act: "step-remove", ...step } }),
-    id: { shown: null, token: r.id },
+    id: { shown: r.kind === "step" ? null : r.id, token: r.id },
     pin: false,
   };
 }
@@ -1428,13 +1442,10 @@ function issueItem(ctx: Ctx, t: Ticket, n: NoteRow): string[] {
   return [menuItem("issue", "Open as GitHub issue (body copied, too long for a link)", { copy: n.body, open: base })];
 }
 
-function stepMenu(ticket: string, s: StepRow): string {
-  const step = { ticket, n: s.n };
+function stepMenu(ticket: string, s: StepRow, did: string): string {
+  const step = { ticket, n: s.n, did };
   if (s.dropped_at !== null)
-    return moreMenu(`menu-step-${s.n}`, [
-      copyId(`${ticket}#${s.n}`),
-      menuItem("undo", "Bring back", { act: "row-reopen", row: `${ticket}#${s.n}` }),
-    ]);
+    return moreMenu(`menu-step-${s.n}`, [copyId(did), menuItem("undo", "Bring back", { act: "row-reopen", row: did })]);
   const state =
     s.done_at !== null
       ? []
@@ -1442,7 +1453,7 @@ function stepMenu(ticket: string, s: StepRow): string {
         ? [menuItem("undo", "Not started", { act: "step-unstart", ...step })]
         : [menuItem("right", "Start", { act: "step-start", ...step })];
   return moreMenu(`menu-step-${s.n}`, [
-    copyId(`${ticket}#${s.n}`),
+    copyId(did),
     menuItem("edit", "Edit", { act: "step-edit", ...step, ask: "Step", "ask-value": s.title }),
     ...state,
     menuItem("ignore", "Drop", { act: "step-remove", ...step }),
@@ -1473,7 +1484,7 @@ function stepRow(ctx: Ctx, ticket: string, s: StepRow, place: number | undefined
   const about = firstLine(s.description);
   const desc = about === null ? "" : `<span class="s-desc">${line(ctx, about)}</span>`;
   const hover = s.description === null ? "" : ` title="${esc(s.description)}"`;
-  return `<li class="${cls}" data-key="s-${s.n}"${hidden}><span class="check" data-n="${place ?? "–"}"></span><span class="s-title"${hover}><span class="s-name">${line(ctx, s.title)}</span>${desc}</span>${doing}${on}${evidence}${times}${copyButton(s.description === null ? s.title : `${s.title}\n\n${s.description}`)}${stepTick(ticket, s)}${stepMenu(ticket, s)}</li>`;
+  return `<li class="${cls}" data-key="s-${s.n}"${hidden}><span class="check" data-n="${place ?? "–"}"></span><span class="s-title"${hover}><span class="s-name">${line(ctx, s.title)}</span>${desc}</span>${doing}${on}${evidence}${times}${copyButton(s.description === null ? s.title : `${s.title}\n\n${s.description}`)}${stepTick(ticket, s)}${stepMenu(ticket, s, dids(ctx.db).row("step", s.id))}</li>`;
 }
 
 type Folder = { name: string; path: string; files: FileEntry[]; folders: Folder[] };
@@ -1924,6 +1935,7 @@ export function ticketPane(ctx: Ctx, id: string): string {
   const pinned = pins(ctx.db);
 
   const ticketMenu = moreMenu("menu-ticket", [
+    copyId(dids(ctx.db).ticket("ticket", t.id)),
     menuItem("edit", "Edit title", { act: "ticket-title", ticket: t.id, ask: "Title", "ask-value": t.title ?? "" }),
     menuItem("edit", "Change id", {
       act: "ticket-rename",

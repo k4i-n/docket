@@ -11,7 +11,7 @@ import { threadOf } from "../src/fetchers/slack.ts";
 import type { Ran, System } from "../src/keys.ts";
 import { type Server, serve } from "../src/serve.ts";
 import { teamOf } from "../src/slackteam.ts";
-import { draftsText, eventsText, human, itemsText, verbRows, waitsText } from "./support.ts";
+import { didOf, draftsText, eventsText, human, itemsText, verbRows, waitsText } from "./support.ts";
 
 let dir = "";
 let dbFile = "";
@@ -63,6 +63,7 @@ async function act(name: string, args: Record<string, unknown> = {}): Promise<st
 }
 
 const itemsOf = (...flags: string[]) => itemsText(dbFile, new Date(), flags);
+const did = (row: string) => didOf(dbFile, row);
 const draftsOf = (owner?: string) => draftsText(dbFile, owner);
 const eventsOf = (ticket: string, ...flags: string[]) => eventsText(dbFile, ticket, flags);
 
@@ -207,11 +208,11 @@ describe("github", () => {
     const page = await (await fetch(`${server.url}/?part=1`)).text();
     assert.match(
       page,
-      /acme\/web#7 · ana · open · \+120 −30 · 1 file · into release\/1\.2 · 3 comments · bo approved · waiting on cy, web-team<\/span><span class="row-id">#\d+<\/span></,
+      /acme\/web#7 · ana · open · \+120 −30 · 1 file · into release\/1\.2 · 3 comments · bo approved · waiting on cy, web-team<\/span><span class="row-id">d#\d+<\/span></,
     );
     assert.match(
       page,
-      /acme\/web#8 · ana · approved · \+120 −30 · 1 file · 3 comments · bo approved · waiting on cy, web-team<\/span><span class="row-id">#\d+<\/span></,
+      /acme\/web#8 · ana · approved · \+120 −30 · 1 file · 3 comments · bo approved · waiting on cy, web-team<\/span><span class="row-id">d#\d+<\/span></,
     );
   });
 
@@ -313,7 +314,7 @@ describe("github", () => {
       new RegExp(`--- sent ${url}#pullrequestreview-3\nLGTM, one nit.$`),
     );
     assert.equal(await itemsOf("--needs-me"), "no items");
-    await docket("reopen", `${url}/review`);
+    await docket("reopen", did(`${url}/review`));
     assert.doesNotMatch(await docket("fetch", "github"), /sent\?/);
     await act("match", { id: url, label: "nit", answer: "no" });
     assert.doesNotMatch(await docket("fetch", "github"), /sent\?/);
@@ -514,8 +515,8 @@ describe("github", () => {
     answers.gh = graphql([], [PR(mine, { reviewDecision: "APPROVED" })]);
     await docket("fetch", "github");
     const dropped = await docket("drop", `item ${mine}`);
-    assert.match(dropped, /^item \d+ {2}.* · dropped$/);
-    const id = /^item (\d+)/.exec(dropped)?.[1];
+    assert.match(dropped, /^d#\d+ {2}unplaced {2}.* · dropped$/);
+    const id = /^d#(\d+)/.exec(dropped)?.[1];
     answers.gh = graphql(
       [],
       [PR(mine, { commits: { nodes: [{ commit: { statusCheckRollup: { state: "FAILURE" } } }] } })],
@@ -1139,7 +1140,10 @@ describe("slack", () => {
       }
       return { status: 404, body: "" };
     };
-    assert.match(await docket("fetch", "slack-acme"), /^slack-acme: items: 3 new, 0 changed, 0 unchanged; closed #1$/);
+    assert.match(
+      await docket("fetch", "slack-acme"),
+      /^slack-acme: items: 3 new, 0 changed, 0 unchanged; closed d#\d+$/,
+    );
     assert.match(queries[0] ?? "", new RegExp(`^<@${ME}> after:\\d{4}-\\d{2}-\\d{2}$`));
     assert.match(queries[1] ?? "", new RegExp(`^from:<@${ME}> after:`));
     const needs = await itemsOf("--needs-me", "--source", "slack");
@@ -1474,7 +1478,7 @@ describe("slack", () => {
     );
     assert.match(await waitsText(dbFile, new Date()), /maciej/);
     replies = [side, answer];
-    assert.match(await docket("fetch", "slack-acme"), /closed #1/);
+    assert.match(await docket("fetch", "slack-acme"), /closed d#\d+/);
     assert.match(
       await itemsOf("--needs-me", "--source", "slack"),
       /slack\/thread \| needs you \| Maciej Nowak answered: yes, ship it \| answered \| ENG-42/,
@@ -1508,14 +1512,14 @@ describe("slack", () => {
       const oldest = Number(u.searchParams.get("oldest"));
       return ok({ messages: [{ ts: thread, text: "q", user: ME }, ...replies.filter((m) => Number(m.ts) > oldest)] });
     };
-    assert.match(await docket("fetch", "slack-acme"), /closed #1/);
-    await docket("reopen", "wait 1");
+    assert.match(await docket("fetch", "slack-acme"), /closed d#\d+/);
+    await docket("reopen", did("wait 1"));
     const reopened = Date.now() / 1000;
     assert.doesNotMatch(await docket("fetch", "slack-acme"), /closed/);
     assert.ok(Number(oldests.at(-1)) >= Math.floor(reopened) - 1);
     assert.match(await waitsText(dbFile, new Date()), /product/);
     replies = [first, { ts: `${Math.floor(Date.now() / 1000) + 60}.000300`, text: "yes, ship it", user: "U3" }];
-    assert.match(await docket("fetch", "slack-acme"), /closed #1/);
+    assert.match(await docket("fetch", "slack-acme"), /closed d#\d+/);
     assert.match(await itemsOf("--needs-me", "--source", "slack"), /Ken answered: yes, ship it \| answered/);
   });
 

@@ -4,14 +4,15 @@ import { type Config, type GithubQueryKey, githubQuery, MAX_ASK, REVIEW_ASK, rep
 import {
   all,
   type DraftRow,
-  draftOwner,
   FINISHED_STATES,
   getTicket,
   type ItemRow,
+  NEXT_ITEM_ID,
   one,
   type ReplyRow,
   transaction,
 } from "./db.ts";
+import { didText, findDid, isDid, rowDid } from "./did.ts";
 import { span } from "./horizon.ts";
 import { recurringTicket } from "./recurring.ts";
 import { SOURCE_NAME } from "./sources.ts";
@@ -79,6 +80,15 @@ const INPUT_KEYS = [
   "handled",
 ];
 
+function rowDidText(db: DatabaseSync, kind: "item" | "draft", row: number): string {
+  const id = rowDid(db, kind, row);
+  return id === null ? "d#?" : didText(id);
+}
+
+export function itemDid(db: DatabaseSync, i: Pick<ItemRow, "id">): string {
+  return rowDidText(db, "item", i.id);
+}
+
 export function itemByRef(db: DatabaseSync, ref: string): ItemRow | undefined {
   return one<ItemRow>(db, "SELECT * FROM item WHERE ref = ?", ref);
 }
@@ -108,11 +118,17 @@ export function queued(i: Pick<ItemRow, "ask_answer" | "ask_at" | "changed_at">)
 }
 
 export function findItem(db: DatabaseSync, given: string): ItemRow {
+  if (isDid(given)) {
+    const d = findDid(db, given);
+    if (d.kind !== "item") throw new DocketError(`${didText(d.id)} is a ${d.kind}, not an item`);
+    if (d.gone_at !== null) throw new DocketError(`${didText(d.id)} is gone: its item was deleted`);
+    return findItem(db, String(d.row));
+  }
   const key = given.replace(/^item\s+/i, "").trim();
   const item = /^\d+$/.test(key)
     ? one<ItemRow>(db, "SELECT * FROM item WHERE id = ?", Number(key))
     : (itemByRef(db, key) ?? itemByGithubRef(db, key));
-  if (!item) throw new DocketError(`no item ${key} (plate lists open items by id)`);
+  if (!item) throw new DocketError(`no item ${key} (plate lists open items by d#)`);
   return item;
 }
 
@@ -395,8 +411,8 @@ function writeItem(ctx: Ctx, given: ItemInput, withEvents: boolean): Upsert {
     if (withEvents && ticketId !== null && ignored === null) event(ctx, ticketId, `New ${describe(input)}`, ref);
     const made = db
       .prepare(
-        `INSERT INTO item(source, ref, kind, title, url, state, author, avatar, ticket_id, needs_me, first_seen, changed_at, closed_at, ignored, body, detail, ask, review_ask, auto)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO item(id, source, ref, kind, title, url, state, author, avatar, ticket_id, needs_me, first_seen, changed_at, closed_at, ignored, body, detail, ask, review_ask, auto)
+       VALUES (${NEXT_ITEM_ID}, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         input.source,
@@ -577,7 +593,7 @@ export function close(ctx: Ctx, keys: string[]): Result {
       ctx.db.prepare("UPDATE item SET closed_at = coalesce(closed_at, ?) WHERE id = ?").run(at, i.id);
     }
   });
-  return { text: `closed ${found.map((i) => `#${i.id}`).join(", ")}`, json: found.map((i) => i.id) };
+  return { text: `closed ${found.map((i) => itemDid(ctx.db, i)).join(", ")}`, json: found.map((i) => i.id) };
 }
 
 export function snooze(ctx: Ctx, key: string, duration: string): Result {
@@ -585,7 +601,7 @@ export function snooze(ctx: Ctx, key: string, duration: string): Result {
   const until = laterTime(ctx.now, duration, ctx.config.timezone, ctx.config.laterHour, "--for");
   ctx.db.prepare("UPDATE item SET snoozed_until = ? WHERE id = ?").run(until, item.id);
   return {
-    text: `#${item.id} snoozed until ${nowTs(new Date(until), ctx.config.timezone)}`,
+    text: `${itemDid(ctx.db, item)} snoozed until ${nowTs(new Date(until), ctx.config.timezone)}`,
     json: { id: item.id, snoozed_until: until },
   };
 }
@@ -593,7 +609,7 @@ export function snooze(ctx: Ctx, key: string, duration: string): Result {
 export function reopen(ctx: Ctx, key: string): Result {
   const item = findItem(ctx.db, key);
   ctx.db.prepare("UPDATE item SET closed_at = NULL, snoozed_until = NULL WHERE id = ?").run(item.id);
-  return { text: `#${item.id} reopened`, json: { id: item.id } };
+  return { text: `${itemDid(ctx.db, item)} reopened`, json: { id: item.id } };
 }
 
 export function ignore(ctx: Ctx, key: string): Result {
@@ -601,16 +617,18 @@ export function ignore(ctx: Ctx, key: string): Result {
   ctx.db
     .prepare("UPDATE item SET ignored = 'item', closed_at = coalesce(closed_at, ?) WHERE id = ?")
     .run(nowIso(ctx.now), item.id);
-  return { text: `#${item.id} ignored`, json: { id: item.id } };
+  return { text: `${itemDid(ctx.db, item)} ignored`, json: { id: item.id } };
 }
 
 export function unignore(ctx: Ctx, key: string): Result {
   const item = findItem(ctx.db, key);
-  if (item.ignored === null) throw new DocketError(`#${item.id} is not ignored`);
+  if (item.ignored === null) throw new DocketError(`${itemDid(ctx.db, item)} is not ignored`);
   if (item.ignored === "repo")
-    throw new DocketError(`#${item.id} is left out by Skip repos or -repo: in ${QUERY_KEY[item.kind] ?? "its search"}`);
+    throw new DocketError(
+      `${itemDid(ctx.db, item)} is left out by Skip repos or -repo: in ${QUERY_KEY[item.kind] ?? "its search"}`,
+    );
   ctx.db.prepare("UPDATE item SET ignored = NULL, closed_at = NULL, snoozed_until = NULL WHERE id = ?").run(item.id);
-  return { text: `#${item.id} shown again`, json: { id: item.id } };
+  return { text: `${itemDid(ctx.db, item)} shown again`, json: { id: item.id } };
 }
 
 export function ask(ctx: Ctx, key: string, question: string): Result {
@@ -622,7 +640,7 @@ export function ask(ctx: Ctx, key: string, question: string): Result {
     .prepare("UPDATE item SET ask = ?, ask_answer = NULL, ask_at = NULL, review_ask = 0 WHERE id = ?")
     .run(text || null, item.id);
   return {
-    text: text === "" ? `#${item.id} has no question` : `#${item.id} asks: ${text}`,
+    text: text === "" ? `${itemDid(ctx.db, item)} has no question` : `${itemDid(ctx.db, item)} asks: ${text}`,
     json: { id: item.id, ask: text || null },
   };
 }
@@ -630,7 +648,7 @@ export function ask(ctx: Ctx, key: string, question: string): Result {
 export function answer(ctx: Ctx, key: string, given: string): Result {
   if (!ANSWERS.includes(given)) throw new DocketError(`answer must be yes or no, not ${given}`);
   const item = findItem(ctx.db, key);
-  if (item.ask === null) throw new DocketError(`#${item.id} has no question`);
+  if (item.ask === null) throw new DocketError(`${itemDid(ctx.db, item)} has no question`);
   const at = nowIso(ctx.now);
   const closes = given === "no" && item.review_ask === 1;
   ctx.db
@@ -638,24 +656,27 @@ export function answer(ctx: Ctx, key: string, given: string): Result {
       "UPDATE item SET ask_answer = ?, ask_at = ?, closed_at = CASE WHEN ? THEN coalesce(closed_at, ?) ELSE closed_at END WHERE id = ?",
     )
     .run(given, at, closes ? 1 : 0, at, item.id);
-  return { text: `#${item.id} ${item.ask} ${given}`, json: { id: item.id, ask: item.ask, answer: given } };
+  return { text: `${itemDid(ctx.db, item)} ${item.ask} ${given}`, json: { id: item.id, ask: item.ask, answer: given } };
 }
 
 export function unanswer(ctx: Ctx, key: string): Result {
   const item = findItem(ctx.db, key);
-  if (item.ask_answer === null) throw new DocketError(`#${item.id} has no answer`);
+  if (item.ask_answer === null) throw new DocketError(`${itemDid(ctx.db, item)} has no answer`);
   ctx.db
     .prepare(
       "UPDATE item SET ask_answer = NULL, ask_at = NULL, closed_at = CASE WHEN closed_at = ask_at THEN NULL ELSE closed_at END WHERE id = ?",
     )
     .run(item.id);
-  return { text: `#${item.id} asks again: ${item.ask}`, json: { id: item.id, ask: item.ask, answer: null } };
+  return {
+    text: `${itemDid(ctx.db, item)} asks again: ${item.ask}`,
+    json: { id: item.id, ask: item.ask, answer: null },
+  };
 }
 
 export function attach(ctx: Ctx, key: string, ticketId: string): Result {
   getTicket(ctx.db, ticketId);
   const item = findItem(ctx.db, key);
-  if (item.ticket_id === ticketId) return { text: `#${item.id} already on ${ticketId}`, json: item };
+  if (item.ticket_id === ticketId) return { text: `${itemDid(ctx.db, item)} already on ${ticketId}`, json: item };
   transaction(ctx.db, () => {
     ctx.db
       .prepare("UPDATE item SET ticket_id = ?, detached = 0, changed_at = ? WHERE id = ?")
@@ -663,7 +684,7 @@ export function attach(ctx: Ctx, key: string, ticketId: string): Result {
     event(ctx, ticketId, `Attached ${describe(item)}`, item.url ?? item.ref);
     postPrDraft(ctx, item.ref);
   });
-  return { text: `#${item.id} attached to ${ticketId}`, json: { id: item.id, ticket_id: ticketId } };
+  return { text: `${itemDid(ctx.db, item)} attached to ${ticketId}`, json: { id: item.id, ticket_id: ticketId } };
 }
 
 export function detach(ctx: Ctx, key: string): Result {
@@ -676,7 +697,8 @@ export function detach(ctx: Ctx, key: string): Result {
     if (from !== null) event(ctx, from, `Detached ${describe(item)}`, item.url ?? item.ref);
   });
   return {
-    text: from === null ? `#${item.id} stays on no ticket` : `#${item.id} detached from ${from}`,
+    text:
+      from === null ? `${itemDid(ctx.db, item)} stays on no ticket` : `${itemDid(ctx.db, item)} detached from ${from}`,
     json: { id: item.id, ticket_id: null },
   };
 }
@@ -703,7 +725,7 @@ export function show(ctx: Ctx, key: string): Result {
   const drafts = itemDrafts(ctx, i);
   const thread = replies(ctx.db, i.id);
   const state = i.ignored !== null ? "dropped" : i.closed_at !== null ? "handled" : i.needs_me ? "needs you" : "open";
-  const head = [`item ${i.id}`, `${i.source}/${i.kind}`, state, i.ticket_id ?? "no ticket"].join(" · ");
+  const head = [itemDid(ctx.db, i), `${i.source}/${i.kind}`, state, i.ticket_id ?? "no ticket"].join(" · ");
   const facts = [
     i.author === null ? null : `from ${i.author}`,
     i.state === null ? null : `state ${i.state}`,
@@ -722,7 +744,8 @@ export function show(ctx: Ctx, key: string): Result {
     ...(i.detail === null ? [] : [`detail: ${i.detail}`]),
     ...(i.ask === null ? [] : [`question: ${i.ask} ${i.ask_answer ?? "(no answer yet)"}`]),
     ...drafts.map(
-      (d) => `draft ${draftOwner(d)}/${d.label} (${draftState(ctx, d)}): ${cut(d.sent_text ?? d.body, 200)}`,
+      (d) =>
+        `draft ${rowDidText(ctx.db, "draft", d.id)} ${d.label} (${draftState(ctx, d)}): ${cut(d.sent_text ?? d.body, 200)}`,
     ),
     ...(thread.length < 2 && i.body !== null ? ["", i.body] : []),
     ...(thread.length < 2
@@ -736,9 +759,9 @@ export function show(ctx: Ctx, key: string): Result {
   return { text: lines.join("\n"), json: { ...i, drafts, folds: folded, replies: thread } };
 }
 
-export function itemLine(i: ItemRow): string {
+export function itemLine(db: DatabaseSync, i: ItemRow): string {
   return [
-    `#${i.id} ${i.source}/${i.kind}`,
+    `${itemDid(db, i)} ${i.source}/${i.kind}`,
     i.needs_me ? "needs you" : null,
     i.title,
     i.state,

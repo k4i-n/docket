@@ -8,6 +8,7 @@ import type { Ctx, Result } from "./commands.ts";
 import * as commands from "./commands.ts";
 import { DEFAULTS, dbPath, loadConfig } from "./config.ts";
 import { openDb } from "./db.ts";
+import { isDid } from "./did.ts";
 import { filesRoot } from "./files.ts";
 import { gate, type StopInput } from "./gate.ts";
 import { itemByRef } from "./items.ts";
@@ -34,10 +35,10 @@ read:   plate [--new | --open | --all] [--as <session>] | ticket <id> [-n <log l
         search <words> [-n 10] | sources
 rows:   done <row id> [--file <sent text> | --stdin] [--ref <permalink>] [--channel <c>] [--at <when>] [--evidence <url>] [--answer <reply>]
         later <row id> [--for 1d] | drop <row id> [--why <text>] | reopen <row id> | start <row id>
-        (row ids as plate shows them: item 1913, wait 13, ENG-42#3, ENG-42/<draft label>)
+        (row ids are d#<n>, as plate shows them; <id> is a ticket id or its d#)
 write:  ticket-new <id> <title> [--dir todo] | set <id> <field> <value> [<field> <value> ...]
         (fields: title status repo worktree branch gate owner priority recurring updated dir order rename)
-        step add <id> <title> [--after <n>] [--date <day>] [--description <text>] | step edit <id> <n> [title] [...]
+        step add <id> <title> [--after <d#>] [--date <day>] [--description <text>] | step edit <d#> [title] [...]
         log <id> [text] [--kind log] [--ref <url>] [--question <q>] | note-save <id> <title> (--file <path> | --stdin)
         draft <id | item url> <label> (--file <path> | --stdin) [--channel <c>] [--send-at <when>] [--item <url>]
         [--verdict approve|request_changes|comment] [--comments <json file of [{path, line, body}]>] [--internal]
@@ -149,6 +150,12 @@ function rowArg(args: string[], usage: string): string {
   const row = args.join(" ").trim();
   if (row === "") throw new DocketError(`usage: docket ${usage}`);
   return row;
+}
+
+function afterArg(value: string): string | number {
+  if (isDid(value)) return value;
+  if (value.trim() === "0") return 0;
+  throw new DocketError(`--after takes a step's d#, or 0 for the top, not ${value}`);
 }
 
 function count(value: string | undefined, fallback: number): number {
@@ -265,20 +272,22 @@ const COMMANDS: Record<string, Handler> = {
   set: (a) => c("ticket_set", setArgs(a, "set <id> <field> <value> [<field> <value> ...]")),
   step: (a, v) => {
     const usage =
-      "step add <id> <title> [--after <n>] [--date <day>] [--description <text>] | step edit <id> <n> [title] [--after <n>] [--date <day>] [--description <text>]";
+      "step add <id> <title> [--after <d#>] [--date <day>] [--description <text>] | step edit <d#> [title] [--after <d#>] [--date <day>] [--description <text>]";
     const sub = arg(a, 0, usage);
     const extra = {
-      ...(v.after === undefined ? {} : { after: Number(v.after) }),
+      ...(v.after === undefined ? {} : { after: afterArg(v.after) }),
       ...(v.date === undefined ? {} : { on: v.date }),
       ...(v.description === undefined ? {} : { description: v.description }),
     };
     if (sub === "add")
       return c("step", { id: arg(a, 1, usage), title: a.slice(2).join(" ") || arg(a, 2, usage), ...extra });
     if (sub !== "edit") throw new DocketError(`usage: docket ${usage}`);
-    const title = a.slice(3).join(" ");
+    const target = arg(a, 1, usage);
+    const byDid = isDid(target);
+    const title = a.slice(byDid ? 2 : 3).join(" ");
     return c("step", {
-      id: arg(a, 1, usage),
-      n: Number(arg(a, 2, usage)),
+      id: target,
+      n: byDid ? target : Number(arg(a, 2, usage)),
       ...(title === "" ? {} : { title }),
       ...extra,
     });

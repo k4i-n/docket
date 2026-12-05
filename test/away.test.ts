@@ -298,7 +298,7 @@ describe("away paging by rules (no judge)", () => {
     idle = 20 * MIN;
     clock += MIN;
     await away().check();
-    assert.match(plate(ctx()).text, /item \d+ {2}ENG-1 {2}DM · kida: can you check the deploy\? · paged 18:01/);
+    assert.match(plate(ctx()).text, /d#\d+ {2}ENG-1 {2}DM · kida: can you check the deploy\? · paged 18:01/);
   });
 
   test("Linux is never away; Test posts a sample page", async () => {

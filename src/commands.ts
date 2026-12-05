@@ -22,6 +22,7 @@ import {
   UNFINISHED_ITEM,
   type WaitRow,
 } from "./db.ts";
+import { DID_PATTERN, type DidRow, didRow, dids, didText } from "./did.ts";
 import * as files from "./files.ts";
 import { span } from "./horizon.ts";
 import { itemByGithubRef, itemLabel, itemName, prBodyTitle } from "./items.ts";
@@ -168,20 +169,20 @@ export type TicketOptions = { log?: number; full?: boolean; all?: boolean; draft
 function itemRowLine(ctx: Ctx, i: ItemRow): string {
   const snoozed = i.snoozed_until !== null && i.snoozed_until > nowIso(ctx.now);
   const state = [i.state, i.needs_me === 1 ? "needs you" : null, snoozed ? "snoozed" : null].filter(Boolean);
-  return `item ${i.id}  ${cut(itemName(i), 100)}${state.length > 0 ? ` · ${state.join(" · ")}` : ""}`;
+  return `${dids(ctx.db).row("item", i.id)}  ${cut(itemName(i), 100)}${state.length > 0 ? ` · ${state.join(" · ")}` : ""}`;
 }
 
 function waitRowLine(ctx: Ctx, w: WaitRow): string {
   const due = w.ping_after !== null && w.ping_after <= nowIso(ctx.now);
   const ping =
     w.ping_after === null ? "" : due ? " · ping now" : ` · ping ${nowTs(new Date(w.ping_after), ctx.config.timezone)}`;
-  return `wait ${w.id}  ${w.who}${ping} · ${w.url}`;
+  return `${dids(ctx.db).row("wait", w.id)}  ${w.who}${ping} · ${w.url}`;
 }
 
 function draftRowLine(ctx: Ctx, d: DraftRow): string {
   const comments = draftComments(ctx.db, d.id).length;
   return [
-    `${draftOwner(d)}/${d.label}`,
+    `${dids(ctx.db).row("draft", d.id)}  ${d.label}`,
     d.internal === 1 ? "internal" : null,
     d.channel,
     d.ticket_id !== null && d.item !== null ? `for ${d.item}` : null,
@@ -230,6 +231,7 @@ export function ticket(ctx: Ctx, id: string, options: TicketOptions = {}): Resul
       : [`  ${doneSteps.length} done, last ${today(new Date(lastDone), ctx.config.timezone)} (--all lists them)`];
   const place = places(ctx.db, t.id);
   const steps = progress(ctx.db, t.id);
+  const d = dids(ctx.db);
   const notes = all<{ title: string }>(
     ctx.db,
     "SELECT title FROM note WHERE ticket_id = ? ORDER BY position, id",
@@ -244,18 +246,18 @@ export function ticket(ctx: Ctx, id: string, options: TicketOptions = {}): Resul
     ...drafts.map((d) => draftRowLine(ctx, d)),
   ];
   const lines = [
-    `${t.id} | ${v(t.dir)} | ${v(t.title)}`,
+    `${t.id} ${d.ticket("ticket", t.id)} | ${v(t.dir)} | ${v(t.title)}`,
     `status: ${v(t.status)}`,
     `repo: ${v(t.repo)} | worktree: ${v(t.worktree)} | branch: ${v(t.branch)}`,
     `pulls: ${pulls.length > 0 ? cut(pulls.map(pullLabel).join(", "), 150) : "-"}`,
-    `gate: ${v(t.gate)}`,
+    `gate: ${asks(t.gate) ? `${d.ticket("gate", t.id)} ${t.gate}` : v(t.gate)}`,
     `owner: ${v(t.owner)} | updated: ${v(t.updated)} | order: ${t.position ?? "-"}${t.recurring ? " | recurring" : ""}`,
     `tracker: ${v(t.tracker_state)} | ${v(t.tracker_priority)} | ${v(t.tracker_url)}`,
     `path: ${v(t.path)}`,
     `steps: ${steps.done}/${steps.total}`,
     ...doneFold,
     ...shownSteps.flatMap((s) => [
-      `  ${stepLine(s, place.at.get(s.n) ?? null)}`,
+      `  ${stepLine(s, place.at.get(s.n) ?? null, d.row("step", s.id))}`,
       ...(s.description === null ? [] : s.description.split("\n").map((l) => `      ${l}`)),
     ]),
     `open rows: ${rows.length}`,
@@ -283,7 +285,7 @@ export function ticket(ctx: Ctx, id: string, options: TicketOptions = {}): Resul
   };
 }
 
-type Hit = { tbl: string; ticket_id: string; label: string; snip: string; score: number };
+type Hit = { tbl: string; ticket_id: string; label: string; snip: string; score: number; row?: number | null };
 
 export function search(ctx: Ctx, query: string | undefined, limit: number): Result {
   const match = ftsQuery(query ?? "");
@@ -291,25 +293,33 @@ export function search(ctx: Ctx, query: string | undefined, limit: number): Resu
   const snippet = (fts: string) => `snippet(${fts}, -1, '[', ']', '...', 10)`;
   const hits = all<Hit>(
     ctx.db,
-    `SELECT 'ticket' AS tbl, id AS ticket_id, title AS label, ${snippet("ticket_fts")} AS snip, bm25(ticket_fts) AS score
+    `SELECT 'ticket' AS tbl, id AS ticket_id, title AS label, ${snippet("ticket_fts")} AS snip, bm25(ticket_fts) AS score,
+       NULL AS row
        FROM ticket_fts WHERE ticket_fts MATCH ?1
      UNION ALL
-     SELECT 'note', ticket_id, title, ${snippet("note_fts")}, bm25(note_fts) FROM note_fts WHERE note_fts MATCH ?1
+     SELECT 'note', ticket_id, title, ${snippet("note_fts")}, bm25(note_fts), rowid FROM note_fts WHERE note_fts MATCH ?1
      UNION ALL
-     SELECT 'event', e.ticket_id, e.ts, ${snippet("event_fts")}, bm25(event_fts)
+     SELECT 'event', e.ticket_id, e.ts, ${snippet("event_fts")}, bm25(event_fts), NULL
        FROM event_fts JOIN event e ON e.id = event_fts.rowid WHERE event_fts MATCH ?1
      UNION ALL
-     SELECT 'draft', ticket_id, label, ${snippet("draft_fts")}, bm25(draft_fts) FROM draft_fts WHERE draft_fts MATCH ?1
+     SELECT 'draft', ticket_id, label, ${snippet("draft_fts")}, bm25(draft_fts), rowid FROM draft_fts WHERE draft_fts MATCH ?1
      UNION ALL
-     SELECT 'file', ticket_id, path, ${snippet("file_fts")}, bm25(file_fts) FROM file_fts WHERE file_fts MATCH ?1
+     SELECT 'file', ticket_id, path, ${snippet("file_fts")}, bm25(file_fts), NULL FROM file_fts WHERE file_fts MATCH ?1
      ORDER BY score LIMIT ?2`,
     match,
     limit,
   );
-  const lines = hits.map((h) => `${h.tbl} ${h.ticket_id} ${h.label ?? ""}: ${cut(h.snip, 160)}`);
+  const d = dids(ctx.db);
+  const hitDid = (h: Hit): string => {
+    if (h.tbl === "ticket") return `${d.ticket("ticket", h.ticket_id)} `;
+    if ((h.tbl === "note" || h.tbl === "draft") && h.row != null) return `${d.row(h.tbl, h.row)} `;
+    return "";
+  };
+  const lines = hits.map((h) => `${h.tbl} ${hitDid(h)}${h.ticket_id} ${h.label ?? ""}: ${cut(h.snip, 160)}`);
   const found = itemHits(ctx, query ?? "", limit);
   const itemLines = found.map(
-    (i) => `item ${i.id} ${i.ticket_id ?? "-"} ${itemLabel(i, 160)}${i.closed_at === null ? "" : " · closed"}`,
+    (i) =>
+      `${d.row("item", i.id)} ${i.ticket_id ?? "-"} ${itemLabel(i, 160)}${i.closed_at === null ? "" : " · closed"}`,
   );
   return {
     text: [...itemLines, ...lines].join("\n") || "no matches",
@@ -357,31 +367,110 @@ const STEP_TOKEN = /^(?:step\s*:?\s*)?(\S+)#(\d+)$/i;
 const DRAFT_TOKEN = /^(?:draft\s*:?\s*)?(\S+\/[^/\s]+)$/i;
 const GATE_TOKEN = /^gate\s*:?\s*(\S+)$/i;
 
+function foundPage(id: string | null): string | null {
+  return id === null ? null : `/t/${encodeURIComponent(id)}`;
+}
+
+function waitFound(ctx: Ctx, w: WaitRow): Found {
+  return {
+    kind: "Wait",
+    title: w.who,
+    sub: `${dids(ctx.db).row("wait", w.id)} · ${w.closed_at === null ? "open" : "answered"}`,
+    href: foundPage(w.ticket_id),
+    out: w.url,
+    ticket: w.ticket_id,
+  };
+}
+
+function gateFound(ctx: Ctx, t: Ticket): Found {
+  return {
+    kind: "Gate",
+    title: `${t.id} ${t.gate}`,
+    sub: dids(ctx.db).ticket("gate", t.id),
+    href: foundPage(t.id),
+    out: null,
+    ticket: t.id,
+  };
+}
+
+function stepFound(ctx: Ctx, s: StepRow): Found {
+  return {
+    kind: s.done_at === null ? "Step" : "Step done",
+    title: s.title,
+    sub: dids(ctx.db).row("step", s.id),
+    href: foundPage(s.ticket_id),
+    out: null,
+    ticket: s.ticket_id,
+  };
+}
+
+function draftFound(ctx: Ctx, d: DraftRow): Found {
+  return {
+    kind: "Draft",
+    title: d.label,
+    sub: `${dids(ctx.db).row("draft", d.id)} · ${d.status}`,
+    href: draftHref(d),
+    out: null,
+    ticket: d.ticket_id,
+  };
+}
+
+function itemFound(ctx: Ctx, i: ItemRow): Found {
+  return {
+    kind: i.closed_at === null ? "Item" : "Closed item",
+    title: i.title ?? i.ref,
+    sub: [dids(ctx.db).row("item", i.id), i.source, i.author, i.state].filter(Boolean).join(" · "),
+    href: foundPage(i.ticket_id) ?? `/?item=${i.id}`,
+    out: i.url ?? (/^https?:/.test(i.ref) ? i.ref : null),
+    ticket: i.ticket_id,
+  };
+}
+
+function didFound(ctx: Ctx, d: DidRow): Found[] {
+  if (d.gone_at !== null) return [];
+  const byId = <T>(table: string) => one<T>(ctx.db, `SELECT * FROM ${table} WHERE id = ?`, d.row ?? 0);
+  if (d.kind === "ticket" || d.kind === "gate") {
+    const t = one<Ticket>(ctx.db, "SELECT * FROM ticket WHERE id = ?", d.ticket ?? "");
+    if (t === undefined) return [];
+    if (d.kind === "gate") return t.gate === null ? [] : [gateFound(ctx, t)];
+    return [
+      {
+        kind: "Ticket",
+        title: `${t.id} ${t.title ?? ""}`,
+        sub: didText(d.id),
+        href: foundPage(t.id),
+        out: null,
+        ticket: t.id,
+      },
+    ];
+  }
+  if (d.kind === "item") return [byId<ItemRow>("item")].flatMap((i) => (i === undefined ? [] : [itemFound(ctx, i)]));
+  if (d.kind === "wait") return [byId<WaitRow>("wait")].flatMap((w) => (w === undefined ? [] : [waitFound(ctx, w)]));
+  if (d.kind === "step") return [byId<StepRow>("step")].flatMap((s) => (s === undefined ? [] : [stepFound(ctx, s)]));
+  if (d.kind === "draft")
+    return [byId<DraftRow>("draft")].flatMap((dr) => (dr === undefined ? [] : [draftFound(ctx, dr)]));
+  const n = byId<{ ticket_id: string; title: string }>("note");
+  if (n === undefined) return [];
+  return [
+    { kind: "Note", title: n.title, sub: didText(d.id), href: foundPage(n.ticket_id), out: null, ticket: n.ticket_id },
+  ];
+}
+
 function byToken(ctx: Ctx, q: string): Found[] {
-  const page = (id: string | null) => (id === null ? null : `/t/${encodeURIComponent(id)}`);
+  const did = DID_PATTERN.exec(q);
+  if (did !== null) {
+    const d = didRow(ctx.db, Number(did[1]));
+    return d === undefined ? [] : didFound(ctx, d);
+  }
   const wait = WAIT_TOKEN.exec(q);
   if (wait !== null) {
     const w = one<WaitRow>(ctx.db, "SELECT * FROM wait WHERE id = ?", Number(wait[1]));
-    if (w === undefined) return [];
-    const state = w.closed_at === null ? "open" : "answered";
-    return [
-      {
-        kind: "Wait",
-        title: w.who,
-        sub: `wait ${w.id} · ${state}`,
-        href: page(w.ticket_id),
-        out: w.url,
-        ticket: w.ticket_id,
-      },
-    ];
+    return w === undefined ? [] : [waitFound(ctx, w)];
   }
   const gate = GATE_TOKEN.exec(q);
   if (gate !== null) {
     const t = one<Ticket>(ctx.db, "SELECT * FROM ticket WHERE id = ? COLLATE NOCASE", gate[1] ?? "");
-    if (t === undefined || t.gate === null) return [];
-    return [
-      { kind: "Gate", title: `${t.id} ${t.gate}`, sub: `gate ${t.id}`, href: page(t.id), out: null, ticket: t.id },
-    ];
+    return t === undefined || t.gate === null ? [] : [gateFound(ctx, t)];
   }
   const step = STEP_TOKEN.exec(q);
   if (step !== null) {
@@ -391,18 +480,7 @@ function byToken(ctx: Ctx, q: string): Found[] {
       step[1] ?? "",
       Number(step[2]),
     );
-    if (s === undefined) return [];
-    const kind = s.done_at === null ? "Step" : "Step done";
-    return [
-      {
-        kind,
-        title: `${s.n}. ${s.title}`,
-        sub: `${s.ticket_id}#${s.n}`,
-        href: page(s.ticket_id),
-        out: null,
-        ticket: s.ticket_id,
-      },
-    ];
+    return s === undefined ? [] : [stepFound(ctx, s)];
   }
   const draft = DRAFT_TOKEN.exec(q);
   if (draft === null) return [];
@@ -411,17 +489,7 @@ function byToken(ctx: Ctx, q: string): Found[] {
     "SELECT * FROM draft WHERE coalesce(ticket_id, item) || '/' || label = ?",
     draft[1] ?? "",
   );
-  if (d === undefined) return [];
-  return [
-    {
-      kind: "Draft",
-      title: d.label,
-      sub: `${draftOwner(d)}/${d.label} · ${d.status}`,
-      href: draftHref(d),
-      out: null,
-      ticket: d.ticket_id,
-    },
-  ];
+  return d === undefined ? [] : [draftFound(ctx, d)];
 }
 
 const SCOPED_LIMIT = 500;
@@ -487,8 +555,7 @@ export function searchAll(ctx: Ctx, query: string, limit: number, ticket: string
     limit,
     starts,
   );
-  const page = (id: string | null) => (id === null ? null : `/t/${encodeURIComponent(id)}`);
-  const itemHref = (i: ItemRow) => page(i.ticket_id) ?? `/?item=${i.id}`;
+  const page = foundPage;
   const hitHref = (h: Hit & { item: string | null }) => {
     if (h.tbl === "file") return files.fileHref(h.ticket_id, h.label);
     if (h.tbl === "draft") return draftHref({ ticket_id: h.ticket_id, item: h.item, label: h.label });
@@ -506,24 +573,8 @@ export function searchAll(ctx: Ctx, query: string, limit: number, ticket: string
         ticket: h.ticket_id,
         head: h.head,
       })),
-    ...items.map((i) => ({
-      kind: i.closed_at === null ? "Item" : "Closed item",
-      title: i.title ?? i.ref,
-      sub: [`item ${i.id}`, i.source, i.author, i.state].filter(Boolean).join(" · "),
-      href: itemHref(i),
-      out: i.url ?? (/^https?:/.test(i.ref) ? i.ref : null),
-      ticket: i.ticket_id,
-      head: i.head,
-    })),
-    ...steps.map((s) => ({
-      kind: s.done_at === null ? "Step" : "Step done",
-      title: `${s.n}. ${s.title}`,
-      sub: "",
-      href: page(s.ticket_id),
-      out: null,
-      ticket: s.ticket_id,
-      head: s.head,
-    })),
+    ...items.map((i) => ({ ...itemFound(ctx, i), head: i.head })),
+    ...steps.map((s) => ({ ...stepFound(ctx, s), head: s.head })),
     ...hits
       .filter((h) => h.tbl !== "ticket")
       .map((h) => ({
@@ -650,10 +701,13 @@ export function resolveMatch(ctx: Ctx, id: string, label: string, answer: string
   return result;
 }
 
-export function answerGate(ctx: Ctx, id: string, answer: string): Result {
+export function answerGate(ctx: Ctx, id: string, answer: string, asked: string | null = null): Result {
   oneOf("answer", answer, ["yes", "no"]);
   const t = getTicket(ctx.db, id);
   if (!has(t.gate)) throw new DocketError(`${id} has no gate`);
+  const open = dids(ctx.db).ticket("gate", t.id);
+  if (asked !== null && asked !== open)
+    throw new DocketError(`${asked} was replaced: ${id} now asks ${open} ${t.gate}`);
   const at = nowIso(ctx.now);
   ctx.db
     .prepare(
