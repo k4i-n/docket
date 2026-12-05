@@ -5,37 +5,32 @@ import { bucketStarts, span } from "../src/horizon.ts";
 const TZ = "Asia/Tokyo";
 const now = new Date("2026-08-06T03:00:00Z");
 
-test("a day count starts that many days back and compares with the same length before it", () => {
+test("a day count starts that many days back", () => {
   assert.deepEqual(span("7d", now, TZ), {
     from: "2026-07-30T15:00:00.000Z",
     first: "2026-07-31",
-    previous: { from: "2026-07-23T15:00:00.000Z", to: "2026-07-30T15:00:00.000Z" },
     label: "in the last 7 days",
   });
 });
 
-test("this week starts on Monday and compares with the same days of last week", () => {
+test("this week starts on Monday", () => {
   assert.deepEqual(span("week", now, TZ), {
     from: "2026-08-02T15:00:00.000Z",
     first: "2026-08-03",
-    previous: { from: "2026-07-26T15:00:00.000Z", to: "2026-07-30T15:00:00.000Z" },
     label: "this week",
   });
 });
 
-test("this month compares with the same days of last month, capped at its length", () => {
-  assert.deepEqual(span("month", now, TZ).previous, {
-    from: "2026-06-30T15:00:00.000Z",
-    to: "2026-07-06T15:00:00.000Z",
-  });
-  assert.deepEqual(span("month", new Date("2026-03-31T03:00:00Z"), TZ).previous, {
-    from: "2026-01-31T15:00:00.000Z",
-    to: "2026-02-28T15:00:00.000Z",
+test("this month starts on the first", () => {
+  assert.deepEqual(span("month", now, TZ), {
+    from: "2026-07-31T15:00:00.000Z",
+    first: "2026-08-01",
+    label: "this month",
   });
 });
 
-test("all time covers everything and has nothing to compare with", () => {
-  assert.deepEqual(span("all", now, TZ), { from: "", first: null, previous: null, label: "all time" });
+test("all time covers everything", () => {
+  assert.deepEqual(span("all", now, TZ), { from: "", first: null, label: "all time" });
 });
 
 test("buckets are days up to a month, then weeks from Monday, then months", () => {

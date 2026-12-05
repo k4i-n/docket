@@ -5,7 +5,6 @@ export const HORIZONS = ["week", "month", "all"];
 export type Span = {
   from: string;
   first: string | null;
-  previous: { from: string; to: string } | null;
   label: string;
 };
 
@@ -23,38 +22,18 @@ function daysBetween(first: string, last: string): number {
 export function span(horizon: string, now: Date, timezone: string): Span {
   const day = today(now, timezone);
   const at = (d: string) => startOfDayIso(d, timezone);
-  if (horizon === "all") return { from: "", first: null, previous: null, label: "all time" };
+  if (horizon === "all") return { from: "", first: null, label: "all time" };
   if (horizon === "week") {
     const first = shiftDate(day, -weekday(day));
-    const elapsed = weekday(day) + 1;
-    const before = shiftDate(first, -7);
-    return {
-      from: at(first),
-      first,
-      previous: { from: at(before), to: at(shiftDate(before, elapsed)) },
-      label: "this week",
-    };
+    return { from: at(first), first, label: "this week" };
   }
   if (horizon === "month") {
     const first = `${day.slice(0, 8)}01`;
-    const start = new Date(`${first}T00:00:00Z`);
-    const before = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() - 1, 1)).toISOString().slice(0, 10);
-    const elapsed = Math.min(Number(day.slice(8)), daysBetween(before, shiftDate(first, -1)));
-    return {
-      from: at(first),
-      first,
-      previous: { from: at(before), to: at(shiftDate(before, elapsed)) },
-      label: "this month",
-    };
+    return { from: at(first), first, label: "this month" };
   }
   const n = Number.parseInt(horizon, 10);
   const first = shiftDate(day, 1 - n);
-  return {
-    from: at(first),
-    first,
-    previous: { from: at(shiftDate(first, -n)), to: at(first) },
-    label: `in the last ${n} days`,
-  };
+  return { from: at(first), first, label: `in the last ${n} days` };
 }
 
 export function bucketStarts(first: string, last: string): { starts: string[]; label: (d: string) => string } {

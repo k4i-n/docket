@@ -52,7 +52,6 @@ import {
   isDate,
   nowIso,
   nowTs,
-  shiftDate,
   sinceDate,
   startOfDayIso,
   today,
@@ -1757,22 +1756,11 @@ const NEED_TONE: Record<string, string> = {
   decide: "amber",
 };
 
-function periodDays(ctx: Ctx): { first: string; last: string; before: { first: string; last: string } | null } {
+function periodDays(ctx: Ctx): { first: string; last: string } {
   const c = ctx.config;
   const last = today(ctx.now, c.timezone);
-  const period = span(c.horizon, ctx.now, c.timezone);
-  const first = period.first ?? firstHandled(ctx, last);
-  const local = (iso: string) => today(new Date(iso), c.timezone);
-  const before =
-    period.previous === null
-      ? null
-      : { first: local(period.previous.from), last: shiftDate(local(period.previous.to), -1) };
-  return { first, last, before };
-}
-
-function points(change: number): string {
-  if (change === 0) return "";
-  return `<span class="delta ${change > 0 ? "up" : "down"}" title="vs previous period">${change > 0 ? "↑" : "↓"} ${Math.abs(change)} pts</span>`;
+  const first = span(c.horizon, ctx.now, c.timezone).first ?? firstHandled(ctx, last);
+  return { first, last };
 }
 
 function stat(label: string, value: number): string {
@@ -1780,10 +1768,9 @@ function stat(label: string, value: number): string {
 }
 
 function performancePanel(ctx: Ctx): string {
-  const { first, last, before } = periodDays(ctx);
+  const { first, last } = periodDays(ctx);
   const t = throughput(ctx, first, last);
   const rate = cleared(t);
-  const previous = before === null ? null : cleared(throughput(ctx, before.first, before.last));
   const shown = t.days.map((d, i) => {
     const start = i === 0 ? t.start : (t.days[i - 1]?.open ?? 0);
     const came = start + d.in;
@@ -1802,7 +1789,7 @@ function performancePanel(ctx: Ctx): string {
   });
   const sum = (f: (d: (typeof t.days)[number]) => number) => t.days.reduce((n, d) => n + f(d), 0);
   const work = sum((d) => Object.values(d.counts).reduce((n, v) => n + v, 0));
-  const hero = `<div class="hero-row"><span class="hero">${rate === null ? "–" : `${rate}%`}</span><span class="hero-sub">cleared</span>${rate === null || previous === null ? "" : points(rate - previous)}</div>`;
+  const hero = `<div class="hero-row"><span class="hero">${rate === null ? "–" : `${rate}%`}</span><span class="hero-sub">cleared</span></div>`;
   const stats = `<div class="perf-stats">${stat(
     "Arrived",
     sum((d) => d.in),
