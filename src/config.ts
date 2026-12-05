@@ -217,7 +217,7 @@ export const DEFAULTS: Config = {
   slackGroupChannels: [],
   slackWatchChannels: [],
   slackWorkspaces: [],
-  horizon: "14d",
+  horizon: "week",
   autoBackup: true,
   backupEvery: "1d",
   backupDir: "",

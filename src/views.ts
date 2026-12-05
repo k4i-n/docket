@@ -874,9 +874,6 @@ function rangeControl(c: Config): string {
     "horizon",
     c.horizon,
     [
-      ["7d", "7d"],
-      ["14d", "14d"],
-      ["30d", "30d"],
       ["week", "Week"],
       ["month", "Month"],
       ["all", "All"],

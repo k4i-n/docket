@@ -1,6 +1,6 @@
 import { shiftDate, startOfDayIso, today } from "./util.ts";
 
-export const HORIZONS = ["7d", "14d", "30d", "week", "month", "all"];
+export const HORIZONS = ["week", "month", "all"];
 
 export type Span = {
   from: string;
