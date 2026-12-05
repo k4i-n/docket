@@ -625,7 +625,7 @@ export function serve(options: ServeOptions): Promise<Server> {
           const item = Number(q.get("item") ?? "");
           const asks = url.searchParams.get("panel");
           const panel =
-            asks === "settings" || asks === "log" || asks === "performance"
+            asks === "settings" || asks === "log"
               ? asks
               : url.searchParams.has("day") || url.searchParams.get("tab") === "log"
                 ? "log"

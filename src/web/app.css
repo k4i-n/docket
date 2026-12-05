@@ -2856,22 +2856,13 @@ button.stack-part.on {
   font-weight: 600;
 }
 
-/* performance panel */
-.drawer-pop {
-  top: 62px;
-  right: 16px;
-  bottom: auto;
-  width: min(var(--drawer, 50vw), calc(100vw - 32px));
-  border: 1px solid var(--line);
-  border-radius: 10px;
-}
-.drawer-pop .drawer-body {
-  padding: 14px 16px 12px;
-  overflow: visible;
-}
+/* performance, at the top of the Log */
 .perf {
   display: grid;
   gap: 14px;
+  margin-bottom: 18px;
+  padding: 4px 0 18px;
+  border-bottom: 1px solid var(--line);
 }
 .perf-head {
   display: flex;

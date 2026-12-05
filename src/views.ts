@@ -255,7 +255,6 @@ const ICON: Record<string, string> = {
   copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>',
   issue: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="1.5"/>',
   link: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
-  chart: '<path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="m19 9-5 5-4-4-3 3"/>',
   log: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
   unlink:
     '<path d="m18.8 12.3 1.7-1.7a5 5 0 0 0-7.1-7.1l-1.7 1.7"/><path d="m5.2 11.7-1.7 1.7a5 5 0 0 0 7.1 7.1l1.7-1.7"/><path d="M8 2v3"/><path d="M2 8h3"/><path d="M16 19v3"/><path d="M19 16h3"/>',
@@ -1411,18 +1410,16 @@ function searchBox(scoped: boolean): string {
   return `<div class="search${scoped ? " scoped" : ""}" role="search"><input type="search" data-search-box placeholder="Search" aria-label="Search" autocomplete="off" spellcheck="false">${scope}<div class="search-pop" role="listbox" hidden></div></div>`;
 }
 
-const PANEL_ICON: Record<Panel, string> = { performance: "chart", log: "log", settings: "gear" };
-
 function header(ctx: Ctx, live: Live, needCount = 0, home: Home | null = null): string {
   const panelLink = (panel: Panel, label: string, cls: string) => {
     const on = home?.panel === panel;
-    return `<a class="${cls}${on ? " on" : ""}" href="${esc(panelHref(home, on ? null : panel))}" title="${label}" aria-label="${label}" aria-pressed="${on}">${svg(PANEL_ICON[panel])}</a>`;
+    return `<a class="${cls}${on ? " on" : ""}" href="${esc(panelHref(home, on ? null : panel))}" title="${label}" aria-label="${label}" aria-pressed="${on}">${svg(panel === "log" ? "log" : "gear")}</a>`;
   };
   return `<header class="top">
 <a class="brand" href="/"><span class="logo">${svg("logo")}</span>${BRAND}${needCount > 0 ? `<span class="count hot" title="needs you">${needCount}</span>` : ""}</a>
 <div class="sources"></div>
 ${searchBox(true)}
-<div class="top-tools">${syncControl(ctx, live)}${panelLink("performance", "Performance", "gear")}${panelLink("log", "Log", "gear log-btn")}${panelLink("settings", "Settings", "gear")}</div>
+<div class="top-tools">${syncControl(ctx, live)}${panelLink("log", "Log", "gear log-btn")}${panelLink("settings", "Settings", "gear")}</div>
 </header>`;
 }
 
@@ -1612,7 +1609,7 @@ ${head}
 <main class="draft-view"><ul class="rows needs-list">${draftRow(ctx, d, true)}</ul></main>`;
 }
 
-export type Panel = "performance" | "log" | "settings";
+export type Panel = "log" | "settings";
 export type Home = {
   tab: string;
   ticket: string | null;
@@ -1745,7 +1742,7 @@ function logPanel(ctx: Ctx, asked: string | null, tab: string): string {
     events.length === 0
       ? `<p class="empty">Nothing logged ${shown === now ? "today" : `on ${esc(shown)}`}</p>`
       : `<ul class="rows events log-list" data-keep-scroll data-key="log">${events.map((e) => eventRow(ctx, e, true, MAX_LOG_LINE, tab)).join("")}</ul>`;
-  return head + rows;
+  return performancePanel(ctx) + head + rows;
 }
 
 function pickTicket(ctx: Ctx, home: Home, rows: Need[], tickets: Ticket[]): string | null {
@@ -1883,13 +1880,11 @@ export function indexBody(ctx: Ctx, live: Live, home: Home, settings: () => stri
 <div class="splitter" role="separator" aria-orientation="vertical" aria-label="Resize the list" aria-valuemin="20" aria-valuemax="60" aria-valuenow="${ctx.config.listWidth}" tabindex="0" data-splitter></div>
 <section class="pane pane-ticket" aria-label="Ticket"><button type="button" class="pane-back" data-pane-back>${svg("left")} Back</button>${right}</section>
 </main>${
-    home.panel === "performance"
-      ? `<aside class="drawer drawer-pop" data-drawer="performance" aria-label="Performance"><div class="drawer-body">${performancePanel(ctx)}</div></aside>`
-      : home.panel === "log"
-        ? drawer({ ...home, tab }, "Log", logPanel(ctx, home.day, tab))
-        : home.panel === "settings"
-          ? drawer({ ...home, tab }, "Settings", settings())
-          : ""
+    home.panel === "log"
+      ? drawer({ ...home, tab }, "Log", logPanel(ctx, home.day, tab))
+      : home.panel === "settings"
+        ? drawer({ ...home, tab }, "Settings", settings())
+        : ""
   }`;
 }
 
