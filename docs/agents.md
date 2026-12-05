@@ -8,7 +8,7 @@ Put this in the instructions of an agent that uses docket:
 
 ```
 docket keeps the engineer's tickets, steps, drafts, waits and items from sources. Use it through the docket CLI; docket help lists the commands.
-Cold start: docket plate (everything open, by group, in one read); one ticket: docket ticket <id> (done steps fold into one line; --all lists them).
+Cold start: docket plate (everything open, by group, in one read); docket plate --open (only what needs processing) and docket plate --new (only what changed since your last look) are cheaper; docket plate --all adds later rows and every Unplaced item; one ticket: docket ticket <id> (done steps fold into one line; --all lists them).
 Act on a row by the id plate shows: docket done | later | drop | reopen | start <row> (item 1913, wait 13, ENG-42#3, ENG-42/<draft label>). Each answers with the row's new line; doing it twice changes nothing. drop takes --why.
 During work: docket log <id> "<what changed>" (--ref links a PR, thread or doc; --kind decision|reading); steps are what is next, in order: docket step add <id> "<title>" (--after, --date), docket done <id>#<n> marks one; docket set <id> status "<where it stands>" (a trigger, rule or wait included), and gate (a decision waiting on the human, as a question ending in "?"; gate "" clears it; a standing rule such as "go per deploy" is not a gate: it shows as a plain Rule line and asks nothing); a step dated with --date shows on the plate that day, for a meeting or reminder with no other row.
 Waiting on someone: docket wait <id> <who> <url> --ping-after 1d; it shows under Due when the ping is due.
@@ -33,7 +33,7 @@ The repository is a Claude Code plugin: session hooks and two skills.
 
 Allow the CLI in Claude Code's permissions with `Bash(docket:*)`.
 
-The plugin's hooks show every Claude Code session what is on the plate, without a command: at session start a one-line count (`docket plate: 4 need you, 2 new. docket plate has the rest.`) with the rows new since the last look by any session, and before each prompt the rows new or changed since that session's last look and your dashboard clicks since then (nothing when nothing moved, or when docket is not running). Each session keeps its own look. The same from a shell: `docket plate --as <session id>`.
+The plugin's hooks show every Claude Code session what is on the plate, without a command: at session start a one-line count (`docket plate: 4 need you, 2 new. docket plate has the rest.`) with the rows new since the last look by any session, and before each prompt the rows new or changed since that session's last look and your dashboard clicks since then (nothing when nothing moved, or when docket is not running). Each session keeps its own look. The same from a shell: `docket plate --new --as <session id>`, or the whole plate with `docket plate --as <session id>`.
 
 A Stop and SubagentStop hook (`docket record-gate --hook`) blocks a session that ran a command matching `recordActions` (by default `git push`, `gh pr create|merge|comment|review|close|edit` and `gh issue create|comment|close|edit`) and wrote nothing to docket after it (`docket log`, `set`, `ticket-new`, `step add|edit`, `draft`, `note-save`, `wait`, `ask`, `attach`, `item put`, `done` or `match`), listing the last commands and asking it to log or link them and mark the ticket's step done or add the next step. It checks that a docket write came after the action, not that it was the right one, and it fires once per stop. Heredoc bodies are ignored, but other quoted text is not.
 

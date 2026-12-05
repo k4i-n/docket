@@ -9,7 +9,7 @@ docket fetches GitHub, Linear, Slack and script sources by itself every few minu
 
 ## 1. Context
 
-Run `docket sources`. Its first line names the sources docket fetches itself: never read those. It also lists each source's cursor, open tickets, unsent drafts, drafts sent with wording pending, open waits, "to judge" (the engineer's own sent messages docket fetched) and Unplaced: items that no ticket id, thread or `recurring` rule placed, each with why.
+Run `docket sources`. Its first line names the sources docket fetches itself: never read those. It also lists each source's cursor, open tickets, unsent drafts, drafts sent with wording pending, open waits, "to judge" (the engineer's own sent messages docket fetched) and Unplaced: items that need the engineer and that no ticket id, thread or `recurring` rule placed, open ones first, then those handled within the horizon, each with why (the same set as the dashboard's Unplaced tab and `docket plate --all`).
 
 ## 2. Judge the sent messages
 
@@ -33,7 +33,7 @@ Each Unplaced item gets one decision, or none when unsure:
 |---|---|
 | Clearly belongs to an open ticket | `docket attach <n> <ticket>` |
 | Asks the engineer for new work that no open ticket covers | `docket ticket-new <id> "<title>"`, then `docket attach <n> <id>` |
-| Needs no one (`0 need you` in its heading) and is clearly not the engineer's | `docket drop "item <n>" --why "<a few words>"` |
+| Already handled (its line ends in `closed`) and no open ticket covers it | nothing; it leaves the list after the horizon |
 
 Never drop an item that needs the engineer: whether it needs them is docket's rule, not yours. Items that recur (alerts from one channel, review requests, admin mail) belong to a recurring ticket through a `recurring` rule; say so in the finish line instead of attaching them one by one. `docket item <n>` reads one item in full (its text, author, drafts and replies) when the title is not enough; never read the database.
 
