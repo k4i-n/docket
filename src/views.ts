@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { AwayState } from "./away.ts";
 import type { Backup, BackupState } from "./backup.ts";
-import { bar, lines, percent, ring, type Segment, stack, type TipLine } from "./charts.ts";
+import { bar, combo, percent, ring, type Segment, stack, type TipLine } from "./charts.ts";
 import { asks, byOrder, type Ctx, draftHref, getDraft, letters, openTickets, recentlyDone } from "./commands.ts";
 import {
   type Config,
@@ -1799,6 +1799,11 @@ function points(change: number): string {
   return `<span class="delta ${change > 0 ? "up" : "down"}" title="vs previous period">${change > 0 ? "↑" : "↓"} ${Math.abs(change)} pts</span>`;
 }
 
+function stat(label: string, value: string | number, tone = ""): string {
+  const dot = tone === "" ? "" : `<i class="tip-dot tone-${tone}"></i>`;
+  return `<span class="perf-stat"><span class="perf-stat-n">${value}</span><span class="perf-stat-l">${dot}${esc(label)}</span></span>`;
+}
+
 function performancePanel(ctx: Ctx): string {
   const { first, last, before } = periodDays(ctx);
   const t = throughput(ctx, first, last);
@@ -1808,22 +1813,30 @@ function performancePanel(ctx: Ctx): string {
     const start = i === 0 ? t.start : (t.days[i - 1]?.open ?? 0);
     const came = start + d.in;
     const pct = came === 0 ? 100 : Math.min(100, Math.round((d.out / came) * 100));
-    const done: TipLine[] = HANDLED.filter((k) => (d.counts[k.key] ?? 0) > 0).map((k) => ({
-      tone: k.tone,
-      label: k.label,
-      value: String(d.counts[k.key]),
-    }));
+    const kinds = HANDLED.filter((k) => (d.counts[k.key] ?? 0) > 0);
     const tip: TipLine[] = [
       { tone: "accent", label: "Cleared", value: came === 0 ? "–" : `${pct}%` },
-      { tone: "orange", label: "Arrived", value: String(d.in) },
-      { tone: "green", label: "Handled", value: String(d.out) },
-      { tone: "grey", label: "Open", value: String(d.open) },
-      ...(done.length === 0 ? [] : [null, ...done]),
+      { tone: "", label: "Arrived", value: String(d.in) },
+      { tone: "", label: "Handled", value: String(d.out) },
+      { tone: "", label: "Open", value: String(d.open) },
+      ...(kinds.length === 0 ? [] : [null]),
+      ...kinds.map((k) => ({ tone: k.tone, label: k.label, value: String(d.counts[k.key]) })),
     ];
-    return { label: d.label, values: [pct], tip };
+    const bars = HANDLED.map((k) => ({ tone: k.tone, n: d.counts[k.key] ?? 0 }));
+    return { label: d.label, rate: pct, bars, tip };
   });
+  const sum = (f: (d: (typeof t.days)[number]) => number) => t.days.reduce((n, d) => n + f(d), 0);
+  const work = sum((d) => Object.values(d.counts).reduce((n, v) => n + v, 0));
   const hero = `<div class="hero-row"><span class="hero">${rate === null ? "–" : `${rate}%`}</span><span class="hero-sub">cleared</span>${rate === null || previous === null ? "" : points(rate - previous)}</div>`;
-  return `<div class="perf"><div class="perf-head">${hero}${rangeControl(ctx.config)}</div>${lines(shown, ["accent"], "today", 100)}</div>`;
+  const stats = `<div class="perf-stats">${stat(
+    "Arrived",
+    sum((d) => d.in),
+  )}${stat(
+    "Handled",
+    sum((d) => d.out),
+  )}${stat("Open now", t.days.at(-1)?.open ?? t.start)}${stat("Open at start", t.start)}${stat("Work done", work)}</div>`;
+  const key = `<div class="perf-key">${stat("Cleared %", "", "accent")}${HANDLED.map((k) => stat(k.label, "", k.tone)).join("")}</div>`;
+  return `<div class="perf"><div class="perf-head">${hero}${rangeControl(ctx.config)}</div>${stats}${combo(shown, "accent")}${key}</div>`;
 }
 
 export function indexBody(ctx: Ctx, live: Live, home: Home, settings: () => string = () => ""): string {

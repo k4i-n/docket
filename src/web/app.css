@@ -2581,32 +2581,6 @@ kbd {
   border-color: color-mix(in srgb, var(--accent) 35%, transparent);
   background: color-mix(in srgb, var(--accent) 9%, transparent);
 }
-.area {
-  margin-top: auto;
-}
-.area .plot {
-  position: relative;
-  height: 64px;
-}
-.area .plot svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-}
-.area .hits {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  display: flex;
-}
-.area .hits > span {
-  position: relative;
-  flex: 1;
-}
-.area .hits > span:hover {
-  background: linear-gradient(var(--line), var(--line)) center / 1px 100% no-repeat;
-}
 .hero-row {
   display: flex;
   align-items: baseline;
@@ -2616,46 +2590,12 @@ kbd {
   color: var(--muted);
   font-size: 12px;
 }
-.area .axis {
-  display: flex;
-  justify-content: space-between;
-  margin-top: 4px;
-  color: var(--muted);
-  font-size: 11px;
-}
 
 .sync-btn:disabled svg {
   animation: spin 0.9s linear infinite;
 }
 .sync-menu .menu-pop {
   min-width: 140px;
-}
-
-.lines polyline {
-  fill: none;
-  stroke: var(--tone);
-  stroke-width: 2;
-  stroke-linejoin: round;
-}
-.lines .shade {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(color-mix(in srgb, var(--tone) 40%, transparent), transparent);
-  pointer-events: none;
-}
-.lines .hits > span > i {
-  display: none;
-  position: absolute;
-  left: 50%;
-  width: 7px;
-  height: 7px;
-  margin: -3.5px 0 0 -3.5px;
-  border-radius: 50%;
-  background: var(--tone);
-  box-shadow: 0 0 0 2px var(--panel);
-}
-.lines .hits > span:hover > i {
-  display: block;
 }
 
 .seg button.has-icon {
@@ -2952,12 +2892,9 @@ button.stack-part.on {
 .perf .delta {
   margin-left: 0;
 }
-.perf .area .plot {
-  height: 140px;
-}
-.area .tip {
+.combo .tip {
   position: absolute;
-  top: calc(100% + 6px);
+  top: 0;
   z-index: 5;
   display: none;
   min-width: 150px;
@@ -2969,13 +2906,13 @@ button.stack-part.on {
   font-size: 12px;
   pointer-events: none;
 }
-.area .tip-right {
-  left: 50%;
+.combo .tip-right {
+  left: calc(50% + 10px);
 }
-.area .tip-left {
-  right: 50%;
+.combo .tip-left {
+  right: calc(50% + 10px);
 }
-.area .hits > span:hover > .tip {
+.combo-hit:hover > .tip {
   display: grid;
   gap: 3px;
 }
@@ -3008,4 +2945,141 @@ button.stack-part.on {
   height: 1px;
   margin: 2px 0;
   background: var(--line);
+}
+.perf-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 26px;
+}
+.perf-stat {
+  display: grid;
+  gap: 2px;
+}
+.perf-stat-n {
+  font-size: 18px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.perf-stat-l {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.perf-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+.perf-key .perf-stat-n {
+  display: none;
+}
+.combo {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) 30px;
+  grid-template-rows: 200px auto;
+  column-gap: 6px;
+  margin-top: 8px;
+}
+.combo-y {
+  position: relative;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.combo-tick {
+  position: absolute;
+  transform: translateY(50%);
+  line-height: 1;
+}
+.combo-left .combo-tick {
+  right: 0;
+}
+.combo-right .combo-tick {
+  left: 0;
+}
+.combo-plot {
+  position: relative;
+}
+.combo-grid {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 0;
+  border-top: 1px dashed var(--line);
+}
+.combo-cols,
+.combo-hits {
+  position: absolute;
+  inset: 0;
+  display: flex;
+}
+.combo-slot {
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+.combo-col {
+  display: flex;
+  flex-direction: column-reverse;
+  width: min(60%, 28px);
+  overflow: hidden;
+  border-radius: 3px 3px 0 0;
+  opacity: 0.5;
+}
+.combo-part {
+  flex-basis: 0;
+  background: var(--tone);
+}
+.combo-line {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.combo-line polyline {
+  fill: none;
+  stroke: var(--tone);
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+}
+.combo-hit {
+  position: relative;
+  flex: 1;
+}
+.combo-hit:hover {
+  background: linear-gradient(var(--line), var(--line)) center / 1px 100% no-repeat;
+}
+.combo-dot {
+  position: absolute;
+  left: 50%;
+  display: none;
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--panel);
+  border-radius: 50%;
+  background: var(--tone);
+  transform: translate(-50%, -50%);
+}
+.combo-hit:hover > .combo-dot {
+  display: block;
+}
+.combo-x {
+  grid-column: 2;
+  display: flex;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.combo-xl {
+  flex: 1;
+  text-align: center;
+  white-space: nowrap;
+}
+.tip-dot.is-blank {
+  visibility: hidden;
 }
