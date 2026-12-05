@@ -33,7 +33,7 @@ import { type FileEntry, fileHref, insideFolder, listFiles, separator, show, siz
 import { groupTickets, isGrouped, type TicketGroup } from "./groups.ts";
 import { span } from "./horizon.ts";
 import { type IntervalKey, intervalText, KEEP_RANGE, ladder, minutes } from "./intervals.ts";
-import { folds, KIND_NAME, queued, replies, unplacedWhy } from "./items.ts";
+import { folds, KIND_NAME, queued, replies, unplacedItems, unplacedWhy } from "./items.ts";
 import { esc, renderLine, renderMarkdown } from "./markdown.ts";
 import { cleared, firstHandled, HANDLED, throughput } from "./overview.ts";
 import type { Phone } from "./phones.ts";
@@ -1194,15 +1194,6 @@ function unplacedTab(ctx: Ctx, items: ItemRow[]): string {
     .map((n) => listRow(ctx, "unplaced", n, pinned.has(n.key), false))
     .join("");
   return `<ul class="rows needs-list">${rows}</ul>`;
-}
-
-function unplacedItems(ctx: Ctx): ItemRow[] {
-  const { from } = span(ctx.config.horizon, ctx.now, ctx.config.timezone);
-  return all<ItemRow>(
-    ctx.db,
-    "SELECT * FROM item WHERE ticket_id IS NULL AND needs_me = 1 AND ignored IS NULL AND (closed_at IS NULL OR closed_at >= ?) ORDER BY closed_at IS NOT NULL, coalesce(closed_at, first_seen) DESC",
-    from,
-  );
 }
 
 function dayLabel(date: string): string {

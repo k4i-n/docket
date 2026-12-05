@@ -1,6 +1,6 @@
 import type { Ctx, Result } from "./commands.ts";
 import { all, type DraftRow, draftOwner, type ItemRow, one, type Ticket, type WaitRow } from "./db.ts";
-import { itemLine, KIND_NAME, UNPLACED_HINT, unplacedWhy } from "./items.ts";
+import { itemLine, KIND_NAME, UNPLACED_HINT, unplacedItems, unplacedWhy } from "./items.ts";
 import { sources as sourceList } from "./sources.ts";
 import { cut, nowTs } from "./util.ts";
 
@@ -41,17 +41,13 @@ export function syncContext(ctx: Ctx): Result {
     "SELECT * FROM draft WHERE status NOT IN ('draft', 'dropped') AND sent_text IS NULL ORDER BY ticket_id, label",
   );
   const waits = all<WaitRow>(ctx.db, "SELECT * FROM wait WHERE closed_at IS NULL ORDER BY asked_at, id");
-  const loose = all<ItemRow>(
-    ctx.db,
-    `SELECT * FROM item WHERE closed_at IS NULL AND ignored IS NULL AND ticket_id IS NULL AND detached = 0
-       AND coalesce(state, '') <> 'sent' ORDER BY needs_me DESC, changed_at DESC, id DESC`,
-  );
+  const loose = unplacedItems(ctx);
   const kinds = [...new Set(loose.map((i) => i.kind))]
     .map((kind) => {
       const mine = loose.filter((i) => i.kind === kind);
-      return { kind, items: mine, need: mine.filter((i) => i.needs_me === 1).length };
+      return { kind, items: mine, open: mine.filter((i) => i.closed_at === null).length };
     })
-    .sort((a, b) => b.need - a.need || b.items.length - a.items.length || a.kind.localeCompare(b.kind));
+    .sort((a, b) => b.open - a.open || b.items.length - a.items.length || a.kind.localeCompare(b.kind));
 
   const scripts = all<{ name: string }>(ctx.db, "SELECT name FROM script_source ORDER BY name").map((r) => r.name);
   const on = Object.keys(ctx.config.fetch).filter((k) => ctx.config.fetch[k] === true);
@@ -99,7 +95,7 @@ export function syncContext(ctx: Ctx): Result {
     ...(kinds.length === 0 ? section("unplaced", []) : [`unplaced, each: ${UNPLACED_HINT}`]),
     ...kinds.flatMap((k) =>
       section(
-        `unplaced ${KIND_NAME[k.kind] ?? k.kind} (${k.items.length}, ${k.need} need you)`,
+        `unplaced ${KIND_NAME[k.kind] ?? k.kind} (${k.items.length}, ${k.open} open)`,
         k.items.map((i) => `${itemLine(i)} | why: ${unplacedWhy(ctx, i)}`),
       ),
     ),

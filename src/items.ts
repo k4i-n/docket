@@ -2,6 +2,7 @@ import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import type { Ctx, Result } from "./commands.ts";
 import { type Config, type GithubQueryKey, githubQuery, MAX_ASK, REVIEW_ASK, repoTerms } from "./config.ts";
 import { all, type DraftRow, draftOwner, getTicket, type ItemRow, one, type ReplyRow, transaction } from "./db.ts";
+import { span } from "./horizon.ts";
 import { recurringTicket } from "./recurring.ts";
 import { SOURCE_NAME } from "./sources.ts";
 import { cut, DocketError, githubName, githubRef, laterTime, linkKind, linkSource, nowIso, nowTs } from "./util.ts";
@@ -134,6 +135,17 @@ function event(ctx: Ctx, ticketId: string, text: string, ref: string): void {
 export const UNPLACED = "unplaced";
 export const UNPLACED_HINT = "attach to a ticket, ticket_new then attach, or drop with why (not mine)";
 const THREAD_KINDS = ["thread", "message", "mail"];
+
+export function unplacedItems(ctx: Ctx): ItemRow[] {
+  const { from } = span(ctx.config.horizon, ctx.now, ctx.config.timezone);
+  return all<ItemRow>(
+    ctx.db,
+    `SELECT * FROM item WHERE ticket_id IS NULL AND needs_me = 1 AND ignored IS NULL AND detached = 0
+       AND (closed_at IS NULL OR closed_at >= ?)
+     ORDER BY closed_at IS NOT NULL, coalesce(closed_at, first_seen) DESC, id DESC`,
+    from,
+  );
+}
 
 export function unplacedWhy(ctx: Ctx, i: Pick<ItemRow, "kind" | "title" | "url" | "ref">): string {
   const pattern = new RegExp(ctx.config.ticketIdPattern, "gi");
