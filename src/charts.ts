@@ -24,6 +24,10 @@ export function bar(pct: number): string {
   return `<span class="bar"><span style="width:${pct}%"></span></span>`;
 }
 
+function slice(s: Slice, arc: string): string {
+  return s.href === undefined ? arc : `<a href="${esc(s.href)}">${arc}</a>`;
+}
+
 export function donut(slices: Slice[], total: number, size: number, stroke: number): string {
   const c = size / 2;
   const r = round((size - stroke) / 2);
@@ -36,7 +40,7 @@ export function donut(slices: Slice[], total: number, size: number, stroke: numb
       const len = (s.value / sum) * 100;
       const arc = `<circle class="slice tone-${s.tone}" cx="${c}" cy="${c}" r="${r}" pathLength="100" stroke-dasharray="${round(Math.max(len - gap, 0.5))} 100" stroke-dashoffset="${round(-at)}" transform="rotate(-90 ${c} ${c})"><title>${esc(`${s.label} ${s.value}`)}</title></circle>`;
       at += len;
-      return arc;
+      return slice(s, arc);
     })
     .join("");
   return `<div class="donut${sum === 0 ? " is-empty" : ""}" style="width:${size}px;height:${size}px"><svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" stroke-width="${stroke}" aria-hidden="true"><circle class="track" cx="${c}" cy="${c}" r="${r}"/>${arcs}</svg><span class="donut-n">${total}</span></div>`;
@@ -55,7 +59,7 @@ export function legend(slices: Slice[]): string {
 
 export type Point = { label: string; values: number[]; tip: string };
 
-export function lines(points: Point[], tones: string[], end: string): string {
+export function lines(points: Point[], tones: string[], end: string, dash = -1): string {
   const max = Math.max(1, ...points.flatMap((p) => p.values));
   const step = points.length > 1 ? 100 / (points.length - 1) : 100;
   const y = (n: number) => round(100 - (5 + (n / max) * 85));
@@ -70,7 +74,9 @@ export function lines(points: Point[], tones: string[], end: string): string {
     .map((t, k) => {
       const edge = coords(k).map(([x, v]) => `${x}% ${v}%`);
       const area = [...edge, "100% 100%", "0% 100%"].join(",");
-      return edge.length === 0 ? "" : `<i class="shade tone-${t}" style="clip-path:polygon(${area})"></i>`;
+      return edge.length === 0 || k === dash
+        ? ""
+        : `<i class="shade tone-${t}" style="clip-path:polygon(${area})"></i>`;
     })
     .join("");
   const polylines = tones
@@ -78,7 +84,7 @@ export function lines(points: Point[], tones: string[], end: string): string {
       const path = coords(k)
         .map(([x, v]) => `${x},${v}`)
         .join(" ");
-      return `<polyline class="tone-${t}" points="${path}" vector-effect="non-scaling-stroke"/>`;
+      return `<polyline class="tone-${t}${k === dash ? " dash" : ""}" points="${path}" vector-effect="non-scaling-stroke"/>`;
     })
     .join("");
   const pad = points.length === 1 ? 0 : round(-step / 2);
