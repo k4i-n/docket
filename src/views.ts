@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { AwayState } from "./away.ts";
 import type { Backup, BackupState } from "./backup.ts";
-import { bar, donut, legend, lines, percent, ring, type Slice } from "./charts.ts";
+import { bar, donut, lines, percent, ring, type Slice } from "./charts.ts";
 import { asks, byOrder, type Ctx, draftHref, getDraft, letters, openTickets, recentlyDone } from "./commands.ts";
 import {
   type Config,
@@ -35,7 +35,7 @@ import { span } from "./horizon.ts";
 import { type IntervalKey, intervalText, KEEP_RANGE, ladder, minutes } from "./intervals.ts";
 import { folds, KIND_NAME, queued, replies, unplacedWhy } from "./items.ts";
 import { esc, renderLine, renderMarkdown } from "./markdown.ts";
-import { firstHandled, flow, HANDLED, handled, handledCount, stale } from "./overview.ts";
+import { cleared, firstHandled, HANDLED, stuck, throughput } from "./overview.ts";
 import type { Phone } from "./phones.ts";
 import { pins } from "./pins.ts";
 import { buildPlate, NEED_GROUPS, nextUp, GROUPS as PLATE_GROUPS, type PlateRow } from "./plate.ts";
@@ -866,13 +866,6 @@ function progressView(done: number, total: number, big: boolean): string {
       ? `<span class="frac">–</span>`
       : `<span class="pct">${pct}%</span><span class="chip tone-grey steps-n">${done}/${total}</span>`;
   return `<span class="t-progress${big ? " big" : ""}${complete ? " complete" : ""}">${graphic}<span class="p-text">${text}</span></span>`;
-}
-
-function delta(now: number, before: number): string {
-  if (before === 0 || now === before) return "";
-  const change = Math.round(((now - before) / before) * 100);
-  const up = change > 0;
-  return `<span class="delta ${up ? "up" : "down"}" title="vs previous ${before}">${up ? "↑" : "↓"} ${Math.abs(change)}%</span>`;
 }
 
 function rangeControl(c: Config): string {
@@ -1776,22 +1769,19 @@ const NEED_TONE: Record<string, string> = {
   decide: "amber",
 };
 
-function needsTile(ctx: Ctx): string {
+function nowTile(ctx: Ctx): string {
   const p = buildPlate(ctx, { agent: null });
   const rows = p.rows.filter((r) => NEED_GROUPS.includes(r.group));
-  const fresh = rows.filter((r) => r.since >= startOfToday(ctx)).length;
   const slices: Slice[] = PLATE_GROUPS.filter((g) => NEED_GROUPS.includes(g.key)).map((g) => ({
     label: g.label,
     value: rows.filter((r) => r.group === g.key).length,
     tone: NEED_TONE[g.key] ?? "grey",
     href: "/?tab=inbox",
   }));
-  const oldest = rows.toSorted((a, b) => a.since.localeCompare(b.since))[0];
-  const note =
-    oldest === undefined
-      ? ""
-      : `<a class="tile-note" href="${esc(homeHref("inbox", { ticket: oldest.ticket, row: oldest.key }))}">oldest ${esc(ago(ctx, oldest.since))} · ${esc(cut(oldest.text, 160))}</a>`;
-  return `<div class="tile"><div class="tile-head"><span class="tile-title">Inbox</span>${fresh > 0 ? `<span class="delta new">+${fresh} today</span>` : ""}</div><div class="donut-row">${donut(slices, p.need, 96, 12)}${legend(slices)}</div>${note}</div>`;
+  const day = today(ctx.now, ctx.config.timezone);
+  const t = throughput(ctx, day, day).days[0];
+  const moves = `<div class="now-moves"><span class="now-in">+${t?.in ?? 0} in</span><span class="now-out">−${t?.out ?? 0} out</span><span>today</span></div>`;
+  return `<div class="tile tile-now"><div class="tile-head"><span class="tile-title">Now</span></div><div class="donut-row">${donut(slices, p.need, 112, 12)}</div>${moves}</div>`;
 }
 
 function periodDays(ctx: Ctx): { first: string; last: string; before: { first: string; last: string } | null } {
@@ -1807,55 +1797,57 @@ function periodDays(ctx: Ctx): { first: string; last: string; before: { first: s
   return { first, last, before };
 }
 
-function flowTile(ctx: Ctx, first: string, last: string): string {
-  const points = flow(ctx, first, last);
-  const got = points.reduce((n, p) => n + p.in, 0);
-  const gone = points.reduce((n, p) => n + p.out, 0);
-  const shown = points.map((p) => ({
-    label: p.label,
-    values: [p.in, p.out],
-    tip: `${p.label} · arrived ${p.in} · cleared ${p.out}`,
-  }));
-  const key = `<ul class="legend"><li><i class="tone-orange"></i><span>Arrived</span><b>${got}</b></li><li><i class="tone-green"></i><span>Cleared</span><b>${gone}</b></li></ul>`;
-  return `<div class="tile"><div class="tile-head"><span class="tile-title">Throughput</span></div>${key}${lines(shown, ["orange", "green"], "today")}</div>`;
+function handledText(counts: Record<string, number>): string {
+  return HANDLED.filter((k) => (counts[k.key] ?? 0) > 0)
+    .map((k) => `${k.label} ${counts[k.key]}`)
+    .join(", ");
 }
+
+function points(change: number): string {
+  if (change === 0) return "";
+  return `<span class="delta ${change > 0 ? "up" : "down"}" title="vs previous period">${change > 0 ? "↑" : "↓"} ${Math.abs(change)} pts</span>`;
+}
+
+function throughputTile(ctx: Ctx, first: string, last: string, before: { first: string; last: string } | null): string {
+  const t = throughput(ctx, first, last);
+  const rate = cleared(t);
+  const previous = before === null ? null : cleared(throughput(ctx, before.first, before.last));
+  const handledN = t.days.reduce((n, d) => n + d.out, 0);
+  const shown = t.days.map((d) => {
+    const done = handledText(d.counts);
+    const tip = [d.label, `arrived ${d.in}`, `handled ${d.out}`, `open ${d.open}`, ...(done === "" ? [] : [done])].join(
+      " · ",
+    );
+    return { label: d.label, values: [d.in, d.out, d.open], tip };
+  });
+  const key = `<ul class="legend"><li><i class="tone-orange"></i><span>Arrived</span></li><li><i class="tone-green"></i><span>Handled</span></li><li><i class="tone-grey dash"></i><span>Open</span></li></ul>`;
+  const hero = `<div class="hero-row"><span class="hero">${rate === null ? "–" : `${rate}%`}</span><span class="hero-sub">cleared · ${handledN} handled · ${t.start} open at start</span></div>`;
+  return `<div class="tile tile-wide"><div class="tile-head"><span class="tile-title">Throughput</span>${rate === null || previous === null ? "" : points(rate - previous)}</div>${hero}${key}${lines(shown, ["orange", "green", "grey"], "today", 2)}</div>`;
+}
+
+const STUCK_SHOWN = 6;
 
 function staleTile(ctx: Ctx): string {
-  const rows = stale(ctx);
-  const total = rows.reduce((n, r) => n + r.n, 0);
+  const rows = stuck(ctx);
   const items = rows
-    .map((r) => {
-      const body = `<span class="stale-label">${esc(r.label)}</span><b>${r.n}</b>`;
-      const tip = r.names.length === 0 ? "" : ` title="${esc(r.names.join("\n"))}"`;
-      return r.n === 0 || r.href === null
-        ? `<li class="${r.n === 0 ? "is-zero" : ""}"${tip}>${body}</li>`
-        : `<li${tip}><a href="${esc(r.href)}">${body}</a></li>`;
-    })
+    .slice(0, STUCK_SHOWN)
+    .map(
+      (r) =>
+        `<li><a href="/t/${encodeURIComponent(r.id)}"><span class="st-top"><span class="st-id">${esc(r.id)}</span><span class="st-title">${esc(r.title)}</span><span class="st-days">${r.days}d</span></span><span class="st-why">${esc(r.why)}</span></a></li>`,
+    )
     .join("");
-  return `<div class="tile"><div class="tile-head"><span class="tile-title">Stale</span></div><div class="hero${total === 0 ? " is-clear" : ""}">${total}</div><ul class="stale-list">${items}</ul></div>`;
-}
-
-function handledTile(ctx: Ctx, first: string, last: string, before: { first: string; last: string } | null): string {
-  const buckets = handled(ctx, first, last);
-  const totals = HANDLED.map((k) => ({ ...k, n: buckets.reduce((n, b) => n + (b.counts[k.key] ?? 0), 0) }));
-  const total = totals.reduce((n, k) => n + k.n, 0);
-  const previous = before === null ? 0 : handledCount(ctx, before.first, before.last);
-  const busy = buckets
-    .map((b) => ({ b, parts: HANDLED.filter((k) => (b.counts[k.key] ?? 0) > 0) }))
-    .filter(({ parts }) => parts.length > 0);
-  const points = busy.map(({ b, parts }) => {
-    const n = parts.reduce((sum, k) => sum + (b.counts[k.key] ?? 0), 0);
-    const detail = parts.map((k) => `${k.label} ${b.counts[k.key]}`);
-    return { label: b.label, values: [n], tip: [b.label, `All ${n}`, ...detail].join(" · ") };
-  });
-  const end = busy.at(-1)?.b === buckets.at(-1) ? "today" : (busy.at(-1)?.b.label ?? "today");
-  const slices: Slice[] = totals.toReversed().map((k) => ({ label: k.label, value: k.n, tone: k.tone }));
-  return `<div class="tile"><div class="tile-head"><span class="tile-title">Handled</span>${delta(total, previous)}</div><div class="hero">${total}</div>${legend(slices)}${lines(points, ["accent"], end)}</div>`;
+  const rest = rows.slice(STUCK_SHOWN);
+  const more =
+    rest.length === 0
+      ? ""
+      : `<li class="st-more" title="${esc(rest.map((r) => `${r.id} ${r.title} · ${r.days}d`).join("\n"))}">+${rest.length} more</li>`;
+  const body = rows.length === 0 ? `<div class="hero is-clear">0</div>` : `<ul class="stuck-list">${items}${more}</ul>`;
+  return `<div class="tile tile-wide"><div class="tile-head"><span class="tile-title">Stale</span>${rows.length === 0 ? "" : `<span class="delta">${rows.length}</span>`}</div>${body}</div>`;
 }
 
 function overviewSection(ctx: Ctx): string {
   const { first, last, before } = periodDays(ctx);
-  const tiles = needsTile(ctx) + staleTile(ctx) + flowTile(ctx, first, last) + handledTile(ctx, first, last, before);
+  const tiles = nowTile(ctx) + throughputTile(ctx, first, last, before) + staleTile(ctx);
   return `<section class="overview"><div class="sec-head">${heading("Overview")}${rangeControl(ctx.config)}</div><div class="tiles">${tiles}</div></section>`;
 }
 
