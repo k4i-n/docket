@@ -67,7 +67,6 @@ export type SyncState = {
 export type Live = {
   sync: SyncState;
   agent: SyncState;
-  agentNext: string | null;
   agentBusy: boolean;
   sources: { name: string; running: boolean }[];
 };
@@ -1303,37 +1302,16 @@ function backupState(ctx: Ctx): BackupState | null {
 
 const WORST: ChipState[] = ["bad", "warn", "ok", "idle"];
 
-function sourceHealth(ctx: Ctx, name: string, running: boolean): { state: ChipState; text: string } {
-  const s = one<SourceRow>(ctx.db, "SELECT * FROM source WHERE name = ?", name);
-  const state = sourceState(ctx, s, running);
-  const at = s === undefined ? "not synced yet" : `synced ${agoText(ctx, s.last_sync)}`;
-  const problem = s?.last_error ?? s?.warning ?? null;
-  return { state, text: `${sourceLabel(name)}: ${running ? "syncing" : problem === null ? at : `${at}, ${problem}`}` };
-}
-
-function agentLine(ctx: Ctx, live: Live): { state: ChipState; text: string } {
-  const a = live.agent;
-  const at = a.at === null ? "not run yet" : `${a.status === "running" ? "started" : "last run"} ${agoText(ctx, a.at)}`;
-  const auto = ctx.config.autoSync ? `auto sync every ${ctx.config.syncEvery}` : "auto sync off";
-  const next = live.agentNext === null ? "" : `, next ${when(ctx, live.agentNext)}`;
-  const failed = a.status === "failed" ? `, ${a.detail ?? "failed"}` : "";
-  return {
-    state: live.agentBusy ? "busy" : AGENT_STATE[a.status],
-    text: `Agent: ${at}${failed}, ${auto}${next}`,
-  };
-}
-
-function syncLook(ctx: Ctx, live: Live): { state: ChipState; lines: string[] } {
-  const backup = backupState(ctx)?.error ?? null;
-  const parts = [
-    ...live.sources.map((s) => sourceHealth(ctx, s.name, s.running)),
-    agentLine(ctx, live),
-    ...(backup === null ? [] : [{ state: "bad" as const, text: `Backup: ${backup}` }]),
-  ];
-  const states = new Set(parts.map((p) => p.state));
-  const busy = live.sync.status === "running" || states.has("busy");
-  const state = busy ? "busy" : (WORST.find((w) => states.has(w)) ?? "idle");
-  return { state, lines: parts.map((p) => p.text) };
+function syncState(ctx: Ctx, live: Live): ChipState {
+  const states = new Set<ChipState>([
+    ...live.sources.map((s) =>
+      sourceState(ctx, one<SourceRow>(ctx.db, "SELECT * FROM source WHERE name = ?", s.name), s.running),
+    ),
+    live.agentBusy ? "busy" : AGENT_STATE[live.agent.status],
+    ...(backupState(ctx)?.error ? ["bad" as const] : []),
+  ]);
+  if (live.sync.status === "running" || states.has("busy")) return "busy";
+  return WORST.find((w) => states.has(w)) ?? "idle";
 }
 
 function failure(key: string, since: string, title: string, error: string, menu: string[]): Need {
@@ -1393,8 +1371,7 @@ function syncControl(ctx: Ctx, live: Live): string {
   const sync = live.sync;
   const running = sync.status === "running";
   const failed = sync.status === "failed";
-  const look = syncLook(ctx, live);
-  const state = failed ? "bad" : look.state;
+  const state = failed ? "bad" : syncState(ctx, live);
   const title = running ? "Syncing" : "Sync sources";
   const started = running && sync.at ? ` data-started="${esc(sync.at)}"` : "";
   const off = running ? " disabled" : "";

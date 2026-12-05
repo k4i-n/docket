@@ -398,11 +398,9 @@ export function serve(options: ServeOptions): Promise<Server> {
   }
 
   function live(c: Ctx): Live {
-    const due = agentDue(c);
     return {
       sync,
       agent,
-      agentNext: due === null ? null : new Date(due).toISOString(),
       agentBusy: sync.status === "running" && syncWhat !== "sources",
       sources: runner.enabled(c).map((f) => ({ name: f.name, running: runner.state(f.name).running })),
     };
