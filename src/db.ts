@@ -116,7 +116,7 @@ export type ItemRow = {
   reminded_at: string | null;
   auto: string | null;
 };
-const FINISHED_STATES = ["merged", "closed", "done"];
+export const FINISHED_STATES = ["merged", "closed", "done"];
 const ASKING_KINDS = ["message", "thread", "review_request", "mail", "alert"];
 const quoted = (list: string[]) => list.map((v) => `'${v}'`).join(", ");
 

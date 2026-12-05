@@ -1,7 +1,17 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import type { Ctx, Result } from "./commands.ts";
 import { type Config, type GithubQueryKey, githubQuery, MAX_ASK, REVIEW_ASK, repoTerms } from "./config.ts";
-import { all, type DraftRow, draftOwner, getTicket, type ItemRow, one, type ReplyRow, transaction } from "./db.ts";
+import {
+  all,
+  type DraftRow,
+  draftOwner,
+  FINISHED_STATES,
+  getTicket,
+  type ItemRow,
+  one,
+  type ReplyRow,
+  transaction,
+} from "./db.ts";
 import { span } from "./horizon.ts";
 import { recurringTicket } from "./recurring.ts";
 import { SOURCE_NAME } from "./sources.ts";
@@ -442,10 +452,13 @@ function writeItem(ctx: Ctx, given: ItemInput, withEvents: boolean): Upsert {
   if (fields.every((f) => next[f] === existing[f])) return "unchanged";
   const stateChanged = next.state !== existing.state;
   const ignored = existing.ignored ?? (repoExcluded(ctx.config, { ...existing, ...next }) ? "repo" : null);
-  const reopen = ignored === null && (stateChanged || (next.needs_me === 1 && existing.needs_me === 0));
+  const needsAgain = next.needs_me === 1 && existing.needs_me === 0;
+  const isReview = next.kind === "review_request";
+  const requestedAgain = needsAgain || (next.needs_me === 1 && FINISHED_STATES.includes(existing.state ?? ""));
+  const reopen = ignored === null && (isReview ? requestedAgain : stateChanged || needsAgain);
   const closedAt = reopen ? null : ignored === null ? existing.closed_at : (existing.closed_at ?? at);
   const snoozedUntil = reopen ? null : existing.snoozed_until;
-  const askAgain = reopen && next.kind === "review_request";
+  const askAgain = reopen && isReview;
   const ask = askAgain ? REVIEW_ASK : existing.ask;
   const reviewAsk = askAgain ? 1 : existing.review_ask;
   const askAnswer = askAgain ? null : existing.ask_answer;

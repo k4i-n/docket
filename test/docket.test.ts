@@ -601,7 +601,7 @@ describe("items", () => {
     assert.equal(await itemsOf("--needs-me"), "no items");
     stdin = JSON.stringify({ source: "github", kind: "review_request", url: review, state: "merged" });
     assert.equal(await ok("item", "put", "--stdin"), "items: 0 new, 1 changed, 0 unchanged");
-    assert.match(await itemsOf("--ticket", "ENG-7"), /^#3 .* \| merged \| ENG-7 \|/);
+    assert.match(await itemsOf("--all", "--ticket", "ENG-7"), /^#3 .* \| merged \| ENG-7 \| .* \| closed$/);
     assert.match(await eventsOf("ENG-7", "-n", "1"), /Review request ENG-7: cap exports: open → merged$/);
 
     await ok("later", "item alert-991", "--for", "2h");
@@ -1586,6 +1586,19 @@ describe("review question", () => {
     stdin = JSON.stringify({ source: "github", kind: "review_request", url, state: "open", needs_me: true, ...extra });
     return ok("item", "put", "--stdin");
   };
+
+  test("a No stays through state changes; only a new request asks again", async () => {
+    await imported();
+    const pr = "https://github.com/acme/web/pull/150";
+    await put(pr);
+    await act("item_answer", { key: pr, answer: "no" });
+    await put(pr, { state: "commented" });
+    assert.match(await itemsOf("--all"), /pull\/150 \| ask: Review this\? no \| closed$/m);
+    await put(pr, { state: "done", needs_me: false });
+    assert.match(await itemsOf("--all"), /pull\/150 \| ask: Review this\? no \| closed$/m);
+    await put(pr);
+    assert.match(await itemsOf("--needs-me"), /pull\/150 \| ask: Review this\? \(no answer yet\)$/m);
+  });
 
   test("a fetch never overwrites an agent's question or the human's answer", async () => {
     await imported();
