@@ -4,7 +4,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { DEFAULTS, REVIEW_ASK, WORKSPACE } from "./config.ts";
 import { DocketError, nowIso, nowTs } from "./util.ts";
 
-export const SCHEMA_VERSION = "44";
+export const SCHEMA_VERSION = "45";
 
 export type Ticket = {
   id: string;
@@ -222,6 +222,55 @@ const FILE = `CREATE TABLE file(id INTEGER PRIMARY KEY, ticket_id TEXT NOT NULL,
   size INTEGER NOT NULL, modified TEXT NOT NULL, body TEXT NOT NULL, UNIQUE(ticket_id, path));
 ${ftsTable("file", "file_fts", "id", ["ticket_id", "path", "body"])}`;
 
+const DID_ROW_TABLES = ["item", "wait", "draft", "step", "note"] as const;
+const LIVE_GATE = "trim(coalesce(new.gate, '')) NOT IN ('', '-')";
+const GONE = "strftime('%Y-%m-%dT%H:%M:%fZ')";
+
+const DID_ROW_TRIGGERS = DID_ROW_TABLES.map(
+  (t) => `CREATE TRIGGER did_${t}_ai AFTER INSERT ON ${t} BEGIN
+  INSERT INTO did(kind, row) VALUES ('${t}', new.id);
+END;
+CREATE TRIGGER did_${t}_ad AFTER DELETE ON ${t} BEGIN
+  UPDATE did SET gone_at = ${GONE} WHERE kind = '${t}' AND row = old.id AND gone_at IS NULL;
+END;`,
+).join("\n");
+
+const DID_TABLE = `CREATE TABLE did(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, row INTEGER,
+  ticket TEXT, gone_at TEXT);
+CREATE UNIQUE INDEX did_row ON did(kind, row) WHERE row IS NOT NULL AND gone_at IS NULL;
+CREATE INDEX did_ticket ON did(ticket, kind) WHERE ticket IS NOT NULL;`;
+
+const DID_TRIGGERS = `${DID_ROW_TRIGGERS}
+CREATE TRIGGER did_ticket_ai AFTER INSERT ON ticket BEGIN
+  INSERT INTO did(kind, ticket) VALUES ('ticket', new.id);
+  INSERT INTO did(kind, ticket) SELECT 'gate', new.id WHERE ${LIVE_GATE};
+END;
+CREATE TRIGGER did_gate_au AFTER UPDATE OF gate ON ticket WHEN ${LIVE_GATE} AND new.gate IS NOT old.gate BEGIN
+  INSERT INTO did(kind, ticket) VALUES ('gate', new.id);
+END;
+CREATE TRIGGER did_ticket_au AFTER UPDATE OF id ON ticket WHEN new.id IS NOT old.id BEGIN
+  UPDATE did SET ticket = new.id WHERE ticket = old.id AND gone_at IS NULL;
+END;
+CREATE TRIGGER did_ticket_ad AFTER DELETE ON ticket BEGIN
+  UPDATE did SET gone_at = ${GONE} WHERE ticket = old.id AND gone_at IS NULL;
+END;`;
+
+const DID_MIGRATION = `${DID_TABLE}
+INSERT INTO did(id, kind, row) SELECT id, 'item', id FROM item ORDER BY id;
+INSERT INTO did(kind, row, ticket)
+SELECT kind, row, ticket FROM (
+  SELECT 'ticket' AS kind, NULL AS row, id AS ticket, coalesce(created_at, updated_at, '') AS at, rowid AS n FROM ticket
+  UNION ALL SELECT 'gate', NULL, id, coalesce(updated_at, created_at, ''), rowid FROM ticket
+    WHERE trim(coalesce(gate, '')) NOT IN ('', '-')
+  UNION ALL SELECT 'wait', id, NULL, asked_at, id FROM wait
+  UNION ALL SELECT 'draft', id, NULL, coalesce(created_at, updated_at, ''), id FROM draft
+  UNION ALL SELECT 'step', id, NULL, coalesce(created_at, ''), id FROM step
+  UNION ALL SELECT 'note', id, NULL, coalesce(created_at, updated_at, ''), id FROM note
+) ORDER BY at, kind <> 'ticket', kind <> 'gate', kind, n;
+${DID_TRIGGERS}`;
+
+export const NEXT_ITEM_ID = "(SELECT coalesce(max(seq), 0) + 1 FROM sqlite_sequence WHERE name = 'did')";
+
 const UNMIGRATED_COLUMNS = [
   ["wait", "pinged_at"],
   ["item", "snoozed_until"],
@@ -271,6 +320,8 @@ ${ftsTable("note", "note_fts", "id", ["ticket_id", "title", "body"])}
 ${ftsTable("event", "event_fts", "id", ["ticket_id", "text"])}
 ${ftsTable("draft", "draft_fts", "id", ["ticket_id", "label", "body", "sent_text"])}
 ${FILE}
+${DID_TABLE}
+${DID_TRIGGERS}
 INSERT INTO meta(key, value) VALUES ('schema_version', '${SCHEMA_VERSION}');
 `;
 
@@ -406,6 +457,10 @@ UPDATE config SET value = replace(value, ',mcp__plugin_docket_docket,', ',Bash(d
 DELETE FROM config WHERE key IN ('stateFields', 'sections', 'trackerSyncMarkers');`,
   },
   "43": { to: "44", sql: "DELETE FROM config WHERE key = 'progressStyle';" },
+  "44": {
+    to: "45",
+    sql: (db) => (one(db, "SELECT 1 FROM sqlite_master WHERE name = 'did'") === undefined ? DID_MIGRATION : ""),
+  },
 };
 
 function hasColumn(db: DatabaseSync, table: string, column: string): boolean {

@@ -1,0 +1,141 @@
+import type { DatabaseSync } from "node:sqlite";
+import { one } from "./db.ts";
+import { DocketError } from "./util.ts";
+
+export const DID_KINDS = ["ticket", "gate", "item", "wait", "draft", "step", "note"] as const;
+export type DidKind = (typeof DID_KINDS)[number];
+export type RowKind = Exclude<DidKind, "ticket" | "gate">;
+export type DidRow = { id: number; kind: DidKind; row: number | null; ticket: string | null; gone_at: string | null };
+
+export const DID_PATTERN = /^d#(\d+)$/i;
+
+export function isDid(given: string): boolean {
+  return DID_PATTERN.test(given.trim());
+}
+
+export function didText(id: number): string {
+  return `d#${id}`;
+}
+
+export function didRow(db: DatabaseSync, id: number): DidRow | undefined {
+  return one<DidRow>(db, "SELECT * FROM did WHERE id = ?", id);
+}
+
+export function findDid(db: DatabaseSync, given: string): DidRow {
+  const m = DID_PATTERN.exec(given.trim());
+  if (m === null) throw new DocketError(`${given} is not a d# id (d#2047)`);
+  const found = didRow(db, Number(m[1]));
+  if (found === undefined) throw new DocketError(`no d#${m[1]} (plate lists open rows by d#)`);
+  return found;
+}
+
+export function rowDid(db: DatabaseSync, kind: RowKind, row: number): number | null {
+  return (
+    one<{ id: number }>(db, "SELECT id FROM did WHERE kind = ? AND row = ? AND gone_at IS NULL", kind, row)?.id ?? null
+  );
+}
+
+export function ticketDid(db: DatabaseSync, kind: "ticket" | "gate", ticket: string): number | null {
+  return (
+    one<{ id: number }>(
+      db,
+      "SELECT max(id) AS id FROM did WHERE kind = ? AND ticket = ? AND gone_at IS NULL",
+      kind,
+      ticket,
+    )?.id ?? null
+  );
+}
+
+export type Dids = {
+  row: (kind: RowKind, row: number) => string;
+  ticket: (kind: "ticket" | "gate", ticket: string) => string;
+};
+
+export function dids(db: DatabaseSync): Dids {
+  const seen = new Map<string, number | null>();
+  const cached = (key: string, look: () => number | null): string => {
+    if (!seen.has(key)) seen.set(key, look());
+    const id = seen.get(key) ?? null;
+    return id === null ? "d#?" : didText(id);
+  };
+  return {
+    row: (kind, row) => cached(`${kind}:${row}`, () => rowDid(db, kind, row)),
+    ticket: (kind, ticket) => cached(`${kind}:${ticket}`, () => ticketDid(db, kind, ticket)),
+  };
+}
+
+type Args = Record<string, unknown>;
+const TICKET_ARGS = ["id", "ticket", "into"];
+const STEP_ARGS = ["n", "after"];
+
+function live(d: DidRow): DidRow {
+  if (d.gone_at !== null) throw new DocketError(`${didText(d.id)} is gone: its ${d.kind} was deleted`);
+  return d;
+}
+
+function stepOf(db: DatabaseSync, d: DidRow): { ticket_id: string; n: number } {
+  const s = one<{ ticket_id: string; n: number }>(db, "SELECT ticket_id, n FROM step WHERE id = ?", d.row ?? 0);
+  if (s === undefined) throw new DocketError(`${didText(d.id)} is gone: its step was deleted`);
+  return s;
+}
+
+function draftOf(db: DatabaseSync, d: DidRow): { owner: string; label: string } {
+  const dr = one<{ owner: string; label: string }>(
+    db,
+    "SELECT coalesce(ticket_id, item) AS owner, label FROM draft WHERE id = ?",
+    d.row ?? 0,
+  );
+  if (dr === undefined) throw new DocketError(`${didText(d.id)} is gone: its draft was deleted`);
+  return dr;
+}
+
+function rowTicket(db: DatabaseSync, d: DidRow): string | null {
+  if (d.ticket !== null) return d.ticket;
+  const table = d.kind === "item" ? "item" : d.kind;
+  return one<{ t: string | null }>(db, `SELECT ticket_id AS t FROM ${table} WHERE id = ?`, d.row ?? 0)?.t ?? null;
+}
+
+function ticketOf(db: DatabaseSync, d: DidRow, path: string, args: Args): string {
+  if (d.kind === "ticket") return d.ticket ?? "";
+  if (d.kind === "step" && (path.includes("{n}") || args.n !== undefined)) {
+    const s = stepOf(db, d);
+    if (isDid(String(args.n ?? ""))) args.n = s.n;
+    return s.ticket_id;
+  }
+  if (d.kind === "draft" && (path.includes("{label}") || args.label !== undefined)) {
+    const dr = draftOf(db, d);
+    if (isDid(String(args.label ?? ""))) args.label = dr.label;
+    return dr.owner;
+  }
+  const on = rowTicket(db, d);
+  throw new DocketError(
+    `${didText(d.id)} is a ${d.kind}${on === null ? "" : ` on ${on}`}: give a ticket id or a ticket's d#${on === null ? "" : ` (${on})`}`,
+  );
+}
+
+function stepNumber(db: DatabaseSync, given: string, ticket: unknown): number {
+  const d = live(findDid(db, given));
+  if (d.kind !== "step") throw new DocketError(`${didText(d.id)} is a ${d.kind}, not a step`);
+  const s = stepOf(db, d);
+  if (typeof ticket === "string" && ticket !== s.ticket_id)
+    throw new DocketError(`${didText(d.id)} is a step on ${s.ticket_id}, not on ${ticket}`);
+  return s.n;
+}
+
+export function resolveDids(db: DatabaseSync, path: string, args: Args): void {
+  for (const name of TICKET_ARGS) {
+    const value = args[name];
+    if (typeof value !== "string" || !isDid(value)) continue;
+    args[name] = ticketOf(db, live(findDid(db, value)), path, args);
+  }
+  for (const name of STEP_ARGS) {
+    const value = args[name];
+    if (typeof value === "string" && isDid(value)) args[name] = stepNumber(db, value, args.id);
+  }
+  const label = args.label;
+  if (typeof label === "string" && isDid(label)) {
+    const d = live(findDid(db, label));
+    if (d.kind !== "draft") throw new DocketError(`${didText(d.id)} is a ${d.kind}, not a draft`);
+    args.label = draftOf(db, d).label;
+  }
+}
