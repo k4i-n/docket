@@ -3018,8 +3018,8 @@ button.stack-part.on {
   flex-direction: column-reverse;
   width: min(60%, 28px);
   overflow: hidden;
-  border-radius: 3px 3px 0 0;
-  opacity: 0.5;
+  border-radius: 4px 4px 0 0;
+  opacity: 0.32;
 }
 .combo-part {
   flex-basis: 0;
@@ -3033,11 +3033,20 @@ button.stack-part.on {
   overflow: visible;
   pointer-events: none;
 }
-.combo-line polyline {
+.combo-line stop {
+  stop-color: var(--tone);
+  stop-opacity: 0.28;
+}
+.combo-line stop + stop {
+  stop-opacity: 0;
+}
+.combo-stroke {
   fill: none;
   stroke: var(--tone);
-  stroke-width: 2.5;
+  stroke-width: 3;
+  stroke-linecap: round;
   stroke-linejoin: round;
+  filter: drop-shadow(0 3px 4px color-mix(in srgb, var(--tone) 45%, transparent));
 }
 .combo-hit {
   position: relative;
@@ -3049,16 +3058,22 @@ button.stack-part.on {
 .combo-dot {
   position: absolute;
   left: 50%;
-  display: none;
-  width: 9px;
-  height: 9px;
-  border: 2px solid var(--panel);
+  width: 8px;
+  height: 8px;
+  border: 2px solid var(--tone);
   border-radius: 50%;
-  background: var(--tone);
+  background: var(--panel);
   transform: translate(-50%, -50%);
+  transition:
+    width 0.12s,
+    height 0.12s;
 }
 .combo-hit:hover > .combo-dot {
-  display: block;
+  width: 12px;
+  height: 12px;
+  background: var(--tone);
+  border-color: var(--panel);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--tone) 22%, transparent);
 }
 .combo-x {
   grid-column: 2;

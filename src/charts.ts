@@ -54,6 +54,39 @@ function tipBox(head: string, rows: TipLine[], side: string): string {
   return `<span class="tip tip-${side}"><span class="tip-head">${esc(head)}</span>${lines}</span>`;
 }
 
+function smooth(pts: [number, number][]): string {
+  const [x0, y0] = pts[0] ?? [0, 0];
+  if (pts.length < 2) return `M0,${y0} L100,${y0}`;
+  const slopes = pts.slice(1).map(([x, y], k) => (y - (pts[k]?.[1] ?? 0)) / (x - (pts[k]?.[0] ?? 0)));
+  const tangents = pts.map((_, k) => {
+    const before = slopes[k - 1];
+    const after = slopes[k];
+    if (before === undefined) return after ?? 0;
+    if (after === undefined) return before;
+    return before * after <= 0 ? 0 : (before + after) / 2;
+  });
+  slopes.forEach((m, k) => {
+    if (m === 0) {
+      tangents[k] = 0;
+      tangents[k + 1] = 0;
+      return;
+    }
+    const a = (tangents[k] ?? 0) / m;
+    const b = (tangents[k + 1] ?? 0) / m;
+    const h = a * a + b * b;
+    if (h <= 9) return;
+    const t = 3 / Math.sqrt(h);
+    tangents[k] = t * a * m;
+    tangents[k + 1] = t * b * m;
+  });
+  const curves = pts.slice(1).map(([x, y], k) => {
+    const [px, py] = pts[k] ?? [0, 0];
+    const d = (x - px) / 3;
+    return `C${round(px + d)},${round(py + (tangents[k] ?? 0) * d)} ${round(x - d)},${round(y - (tangents[k + 1] ?? 0) * d)} ${x},${y}`;
+  });
+  return `M${x0},${y0} ${curves.join(" ")}`;
+}
+
 function niceMax(n: number): number {
   if (n <= 0) return 1;
   const unit = 10 ** Math.floor(Math.log10(n));
@@ -75,7 +108,9 @@ export function combo(points: Point[], lineTone: string): string {
       return `<span class="combo-slot"><span class="combo-col" style="height:${round((total / top) * 100)}%">${parts}</span></span>`;
     })
     .join("");
-  const path = points.map((p, i) => `${x(i)},${y(p.rate)}`).join(" ");
+  const pts: [number, number][] = points.map((p, i) => [x(i), y(p.rate)]);
+  const curve = smooth(pts);
+  const area = `${curve} L${pts.at(-1)?.[0] ?? 100},100 L${pts[0]?.[0] ?? 0},100 Z`;
   const hits = points
     .map(
       (p, i) =>
@@ -94,5 +129,5 @@ export function combo(points: Point[], lineTone: string): string {
   const right = [top, top / 2, 0]
     .map((v, k) => `<span class="combo-tick" style="bottom:${100 - k * 50}%">${round(v)}</span>`)
     .join("");
-  return `<div class="combo"><div class="combo-y combo-left">${left}</div><div class="combo-plot">${grid}<div class="combo-cols">${cols}</div><svg class="combo-line" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polyline class="tone-${lineTone}" points="${path}" vector-effect="non-scaling-stroke"/></svg><div class="combo-hits">${hits}</div></div><div class="combo-y combo-right">${right}</div><div class="combo-x">${xs}</div></div>`;
+  return `<div class="combo"><div class="combo-y combo-left">${left}</div><div class="combo-plot">${grid}<div class="combo-cols">${cols}</div><svg class="combo-line tone-${lineTone}" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="combo-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0"/><stop offset="1"/></linearGradient></defs><path class="combo-area" d="${area}" fill="url(#combo-fill)"/><path class="combo-stroke" d="${curve}" vector-effect="non-scaling-stroke"/></svg><div class="combo-hits">${hits}</div></div><div class="combo-y combo-right">${right}</div><div class="combo-x">${xs}</div></div>`;
 }
