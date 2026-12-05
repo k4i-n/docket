@@ -501,7 +501,7 @@ export const ROUTES: Route[] = [
     name: "item",
     method: "GET",
     path: "/items/{key}",
-    run: (ctx, a) => items.show(ctx, str(a, "key")),
+    run: (ctx, a) => rows.show(ctx, str(a, "key")),
   },
   {
     name: "item_close",

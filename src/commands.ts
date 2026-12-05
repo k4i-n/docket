@@ -602,7 +602,10 @@ export function noteShow(ctx: Ctx, id: string, title: string): Result {
 }
 
 export function draftShow(ctx: Ctx, id: string, label: string): Result {
-  const draft = getDraft(ctx, id, label);
+  return draftText(ctx, getDraft(ctx, id, label));
+}
+
+export function draftText(ctx: Ctx, draft: DraftRow): Result {
   const comments = draftComments(ctx.db, draft.id);
   const review = [
     ...(draft.verdict === null ? [] : [`verdict: ${draft.verdict}`]),

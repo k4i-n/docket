@@ -1,7 +1,17 @@
 import type { Ctx, Result } from "./commands.ts";
 import * as commands from "./commands.ts";
 import { asks } from "./commands.ts";
-import { type DraftRow, draftOwner, getTicket, type ItemRow, one, type StepRow, type WaitRow } from "./db.ts";
+import {
+  all,
+  type DraftRow,
+  draftOwner,
+  getTicket,
+  type ItemRow,
+  type NoteRow,
+  one,
+  type StepRow,
+  type WaitRow,
+} from "./db.ts";
 import { type DidRow, dids, didText, findDid, goneError, isDid, ticketDid } from "./did.ts";
 import * as items from "./items.ts";
 import { findItem } from "./items.ts";
@@ -301,6 +311,101 @@ export function reopen(ctx: Ctx, raw: string): Result {
   else if (d.send_at !== null) commands.draftSendAt(ctx, owner, d.label, null);
   else return answer(ctx, raw, "already open");
   return answer(ctx, raw, "");
+}
+
+function at(ctx: Ctx, iso: string | null, label: string): string | null {
+  return iso === null ? null : `${label} ${nowTs(new Date(iso), ctx.config.timezone)}`;
+}
+
+function facts(parts: (string | null)[]): string[] {
+  const shownParts = parts.filter((p) => p !== null);
+  return shownParts.length === 0 ? [] : [shownParts.join(" · ")];
+}
+
+function rowDetail(ctx: Ctx, row: Row): { lines: string[]; json: unknown } {
+  if (row.kind === "step") {
+    const s = steps.getStep(ctx, row.ticket, row.n);
+    const place = steps.places(ctx.db, s.ticket_id);
+    const where = `step ${place.at.get(s.n) ?? "-"} of ${place.total}`;
+    const lines = [
+      ...facts([where, at(ctx, s.started_at, "started"), at(ctx, s.done_at, "done"), at(ctx, s.dropped_at, "dropped")]),
+      ...(s.evidence === null ? [] : [`evidence: ${s.evidence}`]),
+      ...(s.description === null ? [] : ["", s.description]),
+    ];
+    return { lines, json: s };
+  }
+  if (row.kind === "wait") {
+    const w = row.wait;
+    const lines = [
+      w.url,
+      ...facts([
+        at(ctx, w.asked_at, "asked"),
+        at(ctx, w.pinged_at, "pinged"),
+        at(ctx, w.ping_after, "ping"),
+        at(ctx, w.closed_at, "answered"),
+        at(ctx, w.dropped_at, "dropped"),
+      ]),
+    ];
+    return { lines, json: w };
+  }
+  if (row.kind === "draft") {
+    const d = row.draft;
+    const body = commands.draftText(ctx, d);
+    return {
+      lines: [
+        ...facts([d.item === null ? null : `on ${d.item}`, d.channel === null ? null : `to ${d.channel}`]),
+        "",
+        body.text,
+      ],
+      json: body.json,
+    };
+  }
+  if (row.kind === "gate") return { lines: [], json: { ticket: row.ticket, gate: getTicket(ctx.db, row.ticket).gate } };
+  return { lines: [], json: null };
+}
+
+function noteShow(ctx: Ctx, d: DidRow): Result {
+  const n = one<NoteRow>(ctx.db, "SELECT * FROM note WHERE id = ?", d.row ?? 0) as NoteRow;
+  const line = rowLine({ id: didText(d.id), ticket: n.ticket_id, text: `note "${n.title}"` });
+  return { text: [line, "", n.body].join("\n"), json: { did: didText(d.id), kind: "note", line, row: n } };
+}
+
+function openGate(ctx: Ctx, ticket: string): number | null {
+  return asks(getTicket(ctx.db, ticket).gate) ? ticketDid(ctx.db, "gate", ticket) : null;
+}
+
+function staleGate(ctx: Ctx, d: DidRow): Result {
+  const ticket = d.ticket ?? "";
+  const open = openGate(ctx, ticket);
+  const now = open === null ? "no open gate" : `the open gate is ${didText(open)}`;
+  const line = rowLine({ id: didText(d.id), ticket, text: `gate answered or replaced · ${now}` });
+  const answers = all<{ ts: string; text: string }>(
+    ctx.db,
+    `SELECT ts, text FROM event WHERE ticket_id = ? AND kind = 'decision' AND source = 'human'
+       AND (text LIKE 'Yes: %' OR text LIKE 'No: %') ORDER BY id DESC`,
+    ticket,
+  );
+  const lines =
+    answers.length === 0 ? [] : [`gate answers on ${ticket}:`, ...answers.map((e) => `  ${e.ts} ${e.text}`)];
+  return { text: [line, ...lines].join("\n"), json: { did: didText(d.id), kind: "gate", line, row: null, answers } };
+}
+
+export function show(ctx: Ctx, raw: string): Result {
+  const key = raw.trim();
+  if (!isDid(key)) return items.show(ctx, key);
+  const d = findDid(ctx.db, key);
+  if (d.kind === "item") return items.show(ctx, key);
+  if (d.gone_at !== null) throw goneError(ctx.db, d);
+  if (d.kind === "ticket") return commands.ticket(ctx, d.ticket ?? "", {});
+  if (d.kind === "note") return noteShow(ctx, d);
+  if (d.kind === "gate" && d.id !== openGate(ctx, d.ticket ?? "")) return staleGate(ctx, d);
+  const row = fromDid(ctx, d);
+  const line = describeRow(ctx, row);
+  const detail = rowDetail(ctx, row);
+  return {
+    text: [line, ...detail.lines].join("\n"),
+    json: { did: didText(d.id), kind: d.kind, line, row: detail.json },
+  };
 }
 
 export function start(ctx: Ctx, raw: string): Result {

@@ -143,6 +143,45 @@ describe("row ids", () => {
   });
 });
 
+describe("read by d#", () => {
+  const read = (key: string) => resolved("item", { key });
+
+  test("item reads every kind of row by its d#", async () => {
+    commands.set(ctx(), "ENG-1", "gate", "Ship it?");
+    commands.note(ctx(), "ENG-1", "plan", "the plan body", "detail");
+    steps.edit(ctx(), "ENG-1", "1", null, null, null, "only the sessions table");
+    assert.match(await read("d#1"), /^ENG-1 d#1 \| inprogress \| Sessions\n/);
+    assert.match(await read("d#2"), /^d#2 · github\/review_request · needs you · no ticket\nFix\n/);
+    assert.equal(
+      await read("d#3"),
+      `d#3  ENG-1  Mai · ping 10:00\n${THREAD}\nasked 2026-12-02 09:00 · ping 2026-12-02 10:00`,
+    );
+    assert.equal(await read("d#4"), "d#4  ENG-1  write the migration · open\nstep 1 of 1\n\nonly the sessions table");
+    assert.equal(await read("d#5"), 'd#5  ENG-1  "ask product" · not sent\nto #product\n\nCan we?');
+    assert.equal(await read("d#6"), `d#6  unplaced  "review" · not sent\non ${PR}\n\nLGTM`);
+    assert.equal(await read("d#7"), "d#7  ENG-1  Ship it?");
+    assert.equal(await read("d#8"), 'd#8  ENG-1  note "plan"\n\nthe plan body');
+  });
+
+  test("an answered gate's d# shows the ticket's gate answers; a deleted row and a merged ticket say so", async () => {
+    commands.set(ctx(), "ENG-1", "gate", "Ship it?");
+    commands.answerGate(ctx(), "ENG-1", "no");
+    assert.equal(
+      await read("d#7"),
+      "d#7  ENG-1  gate answered or replaced · no open gate\ngate answers on ENG-1:\n  2026-12-02 09:00 No: Ship it?",
+    );
+    commands.set(ctx(), "ENG-1", "gate", "Ship it today?");
+    assert.match(await read("d#7"), /the open gate is d#8\n/);
+    assert.equal(await read("d#8"), "d#8  ENG-1  Ship it today?");
+    commands.draftRemove(ctx(), "ENG-1", "ask product");
+    await assert.rejects(read("d#5"), /d#5 is gone: its draft was deleted/);
+    commands.ticketNew(ctx(), "ENG-2", "Other", "todo");
+    commands.mergeTicket(ctx(), "ENG-1", "ENG-2");
+    await assert.rejects(read("d#1"), /d#1 was ENG-1, now ENG-2/);
+    assert.match(await read("d#4"), /^d#4 {2}ENG-2 {2}write the migration/);
+  });
+});
+
 describe("search", () => {
   test("finds an item by its number in the url, by owner/repo#N and by its text, with the id the row actions take", () => {
     items.put(
