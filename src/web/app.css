@@ -2861,7 +2861,7 @@ button.stack-part.on {
   top: 62px;
   right: 16px;
   bottom: auto;
-  width: min(760px, calc(100vw - 32px));
+  width: min(var(--drawer, 50vw), calc(100vw - 32px));
   border: 1px solid var(--line);
   border-radius: 10px;
 }
