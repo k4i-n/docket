@@ -67,10 +67,26 @@ export function dids(db: DatabaseSync): Dids {
 type Args = Record<string, unknown>;
 const TICKET_ARGS = ["id", "ticket", "into"];
 const STEP_ARGS = ["n", "after"];
+const DRAFT_ARGS = ["label", "draft"];
 
-function live(d: DidRow): DidRow {
-  if (d.gone_at !== null) throw new DocketError(`${didText(d.id)} is gone: its ${d.kind} was deleted`);
+export function goneError(db: DatabaseSync, d: DidRow): DocketError {
+  const moved =
+    d.kind === "ticket" && d.ticket !== null
+      ? one<{ value: string }>(db, "SELECT value FROM meta WHERE key = ?", `moved-id:${d.ticket}`)?.value
+      : undefined;
+  if (moved !== undefined) return new DocketError(`${didText(d.id)} was ${d.ticket}, now ${moved}`);
+  return new DocketError(`${didText(d.id)} is gone: its ${d.kind} was deleted`);
+}
+
+export function findLiveDid(db: DatabaseSync, given: string): DidRow {
+  const d = findDid(db, given);
+  if (d.gone_at !== null) throw goneError(db, d);
   return d;
+}
+
+function sameOwner(a: string, b: string): boolean {
+  const plain = (v: string) => v.replace(/#.*$/, "").replace(/\/+$/, "").toLowerCase();
+  return plain(a) === plain(b);
 }
 
 function stepOf(db: DatabaseSync, d: DidRow): { ticket_id: string; n: number } {
@@ -114,7 +130,7 @@ function ticketOf(db: DatabaseSync, d: DidRow, path: string, args: Args): string
 }
 
 function stepNumber(db: DatabaseSync, given: string, ticket: unknown): number {
-  const d = live(findDid(db, given));
+  const d = findLiveDid(db, given);
   if (d.kind !== "step") throw new DocketError(`${didText(d.id)} is a ${d.kind}, not a step`);
   const s = stepOf(db, d);
   if (typeof ticket === "string" && ticket !== s.ticket_id)
@@ -126,16 +142,20 @@ export function resolveDids(db: DatabaseSync, path: string, args: Args): void {
   for (const name of TICKET_ARGS) {
     const value = args[name];
     if (typeof value !== "string" || !isDid(value)) continue;
-    args[name] = ticketOf(db, live(findDid(db, value)), path, args);
+    args[name] = ticketOf(db, findLiveDid(db, value), path, args);
   }
   for (const name of STEP_ARGS) {
     const value = args[name];
     if (typeof value === "string" && isDid(value)) args[name] = stepNumber(db, value, args.id);
   }
-  const label = args.label;
-  if (typeof label === "string" && isDid(label)) {
-    const d = live(findDid(db, label));
+  for (const name of DRAFT_ARGS) {
+    const value = args[name];
+    if (typeof value !== "string" || !isDid(value)) continue;
+    const d = findLiveDid(db, value);
     if (d.kind !== "draft") throw new DocketError(`${didText(d.id)} is a ${d.kind}, not a draft`);
-    args.label = draftOf(db, d).label;
+    const dr = draftOf(db, d);
+    if (typeof args.id === "string" && !sameOwner(args.id, dr.owner))
+      throw new DocketError(`${didText(d.id)} is a draft on ${dr.owner}, not on ${args.id}`);
+    args[name] = dr.label;
   }
 }

@@ -2,7 +2,7 @@ import type { Ctx, Result } from "./commands.ts";
 import * as commands from "./commands.ts";
 import { asks } from "./commands.ts";
 import { type DraftRow, draftOwner, getTicket, type ItemRow, one, type StepRow, type WaitRow } from "./db.ts";
-import { type DidRow, dids, didText, findDid, isDid, ticketDid } from "./did.ts";
+import { type DidRow, dids, didText, findDid, goneError, isDid, ticketDid } from "./did.ts";
 import * as items from "./items.ts";
 import { findItem } from "./items.ts";
 import { rowLine, shown } from "./plate.ts";
@@ -30,16 +30,6 @@ function ticketId(ctx: Ctx, id: string): string | null {
   return one<{ id: string }>(ctx.db, "SELECT id FROM ticket WHERE id = ? COLLATE NOCASE", id)?.id ?? null;
 }
 
-function gone(ctx: Ctx, d: DidRow): DocketError {
-  const moved =
-    d.ticket === null
-      ? undefined
-      : one<{ value: string }>(ctx.db, "SELECT value FROM meta WHERE key = ?", `moved-id:${d.ticket}`)?.value;
-  if (moved !== undefined && d.kind === "ticket")
-    return new DocketError(`${didText(d.id)} was ${d.ticket}, now ${moved}`);
-  return new DocketError(`${didText(d.id)} is gone: its ${d.kind} was deleted`);
-}
-
 function gateRow(ctx: Ctx, d: DidRow): Row {
   const t = getTicket(ctx.db, d.ticket ?? "");
   const open = asks(t.gate) ? ticketDid(ctx.db, "gate", t.id) : null;
@@ -49,7 +39,7 @@ function gateRow(ctx: Ctx, d: DidRow): Row {
 }
 
 function fromDid(ctx: Ctx, d: DidRow): Row {
-  if (d.gone_at !== null) throw gone(ctx, d);
+  if (d.gone_at !== null) throw goneError(ctx.db, d);
   const id = d.row ?? 0;
   if (d.kind === "ticket") return { kind: "ticket", ticket: d.ticket ?? "" };
   if (d.kind === "gate") return gateRow(ctx, d);

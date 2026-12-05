@@ -1,6 +1,6 @@
 import type { Ctx, Result } from "./commands.ts";
 import { all, getTicket, one, transaction, type WaitRow } from "./db.ts";
-import { didText, findDid, isDid, rowDid } from "./did.ts";
+import { didText, findLiveDid, isDid, rowDid } from "./did.ts";
 import { afterDuration, DocketError, laterTime, nowIso, nowTs } from "./util.ts";
 
 const MAX_WHO = 120;
@@ -13,7 +13,7 @@ function waitDid(ctx: Ctx, id: number): string {
 
 function waitKey(ctx: Ctx, key: string): string {
   if (!isDid(key)) return key;
-  const d = findDid(ctx.db, key);
+  const d = findLiveDid(ctx.db, key);
   if (d.kind !== "wait") throw new DocketError(`${didText(d.id)} is a ${d.kind}, not a wait`);
   return String(d.row);
 }

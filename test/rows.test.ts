@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, test } from "node:test";
-import { ROUTES } from "../src/api.ts";
+import { ROUTES, runRoute } from "../src/api.ts";
 import * as commands from "../src/commands.ts";
 import { loadConfig } from "../src/config.ts";
 import { all, openDb } from "../src/db.ts";
@@ -28,6 +28,12 @@ function route(name: string, args: Record<string, unknown>) {
   const r = ROUTES.find((x) => x.name === name);
   if (r === undefined) throw new Error(`no route ${name}`);
   return r.run(ctx(), args, {} as never);
+}
+
+async function resolved(name: string, args: Record<string, unknown>) {
+  const r = ROUTES.find((x) => x.name === name);
+  if (r === undefined) throw new Error(`no route ${name}`);
+  return (await runRoute(ctx(), r, args, {} as never, false)).text;
 }
 
 beforeEach(() => {
@@ -103,6 +109,24 @@ describe("row ids", () => {
     assert.throws(() => parseRow(ctx(), "d#6"), /d#6 is gone: its draft was deleted/);
     assert.equal(parseRow(ctx(), "d#7").kind, "draft");
     assert.equal(done(ctx(), "d#7", none).text, 'd#7  ENG-1  "tell qa" · posted, wording pending');
+  });
+
+  test("a d# argument names only its own row: another ticket's draft, a deleted wait and a merged ticket are refused", async () => {
+    commands.ticketNew(ctx(), "ENG-2", "Other", "todo");
+    commands.draft(ctx(), "ENG-2", "ask product", "Other?", null, null);
+    await assert.rejects(
+      resolved("draft_drop", { id: "ENG-1", label: "d#8" }),
+      /d#8 is a draft on ENG-2, not on ENG-1/,
+    );
+    assert.equal(plain("SELECT count(*) AS n FROM draft WHERE status = 'dropped'")[0]?.n, 0);
+    assert.match(await resolved("ticket", { id: "ENG-2", draft: "d#8" }), /Other\?/);
+    commands.mergeTicket(ctx(), "ENG-2", "ENG-1");
+    await assert.rejects(resolved("ticket", { id: "d#7" }), /d#7 was ENG-2, now ENG-1/);
+    commands.deleteTicket(ctx(), "ENG-1");
+    commands.ticketNew(ctx(), "ENG-3", "Third", "todo");
+    waits.wait(ctx(), "ENG-3", "Ana", THREAD, null);
+    assert.equal(plain("SELECT id FROM wait")[0]?.id, 1);
+    await assert.rejects(resolved("wait_close", { wait: "d#3" }), /d#3 is gone: its wait was deleted/);
   });
 
   test("a renamed ticket keeps its d#; a merged one names where it went", () => {
