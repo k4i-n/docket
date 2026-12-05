@@ -194,13 +194,9 @@ function readMark(ctx: Ctx, agent: string): Mark | null {
   return latest === undefined ? null : (JSON.parse(latest) as Mark);
 }
 
-function saveMark(ctx: Ctx, agent: string, rows: PlateRow[], partial: Mark | null): void {
+function saveMark(ctx: Ctx, agent: string, rows: Record<string, string>): void {
   const top = one<{ id: number | null }>(ctx.db, "SELECT max(id) AS id FROM event")?.id ?? 0;
-  const seen = Object.fromEntries(rows.map((r) => [r.key, print(r)]));
-  const mark: Mark =
-    partial === null
-      ? { at: nowIso(ctx.now), event: top, rows: seen }
-      : { at: partial.at, event: partial.event, rows: { ...partial.rows, ...seen } };
+  const mark: Mark = { at: nowIso(ctx.now), event: top, rows };
   const stale = new Date(ctx.now.getTime() - MARK_DAYS * 86_400_000).toISOString();
   ctx.db
     .prepare("INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
@@ -208,13 +204,13 @@ function saveMark(ctx: Ctx, agent: string, rows: PlateRow[], partial: Mark | nul
   ctx.db.prepare("DELETE FROM meta WHERE key LIKE 'plate:%' AND json_extract(value, '$.at') < ?").run(stale);
 }
 
-function print(r: Pick<PlateRow, "group" | "text">): string {
-  return createHash("sha1").update(`${r.group} ${r.text}`).digest("hex").slice(0, 10);
+function print(group: GroupKey, text: string): string {
+  return createHash("sha1").update(`${group} ${text}`).digest("hex").slice(0, 10);
 }
 
-function fresh(mark: Mark | null, r: Draft): boolean {
+function fresh(mark: Mark | null, r: Draft, printed: string): boolean {
   if (mark === null) return false;
-  if (mark.rows[r.key] !== print(r)) return true;
+  if (mark.rows[r.key] !== printed) return true;
   return r.kind === "item" && r.since > mark.at;
 }
 
@@ -276,6 +272,7 @@ export function buildPlate(ctx: Ctx, options: PlateOptions = {}): Plate {
   const unplaced = options.all ? unplacedItems(ctx) : [];
   const inUnplaced = new Set(unplaced.map((i) => i.id));
   const regrouped = new Map<string, boolean>();
+  const plainGroup = new Map<string, GroupKey>();
   const listedItems = new Set<string>();
   const listed = (i: ItemRow): DraftRow[] => {
     for (const key of [i.ref, i.url]) if (key !== null) listedItems.add(key);
@@ -304,9 +301,10 @@ export function buildPlate(ctx: Ctx, options: PlateOptions = {}): Plate {
   }
   for (const i of unplaced) {
     const extra = unplacedExtra(ctx, i, now);
-    const row = itemRow(ctx, d, i, "unplaced", i.closed_at === null ? listed(i) : [], extra);
+    const row = itemRow(ctx, d, i, "unplaced", extra === null ? listed(i) : [], extra);
     const base = itemGroup(i);
     regrouped.set(row.key, extra === null && base !== null && NEED_GROUPS.includes(base));
+    plainGroup.set(row.key, extra === null ? (base ?? "unplaced") : extra === "queued" ? "doing" : "unplaced");
     rows.push(i.closed_at === null ? row : { ...row, handled: true });
   }
 
@@ -463,21 +461,24 @@ export function buildPlate(ctx: Ctx, options: PlateOptions = {}): Plate {
   if (agent !== null && !AGENT.test(agent))
     throw new DocketError("agent must be a session id: letters, digits, . _ : -");
   const mark = agent === null ? null : readMark(ctx, agent);
-  const marked = rows.map((r) => ({ ...r, fresh: fresh(mark, r) }));
+  const printed = rows.map((r) => print(plainGroup.get(r.key) ?? r.group, r.text));
+  const marked = rows.map((r, n) => ({ ...r, fresh: fresh(mark, r, printed[n] ?? "") }));
   const fromYou =
     mark === null
       ? []
       : all<EventRow>(ctx.db, "SELECT * FROM event WHERE source = 'human' AND id > ? ORDER BY id", mark.event);
   const partial = options.all === true || options.open === true;
-  if (agent !== null && !(partial && mark === null))
-    saveMark(
-      ctx,
-      agent,
-      partial
-        ? marked.filter((r) => !regrouped.has(r.key) && (options.open !== true || NEED_GROUPS.includes(r.group)))
-        : marked,
-      partial ? mark : null,
-    );
+  if (agent !== null && !(partial && mark === null)) {
+    const seen: Record<string, string> = partial ? { ...mark?.rows } : {};
+    marked.forEach((r, n) => {
+      if (options.open === true && !NEED_GROUPS.includes(r.group)) {
+        if (r.fresh) delete seen[r.key];
+        return;
+      }
+      seen[r.key] = printed[n] ?? "";
+    });
+    saveMark(ctx, agent, seen);
+  }
 
   const handled = handledOn(ctx, day);
   const answered = handled.filter((h) => h.kind === "reply").length;

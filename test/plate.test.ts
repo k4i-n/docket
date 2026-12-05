@@ -287,6 +287,20 @@ describe("plate", () => {
     assert.match(plate(ctx(), { level: "new", agent: "s1" }).text, /^ {2}d#4 {2}ENG-1 {2}\(1\/2\) ship$/m);
     plate(ctx(), { level: "all", agent: "s1" });
     assert.equal(plate(ctx(), { level: "new", agent: "s1" }).text, "Nothing new since your last look.");
+    later(2);
+    item({ url: "https://acme.slack.com/archives/C1/p2", title: "just in" });
+    assert.match(plate(ctx(), { level: "open", agent: "s1" }).text, /d#5 {2}new {2}unplaced {2}just in/);
+    assert.equal(plate(ctx(), { level: "new", agent: "s1" }).text, "Nothing new since your last look.");
+    assert.doesNotMatch(plate(ctx(), { level: "all", agent: "s1" }).text, / new /);
+  });
+
+  test("all leaves a snoozed or queued Unplaced item's draft in Due and counts as the plain plate does", () => {
+    item({ url: "https://acme.slack.com/archives/C1/p1", title: "later one" });
+    commands.draft(ctx(), "https://acme.slack.com/archives/C1/p1", "reply", "on it", null, null);
+    items.snooze(ctx(), "d#1", "2d");
+    assert.deepEqual(ids("due"), ["d#2"]);
+    assert.deepEqual(ids("due", { all: true }), ["d#2"]);
+    assert.equal(buildPlate(ctx(), { all: true }).need, buildPlate(ctx()).need);
   });
 
   test("puts each open row in its group, with the id the row actions take", () => {
