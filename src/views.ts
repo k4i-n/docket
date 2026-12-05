@@ -1799,9 +1799,8 @@ function points(change: number): string {
   return `<span class="delta ${change > 0 ? "up" : "down"}" title="vs previous period">${change > 0 ? "↑" : "↓"} ${Math.abs(change)} pts</span>`;
 }
 
-function stat(label: string, value: string | number, tone = ""): string {
-  const dot = tone === "" ? "" : `<i class="tip-dot tone-${tone}"></i>`;
-  return `<span class="perf-stat"><span class="perf-stat-n">${value}</span><span class="perf-stat-l">${dot}${esc(label)}</span></span>`;
+function stat(label: string, value: number): string {
+  return `<span class="perf-stat"><span class="perf-stat-n">${value}</span><span class="perf-stat-l">${esc(label)}</span></span>`;
 }
 
 function performancePanel(ctx: Ctx): string {
@@ -1835,8 +1834,7 @@ function performancePanel(ctx: Ctx): string {
     "Handled",
     sum((d) => d.out),
   )}${stat("Open now", t.days.at(-1)?.open ?? t.start)}${stat("Open at start", t.start)}${stat("Work done", work)}</div>`;
-  const key = `<div class="perf-key">${stat("Cleared %", "", "accent")}${HANDLED.map((k) => stat(k.label, "", k.tone)).join("")}</div>`;
-  return `<div class="perf"><div class="perf-head">${hero}${rangeControl(ctx.config)}</div>${stats}${combo(shown, "accent")}${key}</div>`;
+  return `<div class="perf"><div class="perf-head">${hero}${rangeControl(ctx.config)}</div>${stats}${combo(shown, "accent")}</div>`;
 }
 
 export function indexBody(ctx: Ctx, live: Live, home: Home, settings: () => string = () => ""): string {

@@ -2967,14 +2967,6 @@ button.stack-part.on {
   color: var(--muted);
   font-size: 12px;
 }
-.perf-key {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 14px;
-}
-.perf-key .perf-stat-n {
-  display: none;
-}
 .combo {
   display: grid;
   grid-template-columns: 34px minmax(0, 1fr) 30px;
