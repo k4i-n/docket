@@ -22,6 +22,8 @@ const ctx = (): commands.Ctx => ({ db, config: loadConfig(db), now, files: join(
 const later = (minutes: number) => {
   now = new Date(now.getTime() + minutes * 60_000);
 };
+const looked = () =>
+  (plate(ctx()).json as { groups: { rows: { id: string; fresh: boolean }[] }[] }).groups.flatMap((g) => g.rows);
 const ids = (group: string, options: { all?: boolean } = {}) =>
   buildPlate(ctx(), options)
     .rows.filter((r) => r.group === group)
@@ -294,6 +296,28 @@ describe("plate", () => {
     assert.doesNotMatch(plate(ctx(), { level: "all", agent: "s1" }).text, / new /);
   });
 
+  test("new marks seen only the rows it prints; the rest stay new for the next look", () => {
+    ticket("ENG-1", "inprogress");
+    plate(ctx(), { agent: "s1" });
+    later(1);
+    for (let n = 1; n <= 10; n++) item({ url: `https://acme.slack.com/archives/C1/p${n}`, title: `m${n}` });
+    assert.match(plate(ctx(), { level: "new", agent: "s1" }).text, /\n {2}\(\+2 more\)$/);
+    assert.equal(plate(ctx(), { level: "new", agent: "s1" }).text.split("\n").length, 3);
+    assert.equal(plate(ctx(), { level: "new", agent: "s1" }).text, "Nothing new since your last look.");
+  });
+
+  test("rows only all lists stay seen across plain looks", () => {
+    item({ url: "https://acme.slack.com/archives/C1/p1", title: "snoozed one" });
+    item({ url: "https://acme.slack.com/archives/C1/p2", title: "handled one" });
+    items.snooze(ctx(), "d#1", "2d");
+    items.close(ctx(), ["d#2"]);
+    plate(ctx(), { agent: "s1" });
+    assert.doesNotMatch(plate(ctx(), { level: "all", agent: "s1" }).text, / new /);
+    plate(ctx(), { agent: "s1" });
+    plate(ctx(), { level: "new", agent: "s1" });
+    assert.doesNotMatch(plate(ctx(), { level: "all", agent: "s1" }).text, / new /);
+  });
+
   test("all leaves a snoozed or queued Unplaced item's draft in Due and counts as the plain plate does", () => {
     item({ url: "https://acme.slack.com/archives/C1/p1", title: "later one" });
     commands.draft(ctx(), "https://acme.slack.com/archives/C1/p1", "reply", "on it", null, null);
@@ -426,23 +450,23 @@ describe("plate", () => {
 
   test("rows new or changed since the caller's last look say new; a ticket touch alone does not", () => {
     ticket("ENG-1", "inprogress");
-    assert.ok(buildPlate(ctx()).rows.every((r) => !r.fresh));
+    assert.ok(looked().every((r) => !r.fresh));
     later(1);
     item({ url: "https://acme.slack.com/archives/C1/p1", title: "can you look?", ticket: "ENG-1" });
     commands.set(ctx(), "ENG-1", "owner", "touched");
-    const second = buildPlate(ctx());
+    const second = looked();
     assert.deepEqual(
-      second.rows.filter((r) => r.fresh).map((r) => r.id),
+      second.filter((r) => r.fresh).map((r) => r.id),
       ["d#2"],
     );
     assert.deepEqual(
-      buildPlate(ctx()).rows.filter((r) => r.fresh),
+      looked().filter((r) => r.fresh),
       [],
     );
     commands.set(ctx(), "ENG-1", "status", "a new status");
     assert.deepEqual(
-      buildPlate(ctx())
-        .rows.filter((r) => r.fresh)
+      looked()
+        .filter((r) => r.fresh)
         .map((r) => r.id),
       ["d#1"],
     );
@@ -472,7 +496,7 @@ describe("plate", () => {
 
   test("each hook session keeps its own look; the first falls back to the latest look", () => {
     ticket("ENG-1", "inprogress");
-    buildPlate(ctx());
+    plate(ctx());
     later(1);
     item({ url: "https://acme.slack.com/archives/C1/p1", title: "can you look?" });
     assert.equal(

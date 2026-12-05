@@ -91,11 +91,15 @@ export type Plate = {
   rows: PlateRow[];
   also: string[];
   fromYou: EventRow[];
+  agent: string | null;
+  look: LookRow[];
 };
+
+type LookRow = { key: string; printed: string; fresh: boolean };
 
 type Mark = { at: string; event: number; rows: Record<string, string> };
 type Draft = Omit<PlateRow, "fresh">;
-export type PlateOptions = { all?: boolean; open?: boolean; agent?: string | null };
+export type PlateOptions = { all?: boolean; open?: boolean; agent?: string | null; mark?: Mark | null };
 export const LEVELS = ["new", "open", "all"] as const;
 export type Level = (typeof LEVELS)[number];
 
@@ -460,25 +464,22 @@ export function buildPlate(ctx: Ctx, options: PlateOptions = {}): Plate {
   const agent = options.agent === undefined ? ANY_AGENT : options.agent;
   if (agent !== null && !AGENT.test(agent))
     throw new DocketError("agent must be a session id: letters, digits, . _ : -");
-  const mark = agent === null ? null : readMark(ctx, agent);
-  const printed = rows.map((r) => print(plainGroup.get(r.key) ?? r.group, r.text));
-  const marked = rows.map((r, n) => ({ ...r, fresh: fresh(mark, r, printed[n] ?? "") }));
+  const mark = options.mark !== undefined ? options.mark : agent === null ? null : readMark(ctx, agent);
+  const own = rows.map((r) => {
+    const printed = print(plainGroup.get(r.key) ?? r.group, r.text);
+    return { key: r.key, printed, fresh: fresh(mark, r, printed) };
+  });
+  const marked = rows.map((r, n) => ({ ...r, fresh: own[n]?.fresh ?? false }));
   const fromYou =
     mark === null
       ? []
       : all<EventRow>(ctx.db, "SELECT * FROM event WHERE source = 'human' AND id > ? ORDER BY id", mark.event);
   const partial = options.all === true || options.open === true;
-  if (agent !== null && !(partial && mark === null)) {
-    const seen: Record<string, string> = partial ? { ...mark?.rows } : {};
-    marked.forEach((r, n) => {
-      if (options.open === true && !NEED_GROUPS.includes(r.group)) {
-        if (r.fresh) delete seen[r.key];
-        return;
-      }
-      seen[r.key] = printed[n] ?? "";
-    });
-    saveMark(ctx, agent, seen);
-  }
+  const ownKeys = new Set(own.map((l) => l.key));
+  const rest =
+    agent === null || options.all === true
+      ? []
+      : buildPlate(ctx, { all: true, agent: null, mark }).look.filter((l) => !ownKeys.has(l.key));
 
   const handled = handledOn(ctx, day);
   const answered = handled.filter((h) => h.kind === "reply").length;
@@ -509,7 +510,17 @@ export function buildPlate(ctx: Ctx, options: PlateOptions = {}): Plate {
     rows: options.open ? marked.filter((r) => NEED_GROUPS.includes(r.group)) : marked,
     also,
     fromYou,
+    agent,
+    look: [...own, ...rest],
   };
+}
+
+function remember(ctx: Ctx, p: Plate, shown: Iterable<string>): void {
+  if (p.agent === null) return;
+  const seen = new Set(shown);
+  const rows: Record<string, string> = {};
+  for (const l of p.look) if (seen.has(l.key) || !l.fresh) rows[l.key] = l.printed;
+  saveMark(ctx, p.agent, rows);
 }
 
 function itemRow(ctx: Ctx, d: Dids, i: ItemRow, group: GroupKey, drafts: DraftRow[], extra: string | null): Draft {
@@ -558,6 +569,11 @@ export function plate(ctx: Ctx, options: { level?: Level; agent?: string } = {})
     open: options.level === "open",
     ...(options.agent === undefined ? {} : { agent: options.agent }),
   });
+  remember(
+    ctx,
+    p,
+    p.rows.map((r) => r.key),
+  );
   return {
     text: plateText(ctx, p),
     json: {
@@ -574,9 +590,19 @@ export function plate(ctx: Ctx, options: { level?: Level; agent?: string } = {})
 
 const NEW_HEAD = "docket, new since your last look:";
 
-function newSince(ctx: Ctx, agent: string): Result {
+function newLook(ctx: Ctx, agent: string): { p: Plate; fresh: PlateRow[] } {
   const p = buildPlate(ctx, { agent });
   const fresh = p.rows.filter((r) => r.fresh);
+  remember(
+    ctx,
+    p,
+    fresh.slice(0, MAX_FROM_YOU).map((r) => r.key),
+  );
+  return { p, fresh };
+}
+
+function newSince(ctx: Ctx, agent: string): Result {
+  const { p, fresh } = newLook(ctx, agent);
   const body = freshBody(p, fresh);
   return {
     text: body.length === 0 ? "Nothing new since your last look." : [NEW_HEAD, ...body].join("\n"),
@@ -592,8 +618,7 @@ function freshBody(p: Plate, fresh: PlateRow[]): string[] {
 }
 
 export function freshText(ctx: Ctx, agent: string, start: boolean): string {
-  const p = buildPlate(ctx, { agent });
-  const fresh = p.rows.filter((r) => r.fresh);
+  const { p, fresh } = newLook(ctx, agent);
   const body = freshBody(p, fresh);
   if (!start) return body.length === 0 ? "" : [NEW_HEAD, ...body].join("\n");
   const head = `docket plate: ${p.need} need you${fresh.length > 0 ? `, ${fresh.length} new` : ""}. docket plate has the rest.`;
