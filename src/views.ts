@@ -1397,8 +1397,7 @@ function syncControl(ctx: Ctx, live: Live): string {
   const failed = sync.status === "failed";
   const look = syncLook(ctx, live);
   const state = failed ? "bad" : look.state;
-  const last = failed ? `Failed: ${sync.detail ?? ""}` : sync.status === "finished" ? sync.detail : null;
-  const title = running ? "Syncing" : ["Sync sources", last, "", ...look.lines].filter((l) => l !== null).join("\n");
+  const title = running ? "Syncing" : "Sync sources";
   const started = running && sync.at ? ` data-started="${esc(sync.at)}"` : "";
   const off = running ? " disabled" : "";
   const item = (what: string, label: string) =>
