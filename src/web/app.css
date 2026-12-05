@@ -2866,6 +2866,7 @@ button.stack-part.on {
 }
 .perf-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
 }
@@ -2882,6 +2883,15 @@ button.stack-part.on {
 }
 .perf .delta {
   margin-left: 0;
+}
+.perf .hero-row {
+  padding: 8px 14px;
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+}
+.perf .hero {
+  color: var(--accent);
 }
 .combo .tip {
   position: absolute;
@@ -2940,7 +2950,8 @@ button.stack-part.on {
 .perf-stats {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 26px;
+  gap: 6px 22px;
+  margin-left: 12px;
 }
 .perf-stat {
   display: grid;

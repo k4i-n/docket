@@ -1831,7 +1831,7 @@ function performancePanel(ctx: Ctx): string {
     "Handled",
     sum((d) => d.out),
   )}${stat("Open now", t.days.at(-1)?.open ?? t.start)}${stat("Open at start", t.start)}${stat("Work done", work)}</div>`;
-  return `<div class="perf"><div class="perf-head">${hero}${rangeControl(ctx.config)}</div>${stats}${combo(shown, "accent")}</div>`;
+  return `<div class="perf"><div class="perf-head">${hero}${stats}${rangeControl(ctx.config)}</div>${combo(shown, "accent")}</div>`;
 }
 
 export function indexBody(ctx: Ctx, live: Live, home: Home, settings: () => string = () => ""): string {
