@@ -1,7 +1,5 @@
 import { esc } from "./markdown.ts";
 
-export type Slice = { label: string; value: number; tone: string; href?: string };
-
 function round(n: number): number {
   return Math.round(n * 100) / 100;
 }
@@ -24,43 +22,27 @@ export function bar(pct: number): string {
   return `<span class="bar"><span style="width:${pct}%"></span></span>`;
 }
 
-function slice(s: Slice, arc: string): string {
-  return s.href === undefined ? arc : `<a href="${esc(s.href)}">${arc}</a>`;
-}
+export type Segment = { name: string; label: string; count: number; tone: string; grow?: number };
 
-export function donut(slices: Slice[], total: number, size: number, stroke: number): string {
-  const c = size / 2;
-  const r = round((size - stroke) / 2);
-  const sum = slices.reduce((n, s) => n + s.value, 0);
-  const shown = slices.filter((s) => s.value > 0);
-  const gap = shown.length > 1 ? 1.5 : 0;
-  let at = 0;
-  const arcs = shown
-    .map((s) => {
-      const len = (s.value / sum) * 100;
-      const arc = `<circle class="slice tone-${s.tone}" cx="${c}" cy="${c}" r="${r}" pathLength="100" stroke-dasharray="${round(Math.max(len - gap, 0.5))} 100" stroke-dashoffset="${round(-at)}" transform="rotate(-90 ${c} ${c})"><title>${esc(`${s.label} ${s.value}`)}</title></circle>`;
-      at += len;
-      return slice(s, arc);
+export function stack(parts: Segment[], tabs: string | null = null): string {
+  const shown = parts
+    .map((p) => {
+      const body = `<span class="stack-bar"></span><span class="stack-label">${esc(p.label)} <span class="stack-n">${p.count}</span></span>`;
+      const style = ` style="flex-grow:${p.grow ?? p.count}"`;
+      return tabs === null
+        ? `<span class="stack-part tone-${p.tone}"${style}>${body}</span>`
+        : `<button type="button" role="tab" class="stack-part tone-${p.tone}" data-tab="${esc(p.name)}"${style}>${body}</button>`;
     })
     .join("");
-  return `<div class="donut${sum === 0 ? " is-empty" : ""}" style="width:${size}px;height:${size}px"><svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" stroke-width="${stroke}" aria-hidden="true"><circle class="track" cx="${c}" cy="${c}" r="${r}"/>${arcs}</svg><span class="donut-n">${total}</span></div>`;
-}
-
-export function legend(slices: Slice[]): string {
-  const rows = slices
-    .filter((s) => s.value > 0)
-    .map((s) => {
-      const body = `<i class="tone-${s.tone}"></i><span>${esc(s.label)}</span><b>${s.value}</b>`;
-      return s.href === undefined ? `<li>${body}</li>` : `<li><a href="${esc(s.href)}">${body}</a></li>`;
-    })
-    .join("");
-  return `<ul class="legend">${rows}</ul>`;
+  return tabs === null
+    ? `<div class="stack">${shown}</div>`
+    : `<div class="stack" role="tablist" data-tabs="${esc(tabs)}">${shown}</div>`;
 }
 
 export type Point = { label: string; values: number[]; tip: string };
 
-export function lines(points: Point[], tones: string[], end: string, dash = -1): string {
-  const max = Math.max(1, ...points.flatMap((p) => p.values));
+export function lines(points: Point[], tones: string[], end: string, top: number | null = null): string {
+  const max = top ?? Math.max(1, ...points.flatMap((p) => p.values));
   const step = points.length > 1 ? 100 / (points.length - 1) : 100;
   const y = (n: number) => round(100 - (5 + (n / max) * 85));
   const coords = (k: number): [number, number][] =>
@@ -74,9 +56,7 @@ export function lines(points: Point[], tones: string[], end: string, dash = -1):
     .map((t, k) => {
       const edge = coords(k).map(([x, v]) => `${x}% ${v}%`);
       const area = [...edge, "100% 100%", "0% 100%"].join(",");
-      return edge.length === 0 || k === dash
-        ? ""
-        : `<i class="shade tone-${t}" style="clip-path:polygon(${area})"></i>`;
+      return edge.length === 0 ? "" : `<i class="shade tone-${t}" style="clip-path:polygon(${area})"></i>`;
     })
     .join("");
   const polylines = tones
@@ -84,7 +64,7 @@ export function lines(points: Point[], tones: string[], end: string, dash = -1):
       const path = coords(k)
         .map(([x, v]) => `${x},${v}`)
         .join(" ");
-      return `<polyline class="tone-${t}${k === dash ? " dash" : ""}" points="${path}" vector-effect="non-scaling-stroke"/>`;
+      return `<polyline class="tone-${t}" points="${path}" vector-effect="non-scaling-stroke"/>`;
     })
     .join("");
   const pad = points.length === 1 ? 0 : round(-step / 2);

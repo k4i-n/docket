@@ -1155,12 +1155,6 @@ document.addEventListener("click", async (e) => {
     if (fold) saveFold(fold, false);
     store(`docket.tab.${b.closest("[data-tabs]")?.dataset.tabs}`, b.dataset.tab);
     applyTab();
-    const pick = b.closest(".tab-pick");
-    if (pick) {
-      closeMenus();
-      const link = pick.querySelector("a[data-home-tab]");
-      if (!link.classList.contains("on")) navigate(link.getAttribute("href"), "list");
-    }
     return;
   }
   if (b?.dataset.wsFilter !== undefined) {
@@ -1292,13 +1286,6 @@ document.addEventListener(
   (e) => {
     const g = e.target;
     if (!(g instanceof HTMLDetailsElement)) return;
-    if (g.classList.contains("tab-menu")) {
-      const r = g.closest(".tab-pick").getBoundingClientRect();
-      const pop = g.querySelector(".menu-pop");
-      pop.style.top = `${r.bottom + 4}px`;
-      pop.style.left = `${r.left}px`;
-      return;
-    }
     if (g.parentElement?.classList.contains("folder")) {
       const open = new Set(stored("docket.openFolders", []));
       if (g.open) open.add(g.dataset.key);

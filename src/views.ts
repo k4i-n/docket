@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { AwayState } from "./away.ts";
 import type { Backup, BackupState } from "./backup.ts";
-import { bar, donut, lines, percent, ring, type Slice } from "./charts.ts";
+import { bar, lines, percent, ring, type Segment, stack } from "./charts.ts";
 import { asks, byOrder, type Ctx, draftHref, getDraft, letters, openTickets, recentlyDone } from "./commands.ts";
 import {
   type Config,
@@ -35,7 +35,7 @@ import { span } from "./horizon.ts";
 import { type IntervalKey, intervalText, KEEP_RANGE, ladder, minutes } from "./intervals.ts";
 import { folds, KIND_NAME, queued, replies, unplacedWhy } from "./items.ts";
 import { esc, renderLine, renderMarkdown } from "./markdown.ts";
-import { cleared, firstHandled, HANDLED, stuck, throughput } from "./overview.ts";
+import { cleared, firstHandled, HANDLED, throughput } from "./overview.ts";
 import type { Phone } from "./phones.ts";
 import { pins } from "./pins.ts";
 import { buildPlate, NEED_GROUPS, nextUp, GROUPS as PLATE_GROUPS, type PlateRow } from "./plate.ts";
@@ -132,7 +132,7 @@ const DIR_LABEL: Record<string, string> = {
 };
 const DIR_TONE: Record<string, Tone> = {
   inprogress: "blue",
-  todo: "grey",
+  todo: "violet",
   triage: "amber",
   backlog: "grey",
   done: "green",
@@ -255,6 +255,7 @@ const ICON: Record<string, string> = {
   copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>',
   issue: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="1.5"/>',
   link: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
+  chart: '<path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="m19 9-5 5-4-4-3 3"/>',
   log: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
   unlink:
     '<path d="m18.8 12.3 1.7-1.7a5 5 0 0 0-7.1-7.1l-1.7 1.7"/><path d="m5.2 11.7-1.7 1.7a5 5 0 0 0 7.1 7.1l1.7-1.7"/><path d="M8 2v3"/><path d="M2 8h3"/><path d="M16 19v3"/><path d="M19 16h3"/>',
@@ -1176,15 +1177,16 @@ function ticketsSection(ctx: Ctx, groups: TicketTab[], needing: Map<string, Need
     groups.filter((g) => g.name !== "done").flatMap((g) => g.tickets),
   );
   const lists = groups.map((g, i) => ticketList(ctx, g, i === 0, needing, grouped)).join("");
-  return `<div class="tickets">${lists}</div>`;
-}
-
-function ticketPick(groups: TicketTab[], link: string): string {
-  const bar = tabBar(
-    "tickets",
-    groups.map((g) => ({ name: g.name, label: g.label, count: g.tickets.length })),
-  );
-  return `<span class="tab-pick">${link}<details class="menu tab-menu" data-key="tickets-pick"><summary class="tab-arrow" title="Pick a folder" aria-label="Pick a folder">${svg("down")}</summary><div class="menu-pop">${bar}</div></details></span>`;
+  const parts = groups
+    .filter((g) => g.tickets.length > 0 || g.name === "done")
+    .map((g) => ({
+      name: g.name,
+      label: g.label,
+      count: g.tickets.length,
+      tone: DIR_TONE[g.name] ?? "grey",
+      grow: g.name === "done" ? 0 : g.tickets.length,
+    }));
+  return `<div class="tickets">${stack(parts, "tickets")}${lists}</div>`;
 }
 
 function unplacedTab(ctx: Ctx, items: ItemRow[]): string {
@@ -1412,16 +1414,18 @@ function searchBox(scoped: boolean): string {
   return `<div class="search${scoped ? " scoped" : ""}" role="search"><input type="search" data-search-box placeholder="Search" aria-label="Search" autocomplete="off" spellcheck="false">${scope}<div class="search-pop" role="listbox" hidden></div></div>`;
 }
 
+const PANEL_ICON: Record<Panel, string> = { performance: "chart", log: "log", settings: "gear" };
+
 function header(ctx: Ctx, live: Live, needCount = 0, home: Home | null = null): string {
   const panelLink = (panel: Panel, label: string, cls: string) => {
     const on = home?.panel === panel;
-    return `<a class="${cls}${on ? " on" : ""}" href="${esc(panelHref(home, on ? null : panel))}" title="${label}" aria-label="${label}" aria-pressed="${on}">${svg(panel === "log" ? "log" : "gear")}</a>`;
+    return `<a class="${cls}${on ? " on" : ""}" href="${esc(panelHref(home, on ? null : panel))}" title="${label}" aria-label="${label}" aria-pressed="${on}">${svg(PANEL_ICON[panel])}</a>`;
   };
   return `<header class="top">
 <a class="brand" href="/"><span class="logo">${svg("logo")}</span>${BRAND}${needCount > 0 ? `<span class="count hot" title="needs you">${needCount}</span>` : ""}</a>
 <div class="sources"></div>
 ${searchBox(true)}
-<div class="top-tools">${syncControl(ctx, live)}${panelLink("log", "Log", "gear log-btn")}${panelLink("settings", "Settings", "gear")}</div>
+<div class="top-tools">${syncControl(ctx, live)}${panelLink("performance", "Performance", "gear")}${panelLink("log", "Log", "gear log-btn")}${panelLink("settings", "Settings", "gear")}</div>
 </header>`;
 }
 
@@ -1611,7 +1615,7 @@ ${head}
 <main class="draft-view"><ul class="rows needs-list">${draftRow(ctx, d, true)}</ul></main>`;
 }
 
-export type Panel = "log" | "settings";
+export type Panel = "performance" | "log" | "settings";
 export type Home = {
   tab: string;
   ticket: string | null;
@@ -1681,10 +1685,24 @@ function attention(ctx: Ctx, list: Need[]): Need[] {
   return pinnedFirst(pinned, rows);
 }
 
-function inboxTab(ctx: Ctx, rows: Need[]): string {
+function inboxStack(ctx: Ctx, failed: number): string {
+  const rows = buildPlate(ctx, { agent: null }).rows.filter((r) => NEED_GROUPS.includes(r.group));
+  const parts: Segment[] = [
+    { name: "failed", label: "Failed", count: failed, tone: "red" },
+    ...PLATE_GROUPS.filter((g) => NEED_GROUPS.includes(g.key)).map((g) => ({
+      name: g.key,
+      label: g.label,
+      count: rows.filter((r) => r.group === g.key).length,
+      tone: NEED_TONE[g.key] ?? "grey",
+    })),
+  ];
+  return stack(parts.filter((p) => p.count > 0));
+}
+
+function inboxTab(ctx: Ctx, rows: Need[], failed: number): string {
   const pinned = pins(ctx.db);
   if (rows.length === 0) return `<p class="empty">Nothing needs you</p>`;
-  return `<ul class="rows needs-list plate-list">${rows.map((n) => listRow(ctx, "inbox", n, pinned.has(n.key))).join("")}</ul>`;
+  return `${inboxStack(ctx, failed)}<ul class="rows needs-list plate-list">${rows.map((n) => listRow(ctx, "inbox", n, pinned.has(n.key))).join("")}</ul>`;
 }
 
 function prRows(list: Need[]): Need[] {
@@ -1745,14 +1763,12 @@ function tabNav(
   tab: string,
   counts: Record<string, number | null>,
   at: { ticket: string | null; item: number | null },
-  pick: TicketTab[] = [],
 ): string {
   const links = HOME_TABS.map((t) => {
     const on = t.name === tab;
     const n = counts[t.name];
     const count = n === null || n === undefined ? "" : ` <b>${n}</b>`;
-    const link = `<a class="tab${on ? " on" : ""}" role="tab" aria-selected="${on}" data-home-tab="${t.name}" href="${esc(homeHref(t.name, at))}">${esc(t.label)}${count}</a>`;
-    return t.name === "tickets" ? ticketPick(pick, link) : link;
+    return `<a class="tab${on ? " on" : ""}" role="tab" aria-selected="${on}" data-home-tab="${t.name}" href="${esc(homeHref(t.name, at))}">${esc(t.label)}${count}</a>`;
   });
   return `<nav class="home-tabs" role="tablist">${links.join("")}</nav>`;
 }
@@ -1767,21 +1783,6 @@ const NEED_TONE: Record<string, string> = {
   due: "green",
   decide: "amber",
 };
-
-function nowTile(ctx: Ctx): string {
-  const p = buildPlate(ctx, { agent: null });
-  const rows = p.rows.filter((r) => NEED_GROUPS.includes(r.group));
-  const slices: Slice[] = PLATE_GROUPS.filter((g) => NEED_GROUPS.includes(g.key)).map((g) => ({
-    label: g.label,
-    value: rows.filter((r) => r.group === g.key).length,
-    tone: NEED_TONE[g.key] ?? "grey",
-    href: "/?tab=inbox",
-  }));
-  const day = today(ctx.now, ctx.config.timezone);
-  const t = throughput(ctx, day, day).days[0];
-  const moves = `<div class="now-moves"><span class="now-in">+${t?.in ?? 0} in</span><span class="now-out">−${t?.out ?? 0} out</span><span>today</span></div>`;
-  return `<div class="tile tile-now"><div class="tile-head"><span class="tile-title">Now</span></div><div class="donut-row">${donut(slices, p.need, 112, 12)}</div>${moves}</div>`;
-}
 
 function periodDays(ctx: Ctx): { first: string; last: string; before: { first: string; last: string } | null } {
   const c = ctx.config;
@@ -1807,47 +1808,28 @@ function points(change: number): string {
   return `<span class="delta ${change > 0 ? "up" : "down"}" title="vs previous period">${change > 0 ? "↑" : "↓"} ${Math.abs(change)} pts</span>`;
 }
 
-function throughputTile(ctx: Ctx, first: string, last: string, before: { first: string; last: string } | null): string {
+function performancePanel(ctx: Ctx): string {
+  const { first, last, before } = periodDays(ctx);
   const t = throughput(ctx, first, last);
   const rate = cleared(t);
   const previous = before === null ? null : cleared(throughput(ctx, before.first, before.last));
-  const handledN = t.days.reduce((n, d) => n + d.out, 0);
-  const shown = t.days.map((d) => {
+  const shown = t.days.map((d, i) => {
+    const start = i === 0 ? t.start : (t.days[i - 1]?.open ?? 0);
+    const came = start + d.in;
+    const pct = came === 0 ? 100 : Math.min(100, Math.round((d.out / came) * 100));
     const done = handledText(d.counts);
-    const tip = [d.label, `arrived ${d.in}`, `handled ${d.out}`, `open ${d.open}`, ...(done === "" ? [] : [done])].join(
-      " · ",
-    );
-    return { label: d.label, values: [d.in, d.out, d.open], tip };
+    const tip = [
+      d.label,
+      came === 0 ? "nothing to clear" : `${pct}% cleared`,
+      `arrived ${d.in}`,
+      `handled ${d.out}`,
+      `open ${d.open}`,
+      ...(done === "" ? [] : [done]),
+    ].join(" · ");
+    return { label: d.label, values: [pct], tip };
   });
-  const key = `<ul class="legend"><li><i class="tone-orange"></i><span>Arrived</span></li><li><i class="tone-green"></i><span>Handled</span></li><li><i class="tone-grey dash"></i><span>Open</span></li></ul>`;
-  const hero = `<div class="hero-row"><span class="hero">${rate === null ? "–" : `${rate}%`}</span><span class="hero-sub">cleared · ${handledN} handled · ${t.start} open at start</span></div>`;
-  return `<div class="tile tile-wide"><div class="tile-head"><span class="tile-title">Throughput</span>${rate === null || previous === null ? "" : points(rate - previous)}</div>${hero}${key}${lines(shown, ["orange", "green", "grey"], "today", 2)}</div>`;
-}
-
-const STUCK_SHOWN = 6;
-
-function staleTile(ctx: Ctx): string {
-  const rows = stuck(ctx);
-  const items = rows
-    .slice(0, STUCK_SHOWN)
-    .map(
-      (r) =>
-        `<li><a href="/t/${encodeURIComponent(r.id)}"><span class="st-top"><span class="st-id">${esc(r.id)}</span><span class="st-title">${esc(r.title)}</span><span class="st-days">${r.days}d</span></span><span class="st-why">${esc(r.why)}</span></a></li>`,
-    )
-    .join("");
-  const rest = rows.slice(STUCK_SHOWN);
-  const more =
-    rest.length === 0
-      ? ""
-      : `<li class="st-more" title="${esc(rest.map((r) => `${r.id} ${r.title} · ${r.days}d`).join("\n"))}">+${rest.length} more</li>`;
-  const body = rows.length === 0 ? `<div class="hero is-clear">0</div>` : `<ul class="stuck-list">${items}${more}</ul>`;
-  return `<div class="tile tile-wide"><div class="tile-head"><span class="tile-title">Stale</span>${rows.length === 0 ? "" : `<span class="delta">${rows.length}</span>`}</div>${body}</div>`;
-}
-
-function overviewSection(ctx: Ctx): string {
-  const { first, last, before } = periodDays(ctx);
-  const tiles = nowTile(ctx) + throughputTile(ctx, first, last, before) + staleTile(ctx);
-  return `<section class="overview"><div class="sec-head">${heading("Overview")}${rangeControl(ctx.config)}</div><div class="tiles">${tiles}</div></section>`;
+  const hero = `<div class="hero-row"><span class="hero">${rate === null ? "–" : `${rate}%`}</span><span class="hero-sub">cleared</span>${rate === null || previous === null ? "" : points(rate - previous)}</div>`;
+  return `<div class="perf"><div class="perf-head">${hero}${rangeControl(ctx.config)}</div>${lines(shown, ["accent"], "today", 100)}</div>`;
 }
 
 export function indexBody(ctx: Ctx, live: Live, home: Home, settings: () => string = () => ""): string {
@@ -1856,7 +1838,8 @@ export function indexBody(ctx: Ctx, live: Live, home: Home, settings: () => stri
     (a, b) => order.indexOf(a.dir ?? "") - order.indexOf(b.dir ?? "") || byOrder(a, b),
   );
   const list = needs(ctx, tickets);
-  const rows = [...syncFailures(ctx, live), ...attention(ctx, list)];
+  const failures = syncFailures(ctx, live);
+  const rows = [...failures, ...attention(ctx, list)];
   const needing = needCounts(list);
   const recurring = tickets.filter((t) => t.recurring === 1);
   const prs = prRows(list);
@@ -1869,7 +1852,7 @@ export function indexBody(ctx: Ctx, live: Live, home: Home, settings: () => stri
     tickets.filter((t) => t.recurring === 0),
   );
   const body: Record<string, () => string> = {
-    inbox: () => inboxTab(ctx, rows),
+    inbox: () => inboxTab(ctx, rows, failures.length),
     tickets: () => ticketsSection(ctx, ticketGroups, needing),
     recurring: () => recurringTab(ctx, recurring, needing),
     prs: () => prsTab(ctx, prs),
@@ -1890,17 +1873,18 @@ export function indexBody(ctx: Ctx, live: Live, home: Home, settings: () => stri
         : ticketPane(ctx, ticket);
   const shown = item === null ? (ticket === null ? "" : ` data-ticket="${esc(ticket)}"`) : ` data-item="${item.id}"`;
   return `${header(ctx, live, rows.length, home)}
-<div class="overview-band">${overviewSection(ctx)}</div>
 <main class="split" style="--list: ${ctx.config.listWidth}%" data-needs-count="${rows.length}" data-tab="${tab}"${shown}>
-<section class="pane pane-list" aria-label="List">${tabNav(tab, counts, { ticket, item: item?.id ?? null }, ticketGroups)}<div class="list-body" data-keep-scroll data-key="list-${tab}">${body[tab]?.() ?? ""}</div></section>
+<section class="pane pane-list" aria-label="List">${tabNav(tab, counts, { ticket, item: item?.id ?? null })}<div class="list-body" data-keep-scroll data-key="list-${tab}">${body[tab]?.() ?? ""}</div></section>
 <div class="splitter" role="separator" aria-orientation="vertical" aria-label="Resize the list" aria-valuemin="20" aria-valuemax="60" aria-valuenow="${ctx.config.listWidth}" tabindex="0" data-splitter></div>
 <section class="pane pane-ticket" aria-label="Ticket"><button type="button" class="pane-back" data-pane-back>${svg("left")} Back</button>${right}</section>
 </main>${
-    home.panel === "log"
-      ? drawer({ ...home, tab }, "Log", logPanel(ctx, home.day, tab))
-      : home.panel === "settings"
-        ? drawer({ ...home, tab }, "Settings", settings())
-        : ""
+    home.panel === "performance"
+      ? `<aside class="drawer drawer-pop" data-drawer="performance" aria-label="Performance"><div class="drawer-body">${performancePanel(ctx)}</div></aside>`
+      : home.panel === "log"
+        ? drawer({ ...home, tab }, "Log", logPanel(ctx, home.day, tab))
+        : home.panel === "settings"
+          ? drawer({ ...home, tab }, "Settings", settings())
+          : ""
   }`;
 }
 
