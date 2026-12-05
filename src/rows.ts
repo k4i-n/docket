@@ -63,7 +63,11 @@ function oldForm(ctx: Ctx, id: string): Row | null {
     return { kind: "wait", wait: w };
   }
   const gate = GATE.exec(id);
-  if (gate) return { kind: "gate", ticket: getTicket(ctx.db, gate[1] as string).id };
+  if (gate) {
+    const t = getTicket(ctx.db, gate[1] as string);
+    if (!asks(t.gate)) throw new DocketError(`${t.id} has no open gate`);
+    return { kind: "gate", ticket: t.id };
+  }
   const step = STEP.exec(id);
   const stepTicket = step === null ? null : ticketId(ctx, step[1] as string);
   if (step && stepTicket !== null) {

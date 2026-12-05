@@ -82,6 +82,9 @@ describe("row ids", () => {
     assert.throws(() => parseRow(ctx(), "ENG-1#1"), /use the d#: d#4 {2}ENG-1 {2}write the migration · open$/);
     assert.throws(() => parseRow(ctx(), "ENG-1/ask product"), /use the d#: d#5 {2}ENG-1 {2}"ask product" · not sent$/);
     assert.throws(() => parseRow(ctx(), "gate ENG-1"), /use the d#: d#7 {2}ENG-1 {2}Ship it\?$/);
+    commands.answerGate(ctx(), "ENG-1", "yes");
+    assert.throws(() => parseRow(ctx(), "gate ENG-1"), /^Error: ENG-1 has no open gate$/);
+    assert.deepEqual((waits.wait(ctx(), "ENG-1", "Ana", THREAD, null).json as { did: string }).did, "d#8");
   });
 
   test("a gate's d# stops working once the question is answered or replaced; notes and deleted rows say so", () => {
