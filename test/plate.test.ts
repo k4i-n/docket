@@ -238,7 +238,8 @@ describe("plate", () => {
     );
     assert.deepEqual(ids("reply", { all: true }), ["d#5", "d#8"]);
     assert.deepEqual(ids("due", { all: true }), []);
-    assert.equal(p.need, 4);
+    assert.equal(p.need, 3);
+    assert.equal(buildPlate(ctx()).need, 3);
     assert.deepEqual(
       items.unplacedItems(ctx()).map((i) => i.id),
       [4, 2, 3],
@@ -273,6 +274,19 @@ describe("plate", () => {
     );
     assert.equal(plate(ctx(), { level: "new", agent: "s1" }).text, "Nothing new since your last look.");
     assert.match(plate(ctx(), { agent: "s1" }).text, /Doing 1\n {2}d#4 {2}ENG-1 {2}\(1\/1\) build/);
+  });
+
+  test("open and all mark only what they show the same way the plain plate does, so new still reports the rest", () => {
+    ticket("ENG-1", "inprogress");
+    steps.add(ctx(), "ENG-1", "build");
+    item({ url: "https://acme.slack.com/archives/C1/p1", title: "no ticket" });
+    plate(ctx(), { agent: "s1" });
+    later(1);
+    steps.add(ctx(), "ENG-1", "ship", 0);
+    plate(ctx(), { level: "open", agent: "s1" });
+    assert.match(plate(ctx(), { level: "new", agent: "s1" }).text, /^ {2}d#4 {2}ENG-1 {2}\(1\/2\) ship$/m);
+    plate(ctx(), { level: "all", agent: "s1" });
+    assert.equal(plate(ctx(), { level: "new", agent: "s1" }).text, "Nothing new since your last look.");
   });
 
   test("puts each open row in its group, with the id the row actions take", () => {

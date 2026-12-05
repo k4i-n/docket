@@ -194,9 +194,13 @@ function readMark(ctx: Ctx, agent: string): Mark | null {
   return latest === undefined ? null : (JSON.parse(latest) as Mark);
 }
 
-function saveMark(ctx: Ctx, agent: string, rows: PlateRow[]): void {
+function saveMark(ctx: Ctx, agent: string, rows: PlateRow[], partial: Mark | null): void {
   const top = one<{ id: number | null }>(ctx.db, "SELECT max(id) AS id FROM event")?.id ?? 0;
-  const mark: Mark = { at: nowIso(ctx.now), event: top, rows: Object.fromEntries(rows.map((r) => [r.key, print(r)])) };
+  const seen = Object.fromEntries(rows.map((r) => [r.key, print(r)]));
+  const mark: Mark =
+    partial === null
+      ? { at: nowIso(ctx.now), event: top, rows: seen }
+      : { at: partial.at, event: partial.event, rows: { ...partial.rows, ...seen } };
   const stale = new Date(ctx.now.getTime() - MARK_DAYS * 86_400_000).toISOString();
   ctx.db
     .prepare("INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
@@ -271,6 +275,7 @@ export function buildPlate(ctx: Ctx, options: PlateOptions = {}): Plate {
   const items = openItems(ctx);
   const unplaced = options.all ? unplacedItems(ctx) : [];
   const inUnplaced = new Set(unplaced.map((i) => i.id));
+  const regrouped = new Map<string, boolean>();
   const listedItems = new Set<string>();
   const listed = (i: ItemRow): DraftRow[] => {
     for (const key of [i.ref, i.url]) if (key !== null) listedItems.add(key);
@@ -298,7 +303,10 @@ export function buildPlate(ctx: Ctx, options: PlateOptions = {}): Plate {
     rows.push(itemRow(ctx, d, i, group, listed(i), null));
   }
   for (const i of unplaced) {
-    const row = itemRow(ctx, d, i, "unplaced", listed(i), unplacedExtra(ctx, i, now));
+    const extra = unplacedExtra(ctx, i, now);
+    const row = itemRow(ctx, d, i, "unplaced", i.closed_at === null ? listed(i) : [], extra);
+    const base = itemGroup(i);
+    regrouped.set(row.key, extra === null && base !== null && NEED_GROUPS.includes(base));
     rows.push(i.closed_at === null ? row : { ...row, handled: true });
   }
 
@@ -460,7 +468,16 @@ export function buildPlate(ctx: Ctx, options: PlateOptions = {}): Plate {
     mark === null
       ? []
       : all<EventRow>(ctx.db, "SELECT * FROM event WHERE source = 'human' AND id > ? ORDER BY id", mark.event);
-  if (agent !== null) saveMark(ctx, agent, marked);
+  const partial = options.all === true || options.open === true;
+  if (agent !== null && !(partial && mark === null))
+    saveMark(
+      ctx,
+      agent,
+      partial
+        ? marked.filter((r) => !regrouped.has(r.key) && (options.open !== true || NEED_GROUPS.includes(r.group)))
+        : marked,
+      partial ? mark : null,
+    );
 
   const handled = handledOn(ctx, day);
   const answered = handled.filter((h) => h.kind === "reply").length;
@@ -476,10 +493,9 @@ export function buildPlate(ctx: Ctx, options: PlateOptions = {}): Plate {
     later.waits > 0 ? plural(later.waits, "wait") : null,
     later.steps > 0 ? plural(later.steps, "dated step") : null,
   ].filter((p) => p !== null);
-  const narrow = options.all === true || options.open === true;
   const also = [
-    ...(narrow || todoHidden === 0 ? [] : [`${plural(todoHidden, "To do ticket")} not listed (all: true)`]),
-    ...(narrow || laterParts.length === 0 ? [] : [`later: ${laterParts.join(", ")} (all: true)`]),
+    ...(partial || todoHidden === 0 ? [] : [`${plural(todoHidden, "To do ticket")} not listed (all: true)`]),
+    ...(partial || laterParts.length === 0 ? [] : [`later: ${laterParts.join(", ")} (all: true)`]),
     ...(later.today > 0 ? [`${later.today} snoozed back today`] : []),
     ...sourceTrouble(ctx),
     ...awayTrouble(ctx),
@@ -488,7 +504,7 @@ export function buildPlate(ctx: Ctx, options: PlateOptions = {}): Plate {
   ];
   return {
     at: now,
-    need: marked.filter((r) => NEED_GROUPS.includes(r.group) && r.handled !== true).length,
+    need: marked.filter((r) => regrouped.get(r.key) ?? NEED_GROUPS.includes(r.group)).length,
     rows: options.open ? marked.filter((r) => NEED_GROUPS.includes(r.group)) : marked,
     also,
     fromYou,
