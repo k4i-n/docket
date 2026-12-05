@@ -33,7 +33,7 @@ Each Unplaced item gets one decision, or none when unsure:
 |---|---|
 | Clearly belongs to an open ticket | `docket attach d#<n> <ticket>` |
 | Asks the engineer for new work that no open ticket covers | `docket ticket-new <id> "<title>"`, then `docket attach d#<n> <id>` |
-| Already handled (its line reads `| closed | why: …`) and no open ticket covers it | nothing; it leaves the list after the horizon |
+| Already handled (its line says `closed` just before `why:`) and no open ticket covers it | nothing; it leaves the list after the horizon |
 
 Never drop an item that needs the engineer: whether it needs them is docket's rule, not yours. Items that recur (alerts from one channel, review requests, admin mail) belong to a recurring ticket through a `recurring` rule; say so in the finish line instead of attaching them one by one. `docket item d#<n>` reads one item in full (its text, author, drafts and replies) when the title is not enough; never read the database.
 
