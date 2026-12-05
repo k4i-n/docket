@@ -15,7 +15,7 @@ import { getTicket, NEXT_GONE, one, SETTABLE_FIELDS, transaction, type WaitRow }
 import type { Resolved } from "./fetchers/slack.ts";
 import * as items from "./items.ts";
 import * as pins from "./pins.ts";
-import { freshText, plate } from "./plate.ts";
+import { freshText, LEVELS, type Level, plate } from "./plate.ts";
 import * as rows from "./rows.ts";
 import * as scripts from "./scripts.ts";
 import { workspacesByTeam } from "./slackteam.ts";
@@ -655,6 +655,7 @@ export const ROUTES: Route[] = [
     method: "GET",
     path: "/plate",
     query: {
+      level: { type: "string" },
       all: { type: "boolean" },
       agent: { type: "string" },
       hook: { type: "string" },
@@ -662,7 +663,14 @@ export const ROUTES: Route[] = [
     run: (ctx, a) => {
       const agent = opt(a, "agent") ?? undefined;
       const hook = opt(a, "hook");
-      if (hook === null) return plate(ctx, { all: a.all === true, ...(agent === undefined ? {} : { agent }) });
+      const level = opt(a, "level") ?? (a.all === true ? "all" : null);
+      if (level !== null && !(LEVELS as readonly string[]).includes(level))
+        throw new DocketError(`level is ${LEVELS.join(", ")}`);
+      if (hook === null)
+        return plate(ctx, {
+          ...(level === null ? {} : { level: level as Level }),
+          ...(agent === undefined ? {} : { agent }),
+        });
       if (hook !== "start" && hook !== "prompt") throw new DocketError("hook is start or prompt");
       if (agent === undefined) throw new DocketError("a hook names its agent");
       return { text: freshText(ctx, agent, hook === "start"), json: null };

@@ -11,6 +11,7 @@ import { openDb } from "./db.ts";
 import { filesRoot } from "./files.ts";
 import { gate, type StopInput } from "./gate.ts";
 import { itemByRef } from "./items.ts";
+import { LEVELS } from "./plate.ts";
 import { type PostToolInput, record } from "./record.ts";
 import { addScript, removeScript, setScript } from "./scripts.ts";
 import { serve } from "./serve.ts";
@@ -29,7 +30,7 @@ export type Io = {
 };
 
 const USAGE = `usage: docket <command> [args] [--json] [--db <path>]
-read:   plate [--all] | ticket <id> [-n <log lines>] [--full] [--all] [--draft <label>] | item <item> | note <id> <title>
+read:   plate [--new | --open | --all] [--as <session>] | ticket <id> [-n <log lines>] [--full] [--all] [--draft <label>] | item <item> | note <id> <title>
         search <words> [-n 10] | sources
 rows:   done <row id> [--file <sent text> | --stdin] [--ref <permalink>] [--channel <c>] [--at <when>] [--evidence <url>] [--answer <reply>]
         later <row id> [--for 1d] | drop <row id> [--why <text>] | reopen <row id> | start <row id>
@@ -66,6 +67,8 @@ const OPTIONS = {
   question: { type: "string" },
   internal: { type: "boolean" },
   all: { type: "boolean" },
+  new: { type: "boolean" },
+  open: { type: "boolean" },
   "ping-after": { type: "string" },
   "send-at": { type: "string" },
   every: { type: "string" },
@@ -106,6 +109,8 @@ type Values = {
   question?: string;
   internal?: boolean;
   all?: boolean;
+  new?: boolean;
+  open?: boolean;
   "ping-after"?: string;
   "send-at"?: string;
   every?: string;
@@ -214,7 +219,14 @@ function setArgs(args: string[], usage: string): Args {
 }
 
 const COMMANDS: Record<string, Handler> = {
-  plate: (_a, v) => c("plate", { all: v.all === true, ...(v.as === undefined ? {} : { agent: v.as }) }),
+  plate: (_a, v) => {
+    const levels = LEVELS.filter((l) => v[l] === true);
+    if (levels.length > 1) throw new DocketError("plate takes one of --new, --open, --all");
+    return c("plate", {
+      ...(levels[0] === undefined ? {} : { level: levels[0] }),
+      ...(v.as === undefined ? {} : { agent: v.as }),
+    });
+  },
   ticket: (a, v) =>
     c("ticket", {
       id: arg(a, 0, "ticket <id> [-n <log lines>] [--full] [--all] [--draft <label>]"),

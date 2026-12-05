@@ -14,7 +14,7 @@ import {
   type Ticket,
   type WaitRow,
 } from "./db.ts";
-import { folds, itemLabel, queued, UNPLACED, UNPLACED_HINT } from "./items.ts";
+import { folds, itemLabel, queued, UNPLACED, UNPLACED_HINT, unplacedItems } from "./items.ts";
 import { handledOn } from "./reflect.ts";
 import { firstLine, places } from "./steps.ts";
 import { cut, DocketError, nowIso, nowTs, shiftDate, startOfDayIso, today } from "./util.ts";
@@ -81,6 +81,7 @@ export type PlateRow = {
   since: string;
   fresh: boolean;
   more?: string;
+  handled?: true;
 };
 
 export type Plate = {
@@ -93,6 +94,9 @@ export type Plate = {
 
 type Mark = { at: string; event: number; rows: Record<string, string> };
 type Draft = Omit<PlateRow, "fresh">;
+export type PlateOptions = { all?: boolean; open?: boolean; agent?: string | null };
+export const LEVELS = ["new", "open", "all"] as const;
+export type Level = (typeof LEVELS)[number];
 
 function plural(n: number, word: string): string {
   if (n === 1) return `${n} ${word}`;
@@ -249,7 +253,17 @@ export function nextUp(ctx: Ctx, t: Ticket): NextUp {
   return { step: null, text: has(t.status) ? (t.status as string) : PLANNING };
 }
 
-export function buildPlate(ctx: Ctx, options: { all?: boolean; agent?: string | null } = {}): Plate {
+function itemDrafts(drafts: DraftRow[], i: ItemRow): DraftRow[] {
+  return drafts.filter((d) => d.match_ref === null && d.item !== null && (d.item === i.ref || d.item === i.url));
+}
+
+function unplacedExtra(ctx: Ctx, i: ItemRow, now: string): string | null {
+  if (i.closed_at !== null) return `handled ${shown(ctx, i.closed_at)}`;
+  if (i.snoozed_until !== null && i.snoozed_until > now) return `until ${shown(ctx, i.snoozed_until)}`;
+  return queued(i) ? "queued" : null;
+}
+
+export function buildPlate(ctx: Ctx, options: PlateOptions = {}): Plate {
   const now = nowIso(ctx.now);
   const endOfToday = startOfDayIso(shiftDate(today(ctx.now, ctx.config.timezone), 1), ctx.config.timezone);
   const tickets = openTickets(ctx);
@@ -261,25 +275,37 @@ export function buildPlate(ctx: Ctx, options: { all?: boolean; agent?: string | 
 
   const drafts = all<DraftRow>(ctx.db, "SELECT * FROM draft WHERE status = 'draft' AND internal = 0 ORDER BY id");
   const items = openItems(ctx);
+  const unplaced = options.all ? unplacedItems(ctx) : [];
+  const inUnplaced = new Set(unplaced.map((i) => i.id));
   const listedItems = new Set<string>();
+  const listed = (i: ItemRow): DraftRow[] => {
+    for (const key of [i.ref, i.url]) if (key !== null) listedItems.add(key);
+    return itemDrafts(drafts, i);
+  };
   for (const i of items) {
     const base = itemGroup(i);
     if (base === null) continue;
     const waiting = queued(i);
     const group = waiting ? "doing" : base;
-    if (i.snoozed_until !== null && i.snoozed_until > now) {
+    const snoozed = i.snoozed_until !== null && i.snoozed_until > now;
+    if (snoozed) {
       later.items++;
-      if (i.snoozed_until < endOfToday) later.today++;
-      if (options.all) rows.push(itemRow(ctx, i, "later", [], `until ${shown(ctx, i.snoozed_until)}`));
+      if ((i.snoozed_until ?? "") < endOfToday) later.today++;
+    }
+    if (inUnplaced.has(i.id)) continue;
+    if (snoozed) {
+      if (options.all) rows.push(itemRow(ctx, i, "later", [], `until ${shown(ctx, i.snoozed_until ?? now)}`));
       continue;
     }
     if (waiting) {
       rows.push(itemRow(ctx, i, group, [], "queued"));
       continue;
     }
-    const own = drafts.filter((d) => d.match_ref === null && d.item !== null && (d.item === i.ref || d.item === i.url));
-    for (const key of [i.ref, i.url]) if (key !== null) listedItems.add(key);
-    rows.push(itemRow(ctx, i, group, own, null));
+    rows.push(itemRow(ctx, i, group, listed(i), null));
+  }
+  for (const i of unplaced) {
+    const row = itemRow(ctx, i, "unplaced", listed(i), unplacedExtra(ctx, i, now));
+    rows.push(i.closed_at === null ? row : { ...row, handled: true });
   }
 
   for (const d of drafts) {
@@ -456,9 +482,10 @@ export function buildPlate(ctx: Ctx, options: { all?: boolean; agent?: string | 
     later.waits > 0 ? plural(later.waits, "wait") : null,
     later.steps > 0 ? plural(later.steps, "dated step") : null,
   ].filter((p) => p !== null);
+  const narrow = options.all === true || options.open === true;
   const also = [
-    ...(options.all || todoHidden === 0 ? [] : [`${plural(todoHidden, "To do ticket")} not listed (all: true)`]),
-    ...(options.all || laterParts.length === 0 ? [] : [`later: ${laterParts.join(", ")} (all: true)`]),
+    ...(narrow || todoHidden === 0 ? [] : [`${plural(todoHidden, "To do ticket")} not listed (all: true)`]),
+    ...(narrow || laterParts.length === 0 ? [] : [`later: ${laterParts.join(", ")} (all: true)`]),
     ...(later.today > 0 ? [`${later.today} snoozed back today`] : []),
     ...sourceTrouble(ctx),
     ...awayTrouble(ctx),
@@ -467,8 +494,8 @@ export function buildPlate(ctx: Ctx, options: { all?: boolean; agent?: string | 
   ];
   return {
     at: now,
-    need: marked.filter((r) => NEED_GROUPS.includes(r.group)).length,
-    rows: marked,
+    need: marked.filter((r) => NEED_GROUPS.includes(r.group) && r.handled !== true).length,
+    rows: options.open ? marked.filter((r) => NEED_GROUPS.includes(r.group)) : marked,
     also,
     fromYou,
   };
@@ -514,8 +541,13 @@ export function plateText(ctx: Ctx, p: Plate): string {
   return lines.join("\n");
 }
 
-export function plate(ctx: Ctx, options: { all?: boolean; agent?: string } = {}): Result {
-  const p = buildPlate(ctx, options);
+export function plate(ctx: Ctx, options: { level?: Level; agent?: string } = {}): Result {
+  if (options.level === "new") return newSince(ctx, options.agent ?? ANY_AGENT);
+  const p = buildPlate(ctx, {
+    all: options.level === "all",
+    open: options.level === "open",
+    ...(options.agent === undefined ? {} : { agent: options.agent }),
+  });
   return {
     text: plateText(ctx, p),
     json: {
@@ -530,15 +562,30 @@ export function plate(ctx: Ctx, options: { all?: boolean; agent?: string } = {})
   };
 }
 
-export function freshText(ctx: Ctx, agent: string, start: boolean): string {
+const NEW_HEAD = "docket, new since your last look:";
+
+function newSince(ctx: Ctx, agent: string): Result {
   const p = buildPlate(ctx, { agent });
   const fresh = p.rows.filter((r) => r.fresh);
-  if (!start && fresh.length === 0 && p.fromYou.length === 0) return "";
-  const head = start
-    ? `docket plate: ${p.need} need you${fresh.length > 0 ? `, ${fresh.length} new` : ""}. docket plate has the rest.`
-    : "docket, new since your last look:";
+  const body = freshBody(p, fresh);
+  return {
+    text: body.length === 0 ? "Nothing new since your last look." : [NEW_HEAD, ...body].join("\n"),
+    json: { at: p.at, need: p.need, rows: fresh, from_you: p.fromYou },
+  };
+}
+
+function freshBody(p: Plate, fresh: PlateRow[]): string[] {
   const you = p.fromYou.slice(-MAX_FROM_YOU).map((e) => `  you: ${e.text}${e.ticket_id ? ` ${e.ticket_id}` : ""}`);
   const rows = fresh.slice(0, MAX_FROM_YOU).map((r) => `  ${rowLine({ ...r, fresh: false })}`);
   const more = fresh.length > MAX_FROM_YOU ? [`  (+${fresh.length - MAX_FROM_YOU} more)`] : [];
-  return [head, ...you, ...rows, ...more].join("\n");
+  return [...you, ...rows, ...more];
+}
+
+export function freshText(ctx: Ctx, agent: string, start: boolean): string {
+  const p = buildPlate(ctx, { agent });
+  const fresh = p.rows.filter((r) => r.fresh);
+  const body = freshBody(p, fresh);
+  if (!start) return body.length === 0 ? "" : [NEW_HEAD, ...body].join("\n");
+  const head = `docket plate: ${p.need} need you${fresh.length > 0 ? `, ${fresh.length} new` : ""}. docket plate has the rest.`;
+  return [head, ...body].join("\n");
 }

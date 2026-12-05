@@ -1727,6 +1727,21 @@ describe("plate hook", () => {
     assert.deepEqual(await docket("plate", "--hook"), { code: 0, out: "", err: "" });
     server = await serve({ dbPath: dbFile, port: 0, now: () => now, env: {}, fetchers: [] });
   });
+
+  test("plate --new prints what the hook would, from the shell; one level at a time", async () => {
+    await imported();
+    await ok("plate", "--as", "s1");
+    assert.equal(await ok("plate", "--new", "--as", "s1"), "Nothing new since your last look.");
+    later(1);
+    stdin = '{"source":"grafana","kind":"alert","ref":"a-1","title":"5xx","needs_me":true}';
+    await ok("item", "put", "--stdin");
+    assert.match(
+      await ok("plate", "--new", "--as", "s1"),
+      /^docket, new since your last look:\n {2}item \d+ {2}unplaced {2}5xx$/,
+    );
+    assert.match(await ok("plate", "--open"), /^Alerts 1$/m);
+    assert.match((await docket("plate", "--open", "--all")).err, /plate takes one of --new, --open, --all/);
+  });
 });
 
 describe("client", () => {
