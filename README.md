@@ -44,13 +44,13 @@ docket plate
 ```
 plate 09:12 · 1 need you
 Decide 1
-  gate ENG-42  Merge #101 after the release?
+  d#3  ENG-42  Merge #101 after the release?
 Next 1
-  ENG-42#1  (1/2) write the migration for the sessions table
+  d#2  ENG-42  (1/2) write the migration for the sessions table
 Also: later: 1 dated step (all: true)
 ```
 
-`docket done ENG-42#1`, `docket later "item 1913" --for 4h` and `docket drop ENG-42/<draft label>` act on a row by its id; `docket reopen` undoes any of them.
+Every row has one fixed id, its d#. `docket done d#2`, `docket later d#1913 --for 4h` and `docket drop d#5` act on a row by it; `docket reopen` undoes any of them.
 
 ## Dashboard
 

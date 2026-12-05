@@ -13,15 +13,15 @@ Run `docket sources`. Its first line names the sources docket fetches itself: ne
 
 ## 2. Judge the sent messages
 
-For each row under "to judge" (`#<n> | #channel author: text | permalink`, then the whole message quoted with `> `):
+For each row under "to judge" (`d#<n> | #channel author: text | permalink`, then the whole message quoted with `> `):
 
 | The message | Record |
 |---|---|
-| Clearly an unsent draft's message: same channel or thread, same person, same ask, in any wording | `docket done <ticket>/<label> --channel <c> --ref <permalink> --stdin` with the quoted message, exactly, with nothing added |
+| Clearly an unsent draft's message: same channel or thread, same person, same ask, in any wording | `docket done <the draft's d#> --channel <c> --ref <permalink> --stdin` with the quoted message, exactly, with nothing added |
 | Fills a draft whose wording is pending | the same call; it keeps the posted time and adds the wording |
 | Might be a draft's message but you are not sure | `docket match <ticket> <label> --ref <permalink> --stdin` with the message; the engineer answers yes or no on the dashboard |
 | No draft, but clearly about a known ticket | `docket log <ticket> "<one line: what was said, to whom>" --kind slack --source sync --ref <permalink>` |
-| Anything else | `docket done "item <n>"` |
+| Anything else | `docket done d#<n>` |
 
 docket matches the engineer's own GitHub reviews to drafts on that PR itself; leave those drafts alone. Match by meaning, never by exact text: the engineer often rewrites drafts. A command that names the message's permalink (`done`, `match` or `log` with `--ref`) closes its row; otherwise close it as the table says, so it is not judged again.
 
@@ -31,11 +31,11 @@ Each Unplaced item gets one decision, or none when unsure:
 
 | The item | Call |
 |---|---|
-| Clearly belongs to an open ticket | `docket attach <n> <ticket>` |
-| Asks the engineer for new work that no open ticket covers | `docket ticket-new <id> "<title>"`, then `docket attach <n> <id>` |
+| Clearly belongs to an open ticket | `docket attach d#<n> <ticket>` |
+| Asks the engineer for new work that no open ticket covers | `docket ticket-new <id> "<title>"`, then `docket attach d#<n> <id>` |
 | Already handled (its line ends in `closed`) and no open ticket covers it | nothing; it leaves the list after the horizon |
 
-Never drop an item that needs the engineer: whether it needs them is docket's rule, not yours. Items that recur (alerts from one channel, review requests, admin mail) belong to a recurring ticket through a `recurring` rule; say so in the finish line instead of attaching them one by one. `docket item <n>` reads one item in full (its text, author, drafts and replies) when the title is not enough; never read the database.
+Never drop an item that needs the engineer: whether it needs them is docket's rule, not yours. Items that recur (alerts from one channel, review requests, admin mail) belong to a recurring ticket through a `recurring` rule; say so in the finish line instead of attaching them one by one. `docket item d#<n>` reads one item in full (its text, author, drafts and replies) when the title is not enough; never read the database.
 
 docket asks "Review this?" on every new review request itself; do not ask it. The engineer's answer shows on the item's plate row (`Review this? yes`) and under "From you"; review only on yes, never answer it yourself.
 
