@@ -8,9 +8,7 @@ import * as commands from "../src/commands.ts";
 import { loadConfig } from "../src/config.ts";
 import { openDb } from "../src/db.ts";
 import * as items from "../src/items.ts";
-import { firstHandled, flow, handled, handledCount, stale } from "../src/overview.ts";
-import * as steps from "../src/steps.ts";
-import * as waits from "../src/waits.ts";
+import { cleared, firstHandled, handled, throughput } from "../src/overview.ts";
 
 let dir = "";
 let db: DatabaseSync;
@@ -58,14 +56,13 @@ describe("handled", () => {
         ["2026-12-01", { Alerts: 1 }],
       ],
     );
-    assert.equal(handledCount(ctx(), "2026-11-30", "2026-11-30"), 4);
     event("2024-08-01 09:00", "log", "imported");
     assert.equal(firstHandled(ctx(), "2026-12-01"), "2026-11-30");
   });
 });
 
-describe("in and out", () => {
-  test("in is what came to the plate on a day, out what was handled of it", () => {
+describe("throughput", () => {
+  test("in is what came to you on a day, out what of it closed, open what was left at the end of the day", () => {
     now = new Date("2026-11-30T01:00:00Z");
     items.put(
       ctx(),
@@ -73,38 +70,19 @@ describe("in and out", () => {
     );
     items.put(ctx(), JSON.stringify({ source: "slack", kind: "message", url: "https://a.slack.com/archives/C1/p2" }));
     commands.draft(ctx(), "ENG-1", "ask", "Can we?", null, null);
-    event("2026-11-30 10:00", "action", "done: message DM · ana: ok", "human");
+    db.prepare("UPDATE item SET closed_at = '2026-11-30T03:00:00.000Z' WHERE needs_me = 1").run();
     event("2026-11-30 10:05", "step", "step 1 done: build");
     now = new Date("2026-12-01T01:00:00Z");
+    const t = throughput(ctx(), "2026-11-30", "2026-12-01");
     assert.deepEqual(
-      flow(ctx(), "2026-11-30", "2026-12-01").map((d) => [d.day, d.in, d.out]),
+      t.days.map((d) => [d.day, d.in, d.out, d.open, d.counts]),
       [
-        ["2026-11-30", 2, 1],
-        ["2026-12-01", 0, 0],
+        ["2026-11-30", 2, 1, 1, { "Steps done": 1 }],
+        ["2026-12-01", 0, 0, 1, {}],
       ],
     );
-  });
-});
-
-describe("stale", () => {
-  test("old unsent drafts, long Doing steps, waits past their ping and quiet in-progress tickets", () => {
-    now = new Date("2026-11-20T01:00:00Z");
-    commands.draft(ctx(), "ENG-1", "old ask", "Can we?", null, null);
-    steps.add(ctx(), "ENG-1", "build");
-    steps.start(ctx(), "ENG-1", "1");
-    waits.wait(ctx(), "ENG-1", "Mai", "https://a.slack.com/archives/C1/p3", "1h");
-    db.prepare("UPDATE event SET ts = '2026-11-20 10:00'").run();
-    db.prepare("UPDATE ticket SET updated_at = '2026-11-20T01:00:00.000Z'").run();
-    now = new Date("2026-12-01T01:00:00Z");
-    commands.ticketNew(ctx(), "ENG-2", "Fresh", "inprogress");
-    assert.deepEqual(
-      stale(ctx()).map((s) => [s.label, s.n, s.names, s.href]),
-      [
-        ["Drafts unsent over 1 day", 1, ["old ask"], "/t/ENG-1"],
-        ["Doing over 3 days", 1, ["ENG-1#1 build"], "/t/ENG-1"],
-        ["Waits past their ping", 1, ["Mai (ENG-1)"], "/t/ENG-1"],
-        ["In progress, quiet 7 days", 1, ["ENG-1 Sessions"], "/t/ENG-1"],
-      ],
-    );
+    assert.equal(t.start, 0);
+    assert.equal(cleared(t), 50);
+    assert.equal(cleared({ days: [], start: 0 }), null);
   });
 });

@@ -700,7 +700,7 @@ describe("sync", () => {
     const page = await (await fetch(`${server.url}/?part=1`)).text();
     assert.match(
       page,
-      /<div class="sources"><\/div>[\s\S]*?class="ic ic-sync sync-btn sync-ok"[^>]*title="Sync sources\n[^"]*\n\nGitHub: synced just now\nAgent: not run yet, auto sync off"/,
+      /<div class="sources"><\/div>[\s\S]*?class="ic ic-sync sync-btn sync-ok"[^>]*title="Sync sources"/,
     );
   });
 
@@ -2191,10 +2191,7 @@ describe("slack", () => {
       /warning: missing im:read, reactions:read, usergroups:read, users:read: names, DMs, group mentions or reactions are left out/,
     );
     const page = await (await fetch(`${server.url}/settings?part=1`)).text();
-    assert.match(
-      page,
-      /class="ic ic-sync sync-btn sync-warn"[^>]*title="[^"]*Slack acme: synced [^"]*, missing im:read/,
-    );
+    assert.match(page, /class="ic ic-sync sync-btn sync-warn"[^>]*title="Sync sources"/);
     assert.match(page, /tone-text-amber">missing im:read, reactions:read, usergroups:read, users:read/);
     assert.match(page, /--allow &#39;GET \/api\/reactions\.get&#39;/);
   });

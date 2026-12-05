@@ -157,7 +157,7 @@ describe("serve", () => {
     assert.match(html, /^<!doctype html>/);
     assert.match(
       html,
-      /<div class="overview-band"><section class="overview">[\s\S]*?<\/section><\/div>\n<main class="split" style="--list: 30%" data-needs-count="\d+" data-tab="inbox" data-ticket="ENG-42">\n<section class="pane pane-list" aria-label="List">[\s\S]*?<nav class="home-tabs" role="tablist">[\s\S]*?<div class="list-body"[^>]*><ul class="rows needs-list plate-list">[\s\S]*?<\/section>\n<div class="splitter" role="separator"[^>]*aria-valuenow="30"[^>]*data-splitter><\/div>\n<section class="pane pane-ticket" aria-label="Ticket">[\s\S]*?<article class="tpane" data-ticket="ENG-42">/,
+      /<\/header>\n<main class="split" style="--list: 30%" data-needs-count="\d+" data-tab="inbox" data-ticket="ENG-42">\n<section class="pane pane-list" aria-label="List">[\s\S]*?<nav class="home-tabs" role="tablist">[\s\S]*?<div class="list-body"[^>]*><div class="stack">[\s\S]*?<\/div><ul class="rows needs-list plate-list">[\s\S]*?<\/section>\n<div class="splitter" role="separator"[^>]*aria-valuenow="30"[^>]*data-splitter><\/div>\n<section class="pane pane-ticket" aria-label="Ticket">[\s\S]*?<article class="tpane" data-ticket="ENG-42">/,
     );
     assert.match(
       await (await fetch(`${server.url}/?tab=tickets`)).text(),
@@ -451,7 +451,7 @@ describe("serve", () => {
       new RegExp(`<ul class="rows ticket-list" data-tab-panel="${tab}"([^>]*)>([\\s\\S]*?)</ul>`).exec(html) ?? [];
     assert.match(
       html,
-      /<span class="tabs" role="tablist" data-tabs="tickets"><button[^>]*data-tab="inprogress" aria-selected="true">In progress <b>1<\/b><\/button><button[^>]*data-tab="todo" aria-selected="false">To do <b>1<\/b><\/button><button[^>]*data-tab="triage" aria-selected="false">Triage <b>1<\/b><\/button><button[^>]*data-tab="backlog" aria-selected="false">Backlog <b>0<\/b><\/button><button[^>]*data-tab="unfiled" aria-selected="false">Unfiled <b>0<\/b><\/button><button[^>]*data-tab="done" aria-selected="false">Done <b>0<\/b><\/button><\/span>/,
+      /<div class="stack" role="tablist" data-tabs="tickets"><button[^>]*class="stack-part tone-blue" data-tab="inprogress"[^>]*>[\s\S]*?In progress <span class="stack-n">1<\/span><\/span><\/button><button[^>]*class="stack-part tone-violet" data-tab="todo"[^>]*>[\s\S]*?To do <span class="stack-n">1<\/span><\/span><\/button><button[^>]*class="stack-part tone-amber" data-tab="triage"[^>]*>[\s\S]*?Triage <span class="stack-n">1<\/span><\/span><\/button><button[^>]*class="stack-part tone-green" data-tab="done" style="flex-grow:0">[\s\S]*?Done <span class="stack-n">0<\/span><\/span><\/button><\/div>/,
     );
     assert.equal(panel("inprogress")[1], "");
     assert.match(panel("inprogress")[2] ?? "", /data-key="t-ENG-42"/);
@@ -468,10 +468,16 @@ describe("serve", () => {
       /class="ticket is-closed" data-key="t-ENG-7"[\s\S]*?<span class="t-next">done /,
     );
     assert.doesNotMatch(panel("todo")[2] ?? "", /data-key="t-ENG-7"/);
-    assert.match(html, /data-tab="done" aria-selected="false">Done <b>1<\/b>/);
+    assert.match(
+      html,
+      /data-tab="done" style="flex-grow:0"><span class="stack-bar"><\/span><span class="stack-label">Done <span class="stack-n">1<\/span>/,
+    );
     assert.equal((await setConfigKey("horizon", '"month"')).status, 200);
     const month = await (await fetch(`${server.url}/?tab=tickets&part=1`)).text();
-    assert.match(month, /data-tab="done" aria-selected="false">Done <b>1<\/b>/);
+    assert.match(
+      month,
+      /data-tab="done" style="flex-grow:0"><span class="stack-bar"><\/span><span class="stack-label">Done <span class="stack-n">1<\/span>/,
+    );
   });
 
   test("a folder tab splits into foldable ticket groups once open tickets span two groups", async () => {
@@ -1228,34 +1234,25 @@ describe("serve", () => {
     assert.match(log, /<li class="event" data-key="ev-\d+" data-open="\/\?tab=tickets&amp;t=ENG-7">/);
   });
 
-  test("the overview sits above the two panes: the inbox with the oldest, stale, throughput, handled on the days with any", async () => {
-    await askGate();
+  test("the Log opens with the performance chart: the cleared share boxed with the totals, a bar and a point per day", async () => {
     await docket(["step", "add", "ENG-42", "write the migration"]);
-    await docket(["step", "add", "ENG-42", "ship it"]);
     await docket(["done", "ENG-42#1"]);
     const html = await (await fetch(`${server.url}/?part=1`)).text();
-    const top = /<div class="overview-band">([\s\S]*?)<\/div>\n<main class="split"/.exec(html)?.[1] ?? "";
-    assert.match(top, /^<section class="overview">/);
+    assert.doesNotMatch(html, /class="overview|panel=performance/);
+    const log = drawerBody(await (await fetch(`${server.url}/?panel=log&part=1`)).text());
     assert.match(
-      top,
-      /<span class="tile-title">Inbox<\/span>[\s\S]*?<div class="donut"[^>]*><svg[\s\S]*?<\/svg><span class="donut-n">2<\/span>/,
+      log,
+      /^<div class="perf"><div class="perf-head"><div class="hero-row"><span class="hero">[^<]+<\/span><span class="hero-sub">cleared<\/span>[\s\S]*?<div class="perf-stats">[\s\S]*?Arrived[\s\S]*?Handled[\s\S]*?Open now[\s\S]*?Open at start[\s\S]*?<span class="perf-stat-n">1<\/span><span class="perf-stat-l">Work done<\/span>[\s\S]*?<div class="seg compact"/,
     );
-    assert.match(top, /<a class="tile-note" href="\/\?tab=inbox&amp;t=ENG-\d+&amp;row=[^"]+">oldest /);
     assert.match(
-      top,
-      /<span class="tile-title">Inbox<\/span>[\s\S]*?<span class="tile-title">Stale<\/span><\/div><div class="hero(?: is-clear)?">\d+<\/div><ul class="stale-list">[\s\S]*?<span class="tile-title">Throughput<\/span>[\s\S]*?class="tone-orange" points=/,
+      log,
+      /<div class="combo">[\s\S]*?<span class="combo-xl">today<\/span><\/div><\/div><\/div><div class="log-head">/,
     );
-    const handledTile = /<span class="tile-title">Handled<\/span>[\s\S]*$/.exec(top)?.[0] ?? "";
-    assert.match(handledTile, /^<span class="tile-title">Handled<\/span><\/div><div class="hero">1<\/div>/);
-    const tips = (text: string) => [...text.matchAll(/<span data-tip="([^"]*)">/g)].map((m) => m[1]);
-    assert.equal(tips(handledTile).length, 1);
-    assert.match(tips(handledTile)[0] ?? "", /^\d\d-\d\d · All 1 · Steps 1$/);
-    assert.match(handledTile, /<span>today<\/span><\/div><\/div>/);
-    const flowTips = (text: string) => tips(/Throughput[\s\S]*?<span class="tile-title">Handled/.exec(text)?.[0] ?? "");
-    assert.equal(flowTips(top).length, 14);
-    assert.equal((await setConfigKey("horizon", '"7d"')).status, 200);
-    assert.equal(flowTips(await (await fetch(`${server.url}/?part=1`)).text()).length, 7);
-    assert.equal((await setConfigKey("horizon", '"9d"')).status, 400);
+    const tips = [...log.matchAll(/<span class="tip-head">([^<]+)<\/span>([\s\S]*?)<\/span><\/span><\/span>/g)];
+    assert.ok(tips.length >= 1 && tips.length <= 7);
+    assert.match(tips.at(-1)?.[2] ?? "", /<span>Steps<\/span><b class="tip-n">1<\/b>/);
+    assert.equal((await setConfigKey("horizon", '"month"')).status, 200);
+    assert.equal((await setConfigKey("horizon", '"7d"')).status, 400);
   });
 
   test("ticket progress is a ring on its row and a bar on its page", async () => {
@@ -1749,7 +1746,7 @@ describe("serve", () => {
     const html = await (await fetch(`${server.url}/?part=1`)).text();
     assert.match(
       html,
-      /<div class="sync"><button type="button" class="ic ic-sync sync-btn sync-bad" data-act="sync" data-what="sources" title="Sync sources\nFailed: no source is on \(docket config fetch\)\n\nAgent: not run yet, auto sync off"/,
+      /<div class="sync"><button type="button" class="ic ic-sync sync-btn sync-bad" data-act="sync" data-what="sources" title="Sync sources"/,
     );
     assert.equal((await call("POST", "/sync", { what: "everything" })).status, 400);
   });
@@ -1778,7 +1775,7 @@ describe("serve", () => {
     assert.deepEqual([finished.status, finished.detail], ["finished", `${dbFile} ${server.url}`]);
     assert.match(
       await (await fetch(`${server.url}/?part=1`)).text(),
-      /<div class="sync"><button type="button" class="ic ic-sync sync-btn sync-ok" data-act="sync" data-what="sources" title="Sync sources\n[^"]+\nAgent: last run [^"]+"/,
+      /<div class="sync"><button type="button" class="ic ic-sync sync-btn sync-ok" data-act="sync" data-what="sources" title="Sync sources"/,
     );
 
     setCommand(["node", "-e", "console.error('no connector'); process.exit(3)"]);
@@ -1790,10 +1787,7 @@ describe("serve", () => {
     db.close();
     assert.deepEqual([failed.status, failed.detail], ["failed", "exit 3: no connector"]);
     const shown = await (await fetch(`${server.url}/?part=1`)).text();
-    assert.match(
-      shown,
-      /class="ic ic-sync sync-btn sync-bad"[^>]*title="[^"]*Agent: last run [^"]*, exit 3: no connector, auto sync off"/,
-    );
+    assert.match(shown, /class="ic ic-sync sync-btn sync-bad"[^>]*title="Sync sources"/);
     const row = keyRow(listBody(shown), "l-fail-agent");
     assert.match(
       row,
@@ -1851,7 +1845,6 @@ describe("serve", () => {
     const start = () =>
       serve({ dbPath: dbFile, port: 0, now: () => clock, env: process.env, autoSyncCheckMs: 20, fetchers: [] });
     server = await start();
-    assert.match(await (await fetch(`${server.url}/?part=1`)).text(), /auto sync every 4h, next \d\d:\d\d"/);
     clock = new Date("2026-08-05T09:30:00Z");
     await new Promise((r) => setTimeout(r, 80));
     assert.equal((await syncState()).status, "idle");
@@ -2310,7 +2303,7 @@ describe("today", () => {
     await docket(["start", "ENG-42#1"]);
     const html = await home();
     const list = listBody(html);
-    assert.match(list, /^<ul class="rows needs-list plate-list">/);
+    assert.match(list, /^<div class="stack">[\s\S]*?<\/div><ul class="rows needs-list plate-list">/);
     const alert = verbRows(html, "Alert");
     assert.match(alert, /API 5xx/);
     assert.match(alert, /data-act="item-done"/);
@@ -2469,12 +2462,10 @@ describe("home panes", () => {
           ["unplaced", "Unplaced", "/?tab=unplaced&amp;t=ENG-7", tab === "unplaced"],
         ],
       );
-      assert.match(
-        html,
-        /data-home-tab="tickets" href="[^"]*">Tickets <b>\d+<\/b><\/a><details class="menu tab-menu" data-key="tickets-pick"><summary class="tab-arrow"[^>]*><svg[\s\S]*?<\/svg><\/summary><div class="menu-pop"><span class="tabs" role="tablist" data-tabs="tickets"><button type="button" role="tab" class="tab on" data-tab="inprogress"/,
-        tab,
-      );
-      assert.doesNotMatch(list, /data-tabs="tickets"/);
+      assert.match(html, /data-home-tab="tickets" href="[^"]*">Tickets <b>\d+<\/b><\/a><a class="tab/, tab);
+      if (tab === "tickets")
+        assert.match(list, /^<div class="tickets"><div class="stack" role="tablist" data-tabs="tickets">/);
+      else assert.doesNotMatch(list, /data-tabs="tickets"/);
     }
     const { html } = await page("/?tab=inbox&t=ENG-7&part=1");
     const counts = Object.fromEntries(tabs(html).map((b) => [b.tab, b.count === undefined ? null : Number(b.count)]));
