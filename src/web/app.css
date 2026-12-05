@@ -2607,21 +2607,6 @@ kbd {
 .area .hits > span:hover {
   background: linear-gradient(var(--line), var(--line)) center / 1px 100% no-repeat;
 }
-.area .hits > span:hover::after {
-  content: attr(data-tip);
-  position: absolute;
-  bottom: calc(100% + 4px);
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 4;
-  padding: 2px 8px;
-  border-radius: 6px;
-  background: var(--text);
-  color: var(--panel);
-  font-size: 11.5px;
-  white-space: nowrap;
-  pointer-events: none;
-}
 .hero-row {
   display: flex;
   align-items: baseline;
@@ -2936,12 +2921,13 @@ button.stack-part.on {
   top: 62px;
   right: 16px;
   bottom: auto;
-  width: min(460px, calc(100vw - 32px));
+  width: min(760px, calc(100vw - 32px));
   border: 1px solid var(--line);
   border-radius: 10px;
 }
 .drawer-pop .drawer-body {
   padding: 14px 16px 12px;
+  overflow: visible;
 }
 .perf {
   display: grid;
@@ -2967,5 +2953,59 @@ button.stack-part.on {
   margin-left: 0;
 }
 .perf .area .plot {
-  height: 96px;
+  height: 140px;
+}
+.area .tip {
+  position: absolute;
+  top: calc(100% + 6px);
+  z-index: 5;
+  display: none;
+  min-width: 150px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.16);
+  font-size: 12px;
+  pointer-events: none;
+}
+.area .tip-right {
+  left: 50%;
+}
+.area .tip-left {
+  right: 50%;
+}
+.area .hits > span:hover > .tip {
+  display: grid;
+  gap: 3px;
+}
+.tip-head {
+  margin-bottom: 2px;
+  font-weight: 600;
+}
+.tip-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.tip-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--tone);
+}
+.tip-n {
+  margin-left: auto;
+  padding-left: 12px;
+  color: var(--text);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.tip-sep {
+  height: 1px;
+  margin: 2px 0;
+  background: var(--line);
 }

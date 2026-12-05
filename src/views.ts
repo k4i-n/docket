@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { AwayState } from "./away.ts";
 import type { Backup, BackupState } from "./backup.ts";
-import { bar, lines, percent, ring, type Segment, stack } from "./charts.ts";
+import { bar, lines, percent, ring, type Segment, stack, type TipLine } from "./charts.ts";
 import { asks, byOrder, type Ctx, draftHref, getDraft, letters, openTickets, recentlyDone } from "./commands.ts";
 import {
   type Config,
@@ -1797,12 +1797,6 @@ function periodDays(ctx: Ctx): { first: string; last: string; before: { first: s
   return { first, last, before };
 }
 
-function handledText(counts: Record<string, number>): string {
-  return HANDLED.filter((k) => (counts[k.key] ?? 0) > 0)
-    .map((k) => `${k.label} ${counts[k.key]}`)
-    .join(", ");
-}
-
 function points(change: number): string {
   if (change === 0) return "";
   return `<span class="delta ${change > 0 ? "up" : "down"}" title="vs previous period">${change > 0 ? "↑" : "↓"} ${Math.abs(change)} pts</span>`;
@@ -1817,15 +1811,18 @@ function performancePanel(ctx: Ctx): string {
     const start = i === 0 ? t.start : (t.days[i - 1]?.open ?? 0);
     const came = start + d.in;
     const pct = came === 0 ? 100 : Math.min(100, Math.round((d.out / came) * 100));
-    const done = handledText(d.counts);
-    const tip = [
-      d.label,
-      came === 0 ? "nothing to clear" : `${pct}% cleared`,
-      `arrived ${d.in}`,
-      `handled ${d.out}`,
-      `open ${d.open}`,
-      ...(done === "" ? [] : [done]),
-    ].join(" · ");
+    const done: TipLine[] = HANDLED.filter((k) => (d.counts[k.key] ?? 0) > 0).map((k) => ({
+      tone: k.tone,
+      label: k.label,
+      value: String(d.counts[k.key]),
+    }));
+    const tip: TipLine[] = [
+      { tone: "accent", label: "Cleared", value: came === 0 ? "–" : `${pct}%` },
+      { tone: "orange", label: "Arrived", value: String(d.in) },
+      { tone: "green", label: "Handled", value: String(d.out) },
+      { tone: "grey", label: "Open", value: String(d.open) },
+      ...(done.length === 0 ? [] : [null, ...done]),
+    ];
     return { label: d.label, values: [pct], tip };
   });
   const hero = `<div class="hero-row"><span class="hero">${rate === null ? "–" : `${rate}%`}</span><span class="hero-sub">cleared</span>${rate === null || previous === null ? "" : points(rate - previous)}</div>`;

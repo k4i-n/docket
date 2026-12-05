@@ -39,7 +39,19 @@ export function stack(parts: Segment[], tabs: string | null = null): string {
     : `<div class="stack" role="tablist" data-tabs="${esc(tabs)}">${shown}</div>`;
 }
 
-export type Point = { label: string; values: number[]; tip: string };
+export type TipLine = { tone: string; label: string; value: string } | null;
+export type Point = { label: string; values: number[]; tip: TipLine[] };
+
+function tipBox(head: string, rows: TipLine[], side: string): string {
+  const lines = rows
+    .map((r) =>
+      r === null
+        ? `<span class="tip-sep"></span>`
+        : `<span class="tip-row"><i class="tip-dot tone-${r.tone}"></i><span>${esc(r.label)}</span><b class="tip-n">${esc(r.value)}</b></span>`,
+    )
+    .join("");
+  return `<span class="tip tip-${side}"><span class="tip-head">${esc(head)}</span>${lines}</span>`;
+}
 
 export function lines(points: Point[], tones: string[], end: string, top: number | null = null): string {
   const max = top ?? Math.max(1, ...points.flatMap((p) => p.values));
@@ -69,9 +81,9 @@ export function lines(points: Point[], tones: string[], end: string, top: number
     .join("");
   const pad = points.length === 1 ? 0 : round(-step / 2);
   const hits = points
-    .map((p) => {
+    .map((p, i) => {
       const dots = tones.map((t, k) => `<i class="tone-${t}" style="top:${y(p.values[k] ?? 0)}%"></i>`).join("");
-      return `<span data-tip="${esc(p.tip)}">${dots}</span>`;
+      return `<span>${dots}${tipBox(p.label, p.tip, i < points.length / 2 ? "right" : "left")}</span>`;
     })
     .join("");
   const first = points[0]?.label ?? "";
