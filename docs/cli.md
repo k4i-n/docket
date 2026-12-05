@@ -111,7 +111,7 @@ Config lives in the database. `docket config` lists every key with its value:
 | `autoSync` | `false` | run the agent every `syncEvery` after its last run |
 | `syncEvery` | `4h` | 5m to 8h |
 | `fetchEvery` | `1m` | how often built-in sources fetch, 1m to 60m |
-| `horizon` | `"14d"` | the Overview period (Throughput, Handled) and the Tickets Done tab, switched in the Overview: `7d`, `14d`, `30d`, `week`, `month` or `all` |
+| `horizon` | `"week"` | the period of the Log's chart and the Tickets Done tab, switched above the chart: `week`, `month` or `all` |
 | `githubReviewQuery` | `"is:pr is:open review-requested:@me archived:false draft:false"` | the GitHub search for review requests |
 | `issueRepo` | `""` | `owner/name` a note's "Open as GitHub issue" files into when the ticket's `repo` is not one |
 | `githubPrQuery` | `"is:pr author:@me"` | the GitHub search for your PRs (docket adds `updated:>=` the last fetch) |
