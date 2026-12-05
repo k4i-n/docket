@@ -45,17 +45,7 @@ import { neighbours } from "./reflect.ts";
 import { teamOf, workspaceOf, workspacesByTeam } from "./slackteam.ts";
 import { firstLine, isDoing, listSteps, places, progress } from "./steps.ts";
 import { parseTable } from "./table.ts";
-import {
-  cut,
-  githubName,
-  githubRef,
-  isDate,
-  nowIso,
-  nowTs,
-  sinceDate,
-  startOfDayIso,
-  today,
-} from "./util.ts";
+import { cut, githubName, githubRef, isDate, nowIso, nowTs, sinceDate, startOfDayIso, today } from "./util.ts";
 
 export const BRAND = "Docket";
 
