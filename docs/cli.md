@@ -60,6 +60,7 @@ A value is one argument: quote text with spaces. `@path` reads the value from a 
 | `docket item show <key>` | any entity by any key |
 | `docket item find "<words>" [<ticket>] [-n 10]` | an exact key first, then entities and log lines whose text holds the words, with the matching text |
 | `docket item list [--new \| --open \| --all] [--as <session>]` | the plate: everything open, by group |
+| `docket item list --sync` | what a sync judges: open tickets, unsent drafts, drafts sent with wording pending, open waits, the user's sent messages to judge, and the Unplaced items |
 
 The plate lists, in this order: **Alerts** (alerts that need you; an alert that reports recovery closes the open alerts of its source with the same subject), **Ready to ship** (my approved PRs), **Fix PR** (my PRs with changes requested, failing checks or comments), **Review**, **Reply** (messages, threads, mail and other items that need you), **Unplaced** (issues that need you and have no ticket), **Due** (unsent drafts whose send time has come, waits past their ping time), **Send later** (drafts with a send time ahead), **Decide** (open gates, proposed draft matches), **Doing** (started steps), **Dated** (steps dated today or earlier), **Next** (for each ticket in progress, and to-do tickets marked Urgent or High: its first open step that is not started or dated; with no open step, its summary; with neither, Planning), **Fix ticket** (in-progress and to-do tickets missing summary or owner). Each row is the entity's `did`, `kind`, `key`, `state` and `title`, with the plate's `note` and `new: true` when it is new or changed since the caller's last look. `also` counts what it does not list. `--new` lists only what is new since the caller's last look (the whole plate on a session's first look), `--open` only the groups that need processing, `--all` adds what `also` counts. `--as <session>` names the caller.
 
@@ -77,7 +78,7 @@ try: docket note show FR-9#15
 | Command | Does |
 |---|---|
 | `docket config show [key]`, `docket config set <key> <json>` | prints the effective config, or stores a value checked against the default's type |
-| `docket config source list` | what a sync needs: the sources docket fetches itself, each source's last sync, cursor, error or warning, open tickets, unsent drafts, open waits, the user's sent messages to judge, and the Unplaced items |
+| `docket config source list` | the sources docket fetches itself, then each source's last sync, cursor, error or warning |
 | `docket config source add slack <workspace>` | adds a [Slack workspace](sources.md#sources-docket-fetches-itself) as the source `slack-<workspace>` |
 | `docket config source add script <name> every 5m -- <program> [args]` | adds a [script source](sources.md#script-sources) |
 | `docket config source set <name> [on true\|false] [every 5m] [cursor <c>] [error <text>]` | turns a script source on or off, changes its interval, or records a sync of any source |
