@@ -100,6 +100,7 @@ describe("entities", () => {
     await ok("ticket", "set", "ENG-1", "owner", "null");
     assert.equal((await data("ticket", "show", "ENG-1")).owner, null);
     assert.match(await refused("note", "set", "ENG-1#3", "text", "@/no/such/file"), /no file \/no\/such\/file/);
+    assert.match(await refused("note", "set", "ENG-1#3", "title", "-", "text", "-"), /stdin is read once/);
   });
 
   test("list takes a parent and filters; a field given twice matches either value", async () => {

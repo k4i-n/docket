@@ -175,6 +175,8 @@ function readValue(raw: string, io: Io): string | null {
 
 function pairs(rest: string[], io: Io, joinRepeats: boolean): Record<string, string | null> {
   if (rest.length % 2 !== 0) fail(`fields come in pairs: field value; ${rest.at(-1)} has no value`);
+  if (rest.filter((v, i) => i % 2 === 1 && v === "-").length > 1)
+    fail("stdin is read once: give one field as -, the others as @path");
   const fields: Record<string, string | null> = {};
   for (let i = 0; i < rest.length; i += 2) {
     const field = rest[i] as string;
