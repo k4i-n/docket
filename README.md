@@ -2,7 +2,7 @@
 
 A local work record for one engineer's tickets, kept in one SQLite file and read and written by coding agents through a compact CLI, `docket`.
 
-Agents that keep ticket state in markdown re-read the whole file for every edit, and a cold start costs thousands of tokens per ticket. `docket` keeps each ticket's state, steps, timeline, notes, drafts and the PRs, threads and alerts around it in one database, caps state fields at one line, and answers "what is on my plate" in one read: `docket plate` lists everything open by group, each row with the id the row actions take.
+Agents that keep ticket state in markdown re-read the whole file for every edit, and a cold start costs thousands of tokens per ticket. `docket` keeps each ticket's state, steps, timeline, notes, drafts and the PRs, threads and alerts around it in one database, caps state fields at one line, and answers "what is on my plate" in one read: `docket item list` lists everything open by group. Every command reads or writes entities by exact key (`ENG-42`, `ENG-42#3`) and prints YAML.
 
 ![Dashboard](docs/images/dashboard.png)
 
@@ -10,8 +10,8 @@ Agents that keep ticket state in markdown re-read the whole file for every edit,
 
 ```sh
 brew install k4i-n/tap/docket
-brew services start docket    # runs docket serve at login
-docket plate
+brew services start docket    # runs docket service run at login
+docket item list
 ```
 
 From source, with Node.js 24 or newer and no runtime dependencies:
@@ -19,10 +19,10 @@ From source, with Node.js 24 or newer and no runtime dependencies:
 ```sh
 git clone https://github.com/k4i-n/docket
 ln -s "$PWD/docket/src/cli.ts" ~/.local/bin/docket
-docket service install        # macOS; elsewhere run docket serve under a supervisor
+docket service add            # macOS; elsewhere run docket service run under a supervisor
 ```
 
-`docket serve` is the only process that opens the database (`~/.docket/docket.db`); the CLI, the dashboard on `http://127.0.0.1:7420` and every agent go through it.
+`docket service run` is the only process that opens the database (`~/.docket/docket.db`); the CLI, the dashboard on `http://127.0.0.1:7420` and every agent go through it.
 
 Agents use the same `docket` CLI as people. For Claude Code, the plugin adds session hooks that show what is new on the plate and keep work recorded, and the sync skill:
 
@@ -33,28 +33,33 @@ Agents use the same `docket` CLI as people. For Claude Code, the plugin adds ses
 ## Example
 
 ```sh
-docket ticket-new ENG-42 "Sync login sessions across devices" --dir inprogress
-docket step add ENG-42 "write the migration for the sessions table"
-docket set ENG-42 gate "Merge #101 after the release?"
-docket log ENG-42 "opened the PR" --ref https://github.com/acme/web/pull/101
-docket step add ENG-42 "tell QA" --date tomorrow
-docket plate
+docket ticket add id ENG-42 title "Sync login sessions across devices" state inprogress
+docket step add ENG-42 title "write the migration for the sessions table"
+docket gate add ENG-42 question "Merge #101 after the release?"
+docket log add ENG-42 text "opened the PR" ref https://github.com/acme/web/pull/101
+docket step add ENG-42 title "tell QA" date tomorrow
+docket item list --open
 ```
 
-```
-plate 09:12 · 1 need you
-Decide 1
-  d#3  ENG-42  Merge #101 after the release?
-Next 1
-  d#2  ENG-42  (1/2) write the migration for the sessions table
-Also: later: 1 dated step (all: true)
+```yaml
+at: 2026-12-06T05:16:16.650Z
+need_you: 1
+groups:
+- group: decide
+  label: Decide
+  items:
+  - did: d#3
+    kind: gate
+    key: ENG-42#2
+    state: open
+    title: "Merge #101 after the release?"
 ```
 
-Every row has one fixed id, its d#. `docket done d#2`, `docket later d#1913 --for 4h` and `docket drop d#5` act on a row by it; `docket reopen` undoes any of them.
+Every ticket numbers what it holds in one sequence: the first step is `ENG-42#1`, the gate `ENG-42#2`, the dated step `ENG-42#3`. A key names one thing for good and is never reused. `docket step set ENG-42#1 state done` closes the step and prints the next one; `docket help` lists every kind and field.
 
 ## Dashboard
 
-`docket serve` also serves a live dashboard on `http://127.0.0.1:7420`. A list on the left (Inbox, Tickets, Recurring, PRs, Unplaced) and the open ticket on the right, with its status, steps, items, notes, files and log; drag the line between them to resize. Log, which opens with a chart of how much you clear and the work you do each day, and Settings open as a panel over the right side. Search sits in the header, across everything or only the open ticket. Any write from the CLI or an agent shows within a second. Light and dark themes follow the system, or the choice in Settings:
+`docket service run` also serves a live dashboard on `http://127.0.0.1:7420`. A list on the left (Inbox, Tickets, Recurring, PRs, Unplaced) and the open ticket on the right, with its status, steps, items, notes, files and log; drag the line between them to resize. Log, which opens with a chart of how much you clear and the work you do each day, and Settings open as a panel over the right side. Search sits in the header, across everything or only the open ticket. Any write from the CLI or an agent shows within a second. Light and dark themes follow the system, or the choice in Settings:
 
 ![Dashboard in the dark theme](docs/images/dashboard-dark.png)
 

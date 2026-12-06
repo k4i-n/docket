@@ -34,8 +34,8 @@ Give the engineer the one command that stores the key, and let them run it (they
 
 ```sh
 DOCKET_SINCE= node ~/.docket/sources/<name>.mjs | head -3     # lines, or the error on stderr
-docket source add <name> --every 5m -- node ~/.docket/sources/<name>.mjs [args]
-docket fetch <name>
+docket config source add script <name> every 5m -- node ~/.docket/sources/<name>.mjs [args]
+docket config source run <name>
 ```
 
-`docket source add` works from the terminal only; the API and the dashboard cannot add or change a command docket runs. `docket source set <name> --off` pauses it, `docket source remove <name>` stops it. Report its line under `sources` in `docket sources` and the rows `docket plate` shows from it, and nothing else.
+`docket config source add` works from the terminal only; the API and the dashboard cannot add or change a command docket runs. `docket config source set <name> on false` pauses it, `docket config source remove <name>` stops it. Report its line under `sources` in `docket config source list` and the rows `docket item list` shows from it, and nothing else.
