@@ -575,7 +575,12 @@ async function execute(planned: Planned, values: Values, io: Io): Promise<number
   return await request(planned.call, values, io);
 }
 
+const HOOK_FORMS: Record<string, string> = { plate: "plate", record: "record", "record-gate": "gate" };
+
 export async function run(argv: string[], io: Io): Promise<number> {
+  const [first, flag, ...more] = argv;
+  const hookForm = first === undefined ? undefined : HOOK_FORMS[first];
+  if (hookForm !== undefined && flag === "--hook" && more.length === 0) return await runHook(["run", hookForm], {}, io);
   let parsed: { values: Values; positionals: string[] };
   const dash = argv.indexOf("--");
   try {

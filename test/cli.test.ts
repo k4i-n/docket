@@ -238,6 +238,8 @@ describe("hooks and help", () => {
     assert.equal(await ok("hook", "run", "gate"), "");
     assert.equal(await ok("hook", "run", "record"), "");
     assert.match(await refused("hook", "run", "other"), /no hook other/);
+    stdin = "not json";
+    for (const old of ["plate", "record", "record-gate"]) assert.equal(await ok(old, "--hook"), "", old);
   });
 
   test("help prints the grammar; no command prints it with exit 2", async () => {
