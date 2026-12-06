@@ -271,6 +271,111 @@ ${DID_TRIGGERS}`;
 
 export const NEXT_ITEM_ID = "(SELECT coalesce(max(seq), 0) + 1 FROM sqlite_sequence WHERE name = 'did')";
 
+const NUMBERED_TABLES = ["item", "wait", "draft", "note", "file"] as const;
+
+const nextNumber = (ticket: string) =>
+  `(SELECT coalesce(max(n), 0) + 1 FROM (SELECT n FROM did WHERE ticket = ${ticket}
+    UNION ALL SELECT n FROM did_key WHERE ticket = ${ticket}))`;
+
+const numberedTriggers = (t: string) => `
+CREATE TRIGGER did_${t}_ai AFTER INSERT ON ${t} BEGIN
+  INSERT INTO did(kind, row, ticket, n)
+  VALUES ('${t}', new.id, new.ticket_id, CASE WHEN new.ticket_id IS NULL THEN NULL ELSE ${nextNumber("new.ticket_id")} END);
+END;
+CREATE TRIGGER did_${t}_move AFTER UPDATE OF ticket_id ON ${t} WHEN new.ticket_id IS NOT old.ticket_id BEGIN
+  UPDATE did SET ticket = new.ticket_id,
+    n = CASE WHEN new.ticket_id IS NULL THEN NULL ELSE ${nextNumber("new.ticket_id")} END
+  WHERE kind = '${t}' AND row = new.id AND gone_at IS NULL AND ticket IS NOT new.ticket_id;
+END;`;
+
+const STEP_NUMBER_TAKEN = `EXISTS (SELECT 1 FROM did WHERE ticket = new.ticket_id AND n = new.n AND NOT (kind = 'step' AND row = new.id))
+  OR EXISTS (SELECT 1 FROM did_key k WHERE k.ticket = new.ticket_id AND k.n = new.n
+    AND k.did IS NOT (SELECT id FROM did WHERE kind = 'step' AND row = new.id AND gone_at IS NULL))`;
+
+const STEP_TRIGGERS = `
+CREATE TRIGGER did_step_ai AFTER INSERT ON step BEGIN
+  UPDATE step SET n = ${nextNumber("new.ticket_id")} WHERE id = new.id AND (${STEP_NUMBER_TAKEN});
+  INSERT INTO did(kind, row, ticket, n) SELECT 'step', id, ticket_id, n FROM step WHERE id = new.id;
+END;
+CREATE TRIGGER did_step_move AFTER UPDATE OF ticket_id, n ON step
+WHEN new.ticket_id IS NOT old.ticket_id OR new.n IS NOT old.n BEGIN
+  UPDATE step SET n = ${nextNumber("new.ticket_id")} WHERE id = new.id AND (${STEP_NUMBER_TAKEN});
+  UPDATE did SET ticket = new.ticket_id, n = (SELECT n FROM step WHERE id = new.id)
+  WHERE kind = 'step' AND row = new.id AND gone_at IS NULL;
+END;`;
+
+const IDENTITY_TRIGGERS = `${NUMBERED_TABLES.map(numberedTriggers).join("\n")}
+${STEP_TRIGGERS}
+${[...NUMBERED_TABLES, "step"]
+  .map(
+    (t) => `CREATE TRIGGER did_${t}_ad AFTER DELETE ON ${t} BEGIN
+  UPDATE did SET gone_at = ${GONE} WHERE kind = '${t}' AND row = old.id AND gone_at IS NULL;
+END;
+CREATE TRIGGER did_${t}_rev AFTER UPDATE ON ${t} BEGIN
+  UPDATE did SET rev = rev + 1 WHERE kind = '${t}' AND row = new.id AND gone_at IS NULL;
+END;`,
+  )
+  .join("\n")}
+CREATE TRIGGER did_ticket_ai AFTER INSERT ON ticket BEGIN
+  INSERT INTO did(kind, ticket) VALUES ('ticket', new.id);
+  INSERT INTO did(kind, ticket, n, label) SELECT 'gate', new.id, ${nextNumber("new.id")}, new.gate WHERE ${LIVE_GATE};
+END;
+CREATE TRIGGER did_gate_au AFTER UPDATE OF gate ON ticket WHEN ${LIVE_GATE} AND new.gate IS NOT old.gate BEGIN
+  INSERT INTO did(kind, ticket, n, label) VALUES ('gate', new.id, ${nextNumber("new.id")}, new.gate);
+END;
+CREATE TRIGGER did_ticket_au AFTER UPDATE OF id ON ticket WHEN new.id IS NOT old.id BEGIN
+  UPDATE did SET ticket = new.id WHERE ticket = old.id AND gone_at IS NULL;
+END;
+CREATE TRIGGER did_ticket_ad AFTER DELETE ON ticket BEGIN
+  UPDATE did SET gone_at = ${GONE} WHERE ticket = old.id AND gone_at IS NULL;
+END;
+CREATE TRIGGER did_ticket_rev AFTER UPDATE ON ticket BEGIN
+  UPDATE did SET rev = rev + 1 WHERE kind = 'ticket' AND ticket = new.id AND gone_at IS NULL;
+END;
+CREATE TRIGGER did_key_keep AFTER UPDATE OF ticket, n ON did
+WHEN old.n IS NOT NULL AND (old.ticket IS NOT new.ticket OR old.n IS NOT new.n) BEGIN
+  INSERT OR REPLACE INTO did_key(ticket, n, did) VALUES (old.ticket, old.n, old.id);
+END;`;
+
+const IDENTITY = `ALTER TABLE did ADD COLUMN n INTEGER;
+ALTER TABLE did ADD COLUMN rev INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE did ADD COLUMN label TEXT;
+CREATE TABLE IF NOT EXISTS did_key(ticket TEXT NOT NULL, n INTEGER NOT NULL, did INTEGER NOT NULL,
+  PRIMARY KEY(ticket, n));
+DELETE FROM did_key;
+${DID_ROW_TABLES.map(
+  (t) =>
+    `UPDATE did SET ticket = (SELECT ticket_id FROM ${t} WHERE id = did.row) WHERE kind = '${t}' AND gone_at IS NULL;`,
+).join("\n")}
+UPDATE did SET label = (SELECT gate FROM ticket WHERE id = did.ticket)
+WHERE kind = 'gate' AND gone_at IS NULL AND id IN (SELECT max(id) FROM did WHERE kind = 'gate' GROUP BY ticket)
+  AND EXISTS (SELECT 1 FROM ticket WHERE id = did.ticket AND trim(coalesce(gate, '')) NOT IN ('', '-'));
+INSERT INTO did(kind, row, ticket) SELECT 'file', id, ticket_id FROM file ORDER BY id;
+UPDATE did SET n = (SELECT n FROM step WHERE id = did.row) WHERE kind = 'step' AND gone_at IS NULL;
+WITH base AS (SELECT ticket_id AS t, max(n) AS m FROM step GROUP BY ticket_id),
+ranked AS (SELECT id, ticket, row_number() OVER (PARTITION BY ticket ORDER BY id) AS r FROM did
+  WHERE ticket IS NOT NULL AND kind NOT IN ('ticket', 'step'))
+UPDATE did SET n = (SELECT coalesce(b.m, 0) + r.r FROM ranked r LEFT JOIN base b ON b.t = r.ticket WHERE r.id = did.id)
+WHERE id IN (SELECT id FROM ranked);
+CREATE UNIQUE INDEX IF NOT EXISTS did_number ON did(ticket, n) WHERE n IS NOT NULL AND gone_at IS NULL;
+${IDENTITY_TRIGGERS}`;
+
+export function nextNumberOf(db: DatabaseSync, ticket: string): number {
+  return one<{ n: number }>(db, `SELECT ${nextNumber("?1")} AS n`, ticket)?.n ?? 1;
+}
+
+function ensureIdentity(db: DatabaseSync): void {
+  if (hasColumn(db, "did", "n")) return;
+  const old = all<{ name: string }>(
+    db,
+    "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'did\\_%' ESCAPE '\\'",
+  );
+  transaction(db, () => {
+    for (const t of old) db.exec(`DROP TRIGGER ${t.name}`);
+    db.exec(IDENTITY);
+  });
+}
+
 const UNMIGRATED_COLUMNS = [
   ["wait", "pinged_at"],
   ["item", "snoozed_until"],
@@ -570,6 +675,7 @@ export function openDb(path: string): DatabaseSync {
   const hasMeta = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'meta'").get();
   if (!hasMeta) {
     transaction(db, () => db.exec(SCHEMA));
+    ensureIdentity(db);
     return db;
   }
   let version = one<{ value: string }>(db, "SELECT value FROM meta WHERE key = 'schema_version'")?.value;
@@ -581,7 +687,10 @@ export function openDb(path: string): DatabaseSync {
     });
     version = step.to;
   }
-  if (version === SCHEMA_VERSION) return db;
+  if (version === SCHEMA_VERSION) {
+    ensureIdentity(db);
+    return db;
+  }
   db.close();
   throw new DocketError(
     `${path} has schema v${version ?? "?"}, this docket needs v${SCHEMA_VERSION}: move the file aside and re-import`,

@@ -2,10 +2,19 @@ import type { DatabaseSync } from "node:sqlite";
 import { one } from "./db.ts";
 import { DocketError } from "./util.ts";
 
-export const DID_KINDS = ["ticket", "gate", "item", "wait", "draft", "step", "note"] as const;
+export const DID_KINDS = ["ticket", "gate", "item", "wait", "draft", "step", "note", "file"] as const;
 export type DidKind = (typeof DID_KINDS)[number];
 export type RowKind = Exclude<DidKind, "ticket" | "gate">;
-export type DidRow = { id: number; kind: DidKind; row: number | null; ticket: string | null; gone_at: string | null };
+export type DidRow = {
+  id: number;
+  kind: DidKind;
+  row: number | null;
+  ticket: string | null;
+  gone_at: string | null;
+  n: number | null;
+  rev: number;
+  label: string | null;
+};
 
 export const DID_PATTERN = /^d#(\d+)$/i;
 

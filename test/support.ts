@@ -27,6 +27,14 @@ function flag(flags: string[], name: string): string | undefined {
   return i === -1 ? undefined : flags[i + 1];
 }
 
+export function nthStep(db: DatabaseSync, ticket: string, k: number): string {
+  const row = db.prepare("SELECT n FROM step WHERE ticket_id = ? ORDER BY id LIMIT 1 OFFSET ?").get(ticket, k - 1) as
+    | { n: number }
+    | undefined;
+  if (row === undefined) throw new Error(`${ticket} has no step ${k}`);
+  return String(row.n);
+}
+
 export function didOf(dbFile: string, row: string): string {
   return read(dbFile, (db) => {
     const one = (sql: string, ...args: (string | number)[]) =>
@@ -37,9 +45,9 @@ export function didOf(dbFile: string, row: string): string {
     const draft = /^(.+?)\/([^/]+)$/.exec(row);
     const id = step
       ? one(
-          "SELECT d.id FROM did d JOIN step s ON s.id = d.row WHERE d.kind = 'step' AND s.ticket_id = ? AND s.n = ?",
+          "SELECT d.id FROM did d JOIN step s ON s.id = d.row WHERE d.kind = 'step' AND s.ticket_id = ? ORDER BY s.id LIMIT 1 OFFSET ?",
           step[1] as string,
-          Number(step[2]),
+          Number(step[2]) - 1,
         )
       : wait
         ? one("SELECT id FROM did WHERE kind = 'wait' AND row = ?", Number(wait[1]))

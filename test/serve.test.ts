@@ -50,6 +50,11 @@ const did = (row: string) => didOf(dbFile, row);
 const draftsOf = (owner?: string) => draftsText(dbFile, owner);
 const eventsOf = (ticket: string, ...flags: string[]) => eventsText(dbFile, ticket, flags);
 
+function stepN(ticket: string, k: number): number {
+  return query<{ n: number }>("SELECT n FROM step WHERE ticket_id = ? ORDER BY id LIMIT 1 OFFSET ?", ticket, k - 1)[0]
+    ?.n as number;
+}
+
 function query<T>(sql: string, ...args: (string | number)[]): T[] {
   const db = new DatabaseSync(dbFile);
   try {
@@ -623,7 +628,9 @@ describe("serve", () => {
     assert.doesNotMatch(page, new RegExp(`<span class="row-id">${stepDid}</span>`));
     assert.match(
       page,
-      /<button type="button" class="ic ic-ok" title="Done · e" aria-label="Done" data-act="step-done" data-ticket="ENG-7" data-n="1"/,
+      new RegExp(
+        `<button type="button" class="ic ic-ok" title="Done · e" aria-label="Done" data-act="step-done" data-ticket="ENG-7" data-n="${stepN("ENG-7", 1)}"`,
+      ),
     );
     assert.doesNotMatch(page, /<span>Not done<\/span>/);
     const settings = await (await fetch(`${server.url}/settings?part=1`)).text();
@@ -636,14 +643,16 @@ describe("serve", () => {
     assert.equal(byWait?.title, "ana");
     assert.equal((await first(`wait ${wait}`))?.kind, "Wait");
     assert.equal((await first(stepDid))?.title, "measure webhook latency");
-    assert.equal((await first("step ENG-7#1"))?.kind, "Step");
+    assert.equal((await first(`step ENG-7#${stepN("ENG-7", 1)}`))?.kind, "Step");
     assert.equal((await first(draftDid))?.kind, "Draft");
     assert.equal((await first(gateDid))?.kind, "Gate");
     assert.equal((await first(`d#${id}`))?.title, "deploy?");
     await docket(["done", did("ENG-7#1")]);
     assert.match(
       await (await fetch(`${server.url}/t/ENG-7?part=1`)).text(),
-      /class="ic ic-undo" title="Not done · u" aria-label="Not done" data-act="step-undo" data-ticket="ENG-7" data-n="1"/,
+      new RegExp(
+        `class="ic ic-undo" title="Not done · u" aria-label="Not done" data-act="step-undo" data-ticket="ENG-7" data-n="${stepN("ENG-7", 1)}"`,
+      ),
     );
   });
 
@@ -698,16 +707,19 @@ describe("serve", () => {
       /data-key="t-ENG-7"[\s\S]*?<\/li>/.exec(await (await fetch(`${server.url}/?tab=tickets&part=1`)).text())?.[0] ??
       "";
     assert.doesNotMatch(await row(), /<span class="t-next">1\. schema/);
-    assert.equal((await call("POST", "/tickets/ENG-7/steps/2/start", {})).status, 200);
+    const [n1, n2, n3] = [1, 2, 3].map((k) => stepN("ENG-7", k));
+    assert.equal((await call("POST", `/tickets/ENG-7/steps/${n2}/start`, {})).status, 200);
     await docket(["start", did("ENG-7#3")]);
-    assert.match(await row(), /<span class="t-next">2, 3: world-v2 prod PRs<\/span>/);
+    assert.match(await row(), new RegExp(`<span class="t-next">${n2}, ${n3}: world-v2 prod PRs</span>`));
     const page = await (await fetch(`${server.url}/t/ENG-7?part=1`)).text();
-    assert.match(page, /<li class="" data-key="s-1">[\s\S]*?data-act="step-start"/);
+    assert.match(page, new RegExp(`<li class="" data-key="s-${n1}">[\\s\\S]*?data-act="step-start"`));
     assert.match(
       page,
-      /<li class="doing" data-key="s-2">[\s\S]*?<span class="pill tone-blue">doing<\/span>[\s\S]*?data-act="step-unstart"/,
+      new RegExp(
+        `<li class="doing" data-key="s-${n2}">[\\s\\S]*?<span class="pill tone-blue">doing</span>[\\s\\S]*?data-act="step-unstart"`,
+      ),
     );
-    assert.match(page, /<li class="doing" data-key="s-3">/);
+    assert.match(page, new RegExp(`<li class="doing" data-key="s-${n3}">`));
     assert.doesNotMatch(page, /class="next"/);
   });
 
@@ -2341,7 +2353,9 @@ describe("today", () => {
     assert.doesNotMatch(list, /write the migration/);
     assert.match(
       rightPane(html),
-      /<li class="doing" data-key="s-1">[\s\S]*?write the migration[\s\S]*?data-copy="d#\d+"/,
+      new RegExp(
+        `<li class="doing" data-key="s-${stepN("ENG-42", 1)}">[\\s\\S]*?write the migration[\\s\\S]*?data-copy="d#\\d+"`,
+      ),
     );
     const id = /data-key="l-item-(\d+)"/.exec(alert)?.[1];
     assert.equal([...html.matchAll(new RegExp(`data-key="(l-)?item-${id}"`, "g"))].length, 1);
@@ -2734,10 +2748,11 @@ describe("row actions on the dashboard", () => {
     const first = did("ENG-42#1");
     assert.equal((await call("POST", "/rows/drop", { row: first })).status, 200);
     const page = await (await fetch(`${server.url}/t/ENG-42?part=1`)).text();
-    const dropped = /<li class="dropped" data-key="s-1"[^>]*>[\s\S]*?<\/li>/.exec(page)?.[0] ?? "";
+    const dropped =
+      new RegExp(`<li class="dropped" data-key="s-${stepN("ENG-42", 1)}"[^>]*>[\\s\\S]*?</li>`).exec(page)?.[0] ?? "";
     assert.match(dropped, /data-tab-panel="all" hidden/);
     assert.match(dropped, new RegExp(`data-act="row-reopen" data-row="${first}"`));
-    assert.match(page, /<li class="" data-key="s-2">/);
+    assert.match(page, new RegExp(`<li class="" data-key="s-${stepN("ENG-42", 2)}">`));
     const back = await call("POST", "/rows/reopen", { row: first });
     assert.equal(((await back.json()) as { line: string }).line, `${first}  ENG-42  write the migration · open`);
   });

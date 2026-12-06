@@ -204,12 +204,12 @@ export function reindex(db: DatabaseSync, root: string): void {
      ON CONFLICT(ticket_id, path) DO UPDATE SET size = excluded.size, modified = excluded.modified, body = excluded.body`,
   );
   for (const id of ids) {
-    for (const f of walk(join(root, id)).filter((e) => isText(e.path))) {
+    for (const f of walk(join(root, id))) {
       const key = `${id}/${f.path}`;
       const row = known.get(key);
       known.delete(key);
       if (row !== undefined && row.size === f.size && row.modified === f.modified) continue;
-      const body = indexedText(join(root, id, f.path), f.path);
+      const body = isText(f.path) ? indexedText(join(root, id, f.path), f.path) : "";
       if (body !== null) upsert.run(id, f.path, f.size, f.modified, body);
     }
   }

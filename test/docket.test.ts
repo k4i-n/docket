@@ -344,7 +344,7 @@ describe("delete and merge", () => {
       sql<{ n: number; title: string }>("SELECT n, title FROM step WHERE ticket_id = 'ENG-42' ORDER BY n").map(
         (s) => `${s.n} ${s.title}`,
       ),
-      ["1 write the migration", "2 read the code", "3 ship it"],
+      ["3 write the migration", "8 read the code", "11 ship it"],
     );
     for (const [table, n] of [
       ["item", 2],
@@ -876,12 +876,12 @@ describe("steps", () => {
     assert.equal(await ok("done", did("ENG-7#3")), `already done\n${did("ENG-7#3")}  ENG-7  open the PR · done`);
     assert.match((await docket("done", "d#99")).err, /no d#99/);
     assert.match((await docket("step", "add", "ENG-7", "x".repeat(81))).err, /max 80\); put the rest in description/);
-    await ok("step", "edit", "ENG-7", "2", "--description", "limit per token\nreturn 429 with Retry-After");
+    await ok("step", "edit", did("ENG-7#2"), "--description", "limit per token\nreturn 429 with Retry-After");
     assert.match(
       await ok("ticket", "ENG-7"),
       /^ {2}2\. d#19 \[ \] add the limiter\n {6}limit per token\n {6}return 429 with Retry-After$/m,
     );
-    await ok("step", "edit", "ENG-7", "2", "--description", "");
+    await ok("step", "edit", did("ENG-7#2"), "--description", "");
     assert.doesNotMatch(await ok("ticket", "ENG-7"), /limit per token/);
   });
 });

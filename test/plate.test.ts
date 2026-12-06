@@ -11,6 +11,7 @@ import * as items from "../src/items.ts";
 import { buildPlate, freshText, plate } from "../src/plate.ts";
 import * as steps from "../src/steps.ts";
 import * as waits from "../src/waits.ts";
+import { nthStep } from "./support.ts";
 
 const NOW = new Date("2026-12-02T00:00:00Z");
 
@@ -134,9 +135,9 @@ describe("plate", () => {
     item({ url: "https://acme.slack.com/archives/C1/p2", title: "new ask", ticket: "ENG-2" });
     steps.add(ctx(), "ENG-2", "first");
     steps.add(ctx(), "ENG-1", "second");
-    steps.start(ctx(), "ENG-2", "1");
+    steps.start(ctx(), "ENG-2", nthStep(db, "ENG-2", 1));
     later(5);
-    steps.start(ctx(), "ENG-1", "1");
+    steps.start(ctx(), "ENG-1", nthStep(db, "ENG-1", 1));
     assert.deepEqual(ids("reply"), ["d#4", "d#3"]);
     assert.deepEqual(ids("doing"), ["d#6", "d#5"]);
   });
@@ -257,7 +258,7 @@ describe("plate", () => {
     ticket("ENG-1", "inprogress", { gate: "Ship it?" });
     ticket("ENG-3", "todo");
     steps.add(ctx(), "ENG-1", "build");
-    steps.start(ctx(), "ENG-1", "1");
+    steps.start(ctx(), "ENG-1", nthStep(db, "ENG-1", 1));
     item({ url: "https://acme.slack.com/archives/C1/p1", title: "can you look?", ticket: "ENG-1" });
 
     const open = plate(ctx(), { level: "open", agent: "s1" });
@@ -348,7 +349,7 @@ describe("plate", () => {
     commands.draft(ctx(), "ENG-1", "pr body", "Title: x\n\nbody", null, null, { internal: true });
     waits.wait(ctx(), "ENG-1", "Mai", "https://acme.slack.com/archives/C1/p3", "1h");
     steps.add(ctx(), "ENG-1", "build");
-    steps.start(ctx(), "ENG-1", "1");
+    steps.start(ctx(), "ENG-1", nthStep(db, "ENG-1", 1));
     later(61);
 
     assert.deepEqual(ids("alerts"), ["d#5"]);
@@ -394,7 +395,7 @@ describe("plate", () => {
     commands.ticketNew(ctx(), "ENG-3", "bare", "inprogress");
     ticket("ENG-4", "inprogress");
     steps.add(ctx(), "ENG-4", "only");
-    steps.start(ctx(), "ENG-4", "1");
+    steps.start(ctx(), "ENG-4", nthStep(db, "ENG-4", 1));
 
     const rows = buildPlate(ctx()).rows;
     const next = rows.find((r) => r.key === "next-ENG-1");
@@ -428,7 +429,7 @@ describe("plate", () => {
     );
     assert.deepEqual(buildPlate(ctx()).also, ["later: 1 dated step (all: true)"]);
     assert.deepEqual(ids("later", { all: true }), ["d#4"]);
-    steps.start(ctx(), "FML-8", "1");
+    steps.start(ctx(), "FML-8", nthStep(db, "FML-8", 1));
     assert.deepEqual(ids("dated"), ["d#3"]);
     assert.deepEqual(ids("doing"), ["d#2"]);
   });
