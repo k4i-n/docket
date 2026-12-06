@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { AwayState } from "./away.ts";
 import type { Backup, BackupState } from "./backup.ts";
 import { bar, combo, percent, ring, type Segment, stack, type TipLine } from "./charts.ts";
@@ -1509,7 +1510,8 @@ function readmeFirst(a: FileEntry, b: FileEntry): number {
 }
 
 function fileRow(ctx: Ctx, id: string, f: FileEntry): string {
-  return `<li class="file"><a class="f-path" href="${esc(fileHref(id, f.path))}">${esc(baseName(f.path))}</a><span class="f-size">${sizeText(f.size)}</span><span class="ts" title="${esc(f.modified)}">${ago(ctx, f.modified)}</span></li>`;
+  const full = join(ticketFolder(ctx.files, id), f.path);
+  return `<li class="file"><a class="f-path" href="${esc(fileHref(id, f.path))}">${esc(baseName(f.path))}</a><span class="f-size">${sizeText(f.size)}</span><span class="ts" title="${esc(f.modified)}">${ago(ctx, f.modified)}</span>${copyButton(full, null)}</li>`;
 }
 
 function folderRow(ctx: Ctx, id: string, d: Folder): string {
@@ -1521,7 +1523,7 @@ function folderRow(ctx: Ctx, id: string, d: Folder): string {
       .sort()
       .at(-1) ?? "";
   const count = `${inside.length} file${inside.length === 1 ? "" : "s"}`;
-  return `<li class="folder"><details data-key="folder-${esc(id)}/${esc(d.path)}"><summary class="file"><span class="f-path">${esc(d.name)}/</span><span class="f-count">${count}</span><span class="f-size">${sizeText(size)}</span><span class="ts" title="${esc(latest)}">${ago(ctx, latest)}</span></summary>${fileList(ctx, id, d)}</details></li>`;
+  return `<li class="folder"><details data-key="folder-${esc(id)}/${esc(d.path)}"><summary class="file"><span class="f-path">${esc(d.name)}/</span><span class="f-count">${count}</span><span class="f-size">${sizeText(size)}</span><span class="ts" title="${esc(latest)}">${ago(ctx, latest)}</span>${copyButton(null)}</summary>${fileList(ctx, id, d)}</details></li>`;
 }
 
 function fileList(ctx: Ctx, id: string, d: Folder): string {
@@ -1533,8 +1535,13 @@ function fileList(ctx: Ctx, id: string, d: Folder): string {
 }
 
 function filesSection(ctx: Ctx, id: string, files: FileEntry[]): string {
-  const menu = moreMenu("menu-files", [menuItem("copy", "Copy folder path", { copy: ticketFolder(ctx.files, id) })]);
-  return section("Files", files.length, fileList(ctx, id, fileTree(files)), "files-sec", menu);
+  return section(
+    "Files",
+    files.length,
+    fileList(ctx, id, fileTree(files)),
+    "files-sec",
+    copyButton(ticketFolder(ctx.files, id), null),
+  );
 }
 
 function fileTable(rows: string[][]): string {

@@ -1380,6 +1380,7 @@ summary {
 .steps .ic-undo,
 .ask .ic-copy,
 .d-comments .ic-copy,
+.files-sec .ic-copy,
 .set-sec .ic-copy {
   width: 26px;
   height: 26px;
@@ -1390,6 +1391,14 @@ summary {
   width: 24px;
   height: 24px;
   margin: -4px 0;
+}
+.file > .ic-copy {
+  flex: none;
+  align-self: center;
+  margin: -4px 0;
+}
+.files-sec > .sec-head > .ic-copy {
+  margin-left: auto;
 }
 
 .ic:disabled {

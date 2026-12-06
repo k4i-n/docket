@@ -2981,6 +2981,23 @@ describe("ticket files on the dashboard", () => {
       /data-key="folder-ENG-1\/out\/P0">[\s\S]*?href="\/t\/ENG-1\/files\/out\/P0\/b\.md">b\.md<\/a>/,
     );
     assert.doesNotMatch(ticket, /<details data-key="folder-[^"]*" open/);
+    assert.match(
+      ticket,
+      new RegExp(
+        `class="files-sec"><div class="sec-head">[\\s\\S]*?<span class="count">4</span><button type="button" class="ic ic-copy"[^>]*data-copy="${folder}"`,
+      ),
+    );
+    assert.doesNotMatch(ticket, /menu-files/);
+    assert.match(
+      ticket,
+      new RegExp(
+        `href="/t/ENG-1/files/out/P0/b\\.md">b\\.md</a>[\\s\\S]*?data-copy="${join(folder, "out", "P0", "b.md")}"`,
+      ),
+    );
+    assert.match(
+      ticket,
+      /<span class="f-size">5 B<\/span><span class="ts"[^>]*>[^<]*<\/span><span class="ic ic-copy" aria-hidden="true"><\/span><\/summary>/,
+    );
   });
 
   test("a ticket shows Steps, Items, Notes, Answers, Files and Log in that order", async () => {
