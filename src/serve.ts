@@ -381,7 +381,7 @@ export function serve(options: ServeOptions): Promise<Server> {
     if (sync.status === "running") return false;
     const command = ctx().config.syncCommand;
     if (what !== "sources" && command.length === 0)
-      throw new DocketError("syncCommand is empty (docket config syncCommand)");
+      throw new DocketError("syncCommand is empty (docket config set syncCommand <json>)");
     reindex(db, files);
     sync = { status: "running", at: nowIso(options.now()), detail: null };
     syncWhat = what;
@@ -424,7 +424,7 @@ export function serve(options: ServeOptions): Promise<Server> {
   }
 
   function pairLink(): Result {
-    if (lanHost === null) throw new DocketError("pairing needs docket serve --lan-host");
+    if (lanHost === null) throw new DocketError("pairing needs docket service add --lan-host <name>.local");
     const code = randomBytes(16).toString("hex");
     pairing = { code, until: options.now().getTime() + PAIR_LINK_MS };
     clearTimeout(pairTimer);
@@ -437,7 +437,7 @@ export function serve(options: ServeOptions): Promise<Server> {
   }
 
   function unpairAll(): Result {
-    if (lanHost === null) throw new DocketError("pairing needs docket serve --lan-host");
+    if (lanHost === null) throw new DocketError("pairing needs docket service add --lan-host <name>.local");
     phones = [];
     savePhones(phonesFile, phones);
     endPairing();
@@ -520,7 +520,7 @@ export function serve(options: ServeOptions): Promise<Server> {
       else json(status, result.json, exit);
     } catch (error) {
       if (!(error instanceof DocketError)) throw error;
-      json(400, { error: error.message });
+      json(400, { error: error.message, ...error.data });
     }
   }
 

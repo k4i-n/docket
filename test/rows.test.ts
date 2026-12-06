@@ -12,6 +12,7 @@ import * as items from "../src/items.ts";
 import { done, drop, later, parseRow, reopen, start } from "../src/rows.ts";
 import * as steps from "../src/steps.ts";
 import * as waits from "../src/waits.ts";
+import { nthStep } from "./support.ts";
 
 const NOW = new Date("2026-12-02T00:00:00Z");
 const PR = "https://github.com/acme/web/pull/7";
@@ -22,6 +23,7 @@ let db: DatabaseSync;
 
 const plain = (sql: string) => all<Record<string, unknown>>(db, sql).map((r) => ({ ...r }));
 const ctx = (): commands.Ctx => ({ db, config: loadConfig(db), now: NOW, files: join(dir, "files") });
+const first = () => Number(nthStep(db, "ENG-1", 1));
 const none = { sentText: null, sentRef: null, channel: null, at: null, evidence: null, answer: null };
 
 function route(name: string, args: Record<string, unknown>) {
@@ -63,7 +65,7 @@ describe("row ids", () => {
     assert.equal(parseRow(ctx(), PR).kind, "item");
     assert.equal(parseRow(ctx(), "acme/web#7").kind, "item");
     assert.equal(parseRow(ctx(), "d#3").kind, "wait");
-    assert.deepEqual(parseRow(ctx(), "d#4"), { kind: "step", ticket: "ENG-1", n: 1 });
+    assert.deepEqual(parseRow(ctx(), "d#4"), { kind: "step", ticket: "ENG-1", n: first() });
     assert.equal(parseRow(ctx(), "d#5").kind, "draft");
     assert.equal(parseRow(ctx(), "d#6").kind, "draft");
     assert.deepEqual(parseRow(ctx(), "d#7"), { kind: "gate", ticket: "ENG-1" });
@@ -79,7 +81,7 @@ describe("row ids", () => {
       () => parseRow(ctx(), "wait 1"),
       /^Error: wait 1 is an old row id; use the d#: d#3 {2}ENG-1 {2}Mai · ping 10:00$/,
     );
-    assert.throws(() => parseRow(ctx(), "ENG-1#1"), /use the d#: d#4 {2}ENG-1 {2}write the migration · open$/);
+    assert.throws(() => parseRow(ctx(), `ENG-1#${first()}`), /use the d#: d#4 {2}ENG-1 {2}write the migration · open$/);
     assert.throws(() => parseRow(ctx(), "ENG-1/ask product"), /use the d#: d#5 {2}ENG-1 {2}"ask product" · not sent$/);
     assert.throws(() => parseRow(ctx(), "gate ENG-1"), /use the d#: d#7 {2}ENG-1 {2}Ship it\?$/);
     commands.answerGate(ctx(), "ENG-1", "yes");
@@ -135,11 +137,11 @@ describe("row ids", () => {
   test("a renamed ticket keeps its d#; a merged one names where it went", () => {
     commands.rename(ctx(), "ENG-1", "ENG-9");
     assert.deepEqual(parseRow(ctx(), "d#1"), { kind: "ticket", ticket: "ENG-9" });
-    assert.deepEqual(parseRow(ctx(), "d#4"), { kind: "step", ticket: "ENG-9", n: 1 });
+    assert.deepEqual(parseRow(ctx(), "d#4"), { kind: "step", ticket: "ENG-9", n: Number(nthStep(db, "ENG-9", 1)) });
     commands.ticketNew(ctx(), "ENG-2", "Other", "todo");
     commands.mergeTicket(ctx(), "ENG-9", "ENG-2");
     assert.throws(() => parseRow(ctx(), "d#1"), /d#1 was ENG-9, now ENG-2/);
-    assert.deepEqual(parseRow(ctx(), "d#4"), { kind: "step", ticket: "ENG-2", n: 1 });
+    assert.deepEqual(parseRow(ctx(), "d#4"), { kind: "step", ticket: "ENG-2", n: Number(nthStep(db, "ENG-2", 1)) });
   });
 });
 
@@ -149,7 +151,7 @@ describe("read by d#", () => {
   test("item reads every kind of row by its d#", async () => {
     commands.set(ctx(), "ENG-1", "gate", "Ship it?");
     commands.note(ctx(), "ENG-1", "plan", "the plan body", "detail");
-    steps.edit(ctx(), "ENG-1", "1", null, null, null, "only the sessions table");
+    steps.edit(ctx(), "ENG-1", String(first()), null, null, null, "only the sessions table");
     assert.match(await read("d#1"), /^ENG-1 d#1 \| inprogress \| Sessions\n/);
     assert.match(await read("d#2"), /^d#2 · github\/review_request · needs you · no ticket\nFix\n/);
     assert.equal(
@@ -229,7 +231,7 @@ describe("row actions", () => {
     assert.match(later(ctx(), "d#3", "1d").text, /Mai · ping 12\/3 09:00$/);
     assert.match(later(ctx(), "d#6", null).text, /"review" · send 12\/3 09:00$/);
     assert.throws(() => later(ctx(), "d#4", null), /step d#4 on ENG-1 has no date; step it with on to date it/);
-    route("step", { id: "ENG-1", n: 1, on: "today" });
+    route("step", { id: "ENG-1", n: first(), on: "today" });
     assert.equal(later(ctx(), "d#4", null).text, "d#4  ENG-1  write the migration · on 2026-12-03 · open");
     assert.equal(later(ctx(), "d#4", "2026-12-18").text, "d#4  ENG-1  write the migration · on 2026-12-18 · open");
     assert.throws(() => later(ctx(), "d#4", "4h"), /on takes YYYY-MM-DD, today, tomorrow or 2d/);
@@ -272,8 +274,8 @@ describe("row actions", () => {
 describe("writes", () => {
   test("step adds with after and changes a step by n; numbers never move", () => {
     route("step", { id: "ENG-1", title: "read the code", after: 0 });
-    route("step", { id: "ENG-1", n: 1, title: "write the sessions migration" });
-    route("step", { id: "ENG-1", n: 2, after: 1 });
+    route("step", { id: "ENG-1", n: first(), title: "write the sessions migration" });
+    route("step", { id: "ENG-1", n: Number(nthStep(db, "ENG-1", 2)), after: first() });
     assert.equal(
       steps
         .listSteps(db, "ENG-1")

@@ -13,6 +13,7 @@ import {
   type ItemRow,
   NEXT_GONE,
   type NoteRow,
+  nextNumberOf,
   one,
   PRIORITIES,
   SETTABLE_FIELDS,
@@ -93,6 +94,10 @@ function draftOwnerOf(ctx: Ctx, id: string): Owner {
     one(ctx.db, "SELECT 1 FROM draft WHERE item = ?", key) !== undefined;
   if (known) return { ticket: null, item: key };
   return { ticket: getTicket(ctx.db, id).id, item: null };
+}
+
+export function findDraftRow(ctx: Ctx, id: string, label: string): DraftRow | undefined {
+  return findDraft(ctx, draftOwnerOf(ctx, id), label);
 }
 
 function findDraft(ctx: Ctx, owner: Owner, label: string): DraftRow | undefined {
@@ -936,7 +941,7 @@ export function draft(
 ): Result {
   if (!label.trim()) throw new DocketError("draft label is empty");
   if (!body.trim() && !extra.verdict && extra.comments == null)
-    throw new DocketError(`draft "${label}" is empty: give its text with --file or --stdin`);
+    throw new DocketError(`draft "${label}" is empty: give its text: text @file or text -`);
   const owner = draftOwnerOf(ctx, id);
   const given = extra.item == null ? null : itemKey(extra.item.trim());
   const existing = findDraft(ctx, owner, label) ?? adoptable(ctx, owner, given, label);
@@ -1159,7 +1164,7 @@ export function ticketNew(ctx: Ctx, id: string, title: string, dir: string): Res
   return { text: `${id} created in ${dir}`, json: { id, title, dir } };
 }
 
-const TICKET_ROWS = ["event", "note", "draft", "item", "wait", "step"];
+const TICKET_ROWS = ["event", "note", "draft", "item", "wait", "step", "file"];
 
 function exec(ctx: Ctx, sql: string, ...params: (string | number)[]): void {
   ctx.db.prepare(sql).run(...params);
@@ -1242,6 +1247,14 @@ export function mergeTicket(ctx: Ctx, id: string, into: string): Result {
     0;
   exec(
     ctx,
+    "UPDATE step SET ticket_id = ?, n = n + ?, pos = pos + ? WHERE ticket_id = ?",
+    into,
+    nextNumberOf(ctx.db, into) - 1,
+    offset("step", "pos"),
+    id,
+  );
+  exec(
+    ctx,
     `UPDATE note SET ticket_id = ?1, position = position + ?2,
        title = CASE WHEN title IN (SELECT title FROM note WHERE ticket_id = ?1) THEN title || ?3 ELSE title END
      WHERE ticket_id = ?4`,
@@ -1259,17 +1272,10 @@ export function mergeTicket(ctx: Ctx, id: string, into: string): Result {
     suffix,
     id,
   );
-  exec(
-    ctx,
-    "UPDATE step SET ticket_id = ?, n = n + ?, pos = pos + ? WHERE ticket_id = ?",
-    into,
-    offset("step", "n"),
-    offset("step", "pos"),
-    id,
-  );
   for (const table of ["event", "item", "wait"]) {
     exec(ctx, `UPDATE ${table} SET ticket_id = ? WHERE ticket_id = ?`, into, id);
   }
+  exec(ctx, "UPDATE OR IGNORE file SET ticket_id = ? WHERE ticket_id = ?", into, id);
   dropPins(ctx, id);
   pointIdAt(ctx, id, into);
   exec(ctx, "DELETE FROM ticket WHERE id = ?", id);

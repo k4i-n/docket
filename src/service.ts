@@ -89,7 +89,8 @@ export function plist(spec: ServiceSpec): string {
 ${strings([
   spec.node,
   spec.cli,
-  "serve",
+  "service",
+  "run",
   "--db",
   spec.dbFile,
   "--port",
@@ -118,7 +119,7 @@ ${strings([
 function launchd(sys: System): string {
   if (sys.platform !== "darwin") {
     throw new DocketError(
-      "docket service uses launchd and runs on macOS only: run docket serve under your own supervisor",
+      "docket service uses launchd and runs on macOS only: run docket service run under your own supervisor",
     );
   }
   return `gui/${sys.uid}`;
@@ -148,8 +149,8 @@ export function status(sys: System): Result {
   const shown = sys.launchctl(["print", `${domain}/${LABEL}`]);
   if (shown.code !== 0) {
     const text = existsSync(file)
-      ? "docket service is installed but not loaded: docket service install"
-      : "docket service is not installed: docket service install";
+      ? "docket service is installed but not loaded: docket service add"
+      : "docket service is not installed: docket service add";
     return { text, json: { installed: existsSync(file), running: false }, exitCode: 1 };
   }
   const state = /^\s*state = (.+)$/m.exec(shown.out)?.[1] ?? "unknown";

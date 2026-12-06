@@ -41,15 +41,16 @@ function stop(...uses: object[]): string {
 }
 
 test("an action followed by a docket write passes; a tool call named like one does not count", () => {
-  assert.equal(stop(bash("git push -u origin feat/x"), bash("docket set ENG-7 status 'PR open'")), "");
-  assert.equal(stop(bash("gh pr create --title x"), bash("docket log ENG-7 'opened the PR'")), "");
-  assert.equal(stop(bash("git push && docket log ENG-7 --ref https://example.com/pr/1")), "");
+  assert.equal(stop(bash("git push -u origin feat/x"), bash("docket ticket set ENG-7 summary 'PR open'")), "");
+  assert.equal(stop(bash("gh pr create --title x"), bash("docket log add ENG-7 text 'opened the PR'")), "");
+  assert.equal(stop(bash("git push && docket log add ENG-7 text pushed ref https://example.com/pr/1")), "");
   for (const write of [
-    "step add ENG-7 x",
-    "draft ENG-7 reply --stdin",
-    "done ENG-7#2",
-    "attach 12 ENG-7",
-    "item put --stdin",
+    "step add ENG-7 title x",
+    "draft add ENG-7 label reply text -",
+    "step set ENG-7#2 state done",
+    "link set acme/web#12 parent ENG-7",
+    "link add -",
+    "note remove ENG-7#4",
   ])
     assert.equal(stop(bash("git push"), bash(`docket ${write}`)), "", write);
   assert.notEqual(stop(bash("git push"), tool("log")), "");
@@ -61,8 +62,8 @@ test("an action with no docket write after it blocks, naming the last commands",
       tool("log"),
       bash("git push"),
       bash("gh pr comment 1 --body ok"),
-      bash("docket drafts"),
-      bash("docket note-show ENG-7 Runbook"),
+      bash("docket draft list ENG-7"),
+      bash("docket note show ENG-7#4"),
       bash("gh pr merge 1\n--merge"),
       bash("gh issue close 2"),
     ),
@@ -75,7 +76,7 @@ test("an action with no docket write after it blocks, naming the last commands",
       "- gh pr comment 1 --body ok",
       "- gh pr merge 1",
       "- gh issue close 2",
-      "Record them before stopping: log or link them on their ticket, then mark its step done or add the next step. If they belong to no ticket, open one with docket ticket-new and its first step.",
+      "Record them before stopping: log or link them on their ticket, then mark its step done or add the next step. If they belong to no ticket, open one with docket ticket add and add its first step.",
     ].join("\n"),
   );
 });
@@ -112,7 +113,7 @@ test("a read-only session passes", () => {
 test("an action named inside a heredoc body is not an action", () => {
   const note = "cat > notes.md <<'EOF'\nthen git push and gh pr merge 1\nEOF";
   assert.equal(stop(bash(note)), "");
-  const result = stop(bash("git push"), bash("cat > notes.md <<EOF\ndocket log ENG-7 pushed\nEOF"));
+  const result = stop(bash("git push"), bash("cat > notes.md <<EOF\ndocket log add ENG-7 text pushed\nEOF"));
   assert.match(result, /"decision":"block"/);
 });
 

@@ -68,11 +68,14 @@ afterEach(() => {
 });
 
 test("install writes a LaunchAgent that serves the database at login and keeps it running", async () => {
-  const r = await docket(["service", "install", "--port", "7431"]);
+  const r = await docket(["service", "add", "--port", "7431"]);
   assert.equal(r.code, 0, r.err);
   assert.match(r.out, /http:\/\/127\.0\.0\.1:7431, log .*\.docket\/serve\.log$/);
   const plist = readFileSync(join(home, "Library", "LaunchAgents", "docket.plist"), "utf8");
-  assert.match(plist, /<string>serve<\/string>\s*<string>--db<\/string>\s*<string>[^<]*\.docket\/docket\.db<\/string>/);
+  assert.match(
+    plist,
+    /<string>service<\/string>\s*<string>run<\/string>\s*<string>--db<\/string>\s*<string>[^<]*\.docket\/docket\.db<\/string>/,
+  );
   assert.match(plist, /<string>--port<\/string>\s*<string>7431<\/string>/);
   assert.match(plist, /<key>PATH<\/key>\s*<string>\/opt\/homebrew\/bin:\/usr\/bin:\/bin<\/string>/);
   assert.match(plist, /<key>RunAtLoad<\/key>\s*<true\/>\s*<key>KeepAlive<\/key>\s*<true\/>/);
@@ -85,12 +88,12 @@ test("install writes a LaunchAgent that serves the database at login and keeps i
 });
 
 test("install with --lan-host serves paired phones on that name too", async () => {
-  const r = await docket(["service", "install", "--lan-host", "Air.local"]);
+  const r = await docket(["service", "add", "--lan-host", "Air.local"]);
   assert.equal(r.code, 0, r.err);
   assert.match(r.out, /\(paired phones: http:\/\/air\.local:7420, QR in Settings\)/);
   const plist = readFileSync(join(home, "Library", "LaunchAgents", "docket.plist"), "utf8");
   assert.match(plist, /<string>7420<\/string>\s*<string>--lan-host<\/string>\s*<string>air\.local<\/string>/);
-  assert.match((await docket(["service", "install", "--lan-host", "air local"])).err, /--lan-host takes a host name/);
+  assert.match((await docket(["service", "add", "--lan-host", "air local"])).err, /--lan-host takes a host name/);
   assert.doesNotMatch(
     readFileSync(join(home, "Library", "LaunchAgents", "docket.plist"), "utf8").replace("air.local", ""),
     /air local/,
@@ -98,11 +101,11 @@ test("install with --lan-host serves paired phones on that name too", async () =
 });
 
 test('a reinstall keeps the installed --lan-host, and --lan-host "" removes it', async () => {
-  await docket(["service", "install", "--lan-host", "air.local"]);
-  await docket(["service", "install", "--port", "7431"]);
+  await docket(["service", "add", "--lan-host", "air.local"]);
+  await docket(["service", "add", "--port", "7431"]);
   const kept = readFileSync(join(home, "Library", "LaunchAgents", "docket.plist"), "utf8");
   assert.match(kept, /<string>7431<\/string>\s*<string>--lan-host<\/string>\s*<string>air\.local<\/string>/);
-  await docket(["service", "install", "--lan-host", ""]);
+  await docket(["service", "add", "--lan-host", ""]);
   assert.doesNotMatch(readFileSync(join(home, "Library", "LaunchAgents", "docket.plist"), "utf8"), /--lan-host/);
 });
 
@@ -126,7 +129,7 @@ test("Homebrew Cellar paths become the opt link that brew upgrade moves", () => 
 
 test("install waits for the old job to exit before bootstrapping", async () => {
   stillRunning = 3;
-  const r = await docket(["service", "install"]);
+  const r = await docket(["service", "add"]);
   assert.equal(r.code, 0, r.err);
   assert.equal(sleeps, 3);
   assert.deepEqual(
@@ -136,11 +139,11 @@ test("install waits for the old job to exit before bootstrapping", async () => {
 });
 
 test("status reports running with its pid, and exits 1 when not installed", async () => {
-  const missing = await docket(["service", "status"]);
+  const missing = await docket(["service", "show"]);
   assert.equal(missing.code, 1);
-  assert.equal(missing.out, "docket service is not installed: docket service install");
+  assert.equal(missing.out, "docket service is not installed: docket service add");
   printed = "gui/501/docket = {\n\tstate = running\n\tpid = 4242\n}";
-  const shown = await docket(["service", "status", "--json"]);
+  const shown = await docket(["service", "show", "--json"]);
   assert.equal(shown.code, 0);
   assert.deepEqual(JSON.parse(shown.out), {
     installed: true,
@@ -152,16 +155,16 @@ test("status reports running with its pid, and exits 1 when not installed", asyn
 });
 
 test("uninstall stops the job and removes the LaunchAgent", async () => {
-  await docket(["service", "install"]);
-  const r = await docket(["service", "uninstall"]);
+  await docket(["service", "add"]);
+  const r = await docket(["service", "remove"]);
   assert.equal(r.code, 0, r.err);
   assert.equal(existsSync(join(home, "Library", "LaunchAgents", "docket.plist")), false);
   assert.deepEqual(calls.at(-1), ["bootout", "gui/501/docket"]);
 });
 
 test("off macOS the service command says to use your own supervisor", async () => {
-  const r = await docket(["service", "install"], fakeSystem("linux"));
+  const r = await docket(["service", "add"], fakeSystem("linux"));
   assert.equal(r.code, 1);
-  assert.match(r.err, /macOS only: run docket serve under your own supervisor/);
+  assert.match(r.err, /macOS only: run docket service run under your own supervisor/);
   assert.equal((await docket(["service", "restart"])).code, 1);
 });

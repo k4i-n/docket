@@ -134,7 +134,9 @@ export class Runner {
     const c = this.ctx();
     const chosen = name === null ? this.enabled(c) : this.fetchers(c).filter((f) => f.name === name);
     if (chosen.length === 0) {
-      throw new DocketError(name === null ? "no source is on (docket config fetch)" : `no source ${name} to fetch`);
+      throw new DocketError(
+        name === null ? "no source is on (docket config set fetch <json>)" : `no source ${name} to fetch`,
+      );
     }
     const lines = await Promise.all(chosen.map((f) => this.runOne(f)));
     return { text: lines.join("\n"), json: lines };

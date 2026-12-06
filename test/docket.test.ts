@@ -5,10 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, test } from "node:test";
-import { type Io, run } from "../src/cli.ts";
+import type { Io } from "../src/cli.ts";
 import { openDb, SCHEMA_VERSION } from "../src/db.ts";
 import { intervalText, ladder } from "../src/intervals.ts";
 import { type Server, serve } from "../src/serve.ts";
+import { run } from "./legacy.ts";
 import { didOf, draftsText, eventsText, human, itemsText, seed, stepsText, waitsOpen } from "./support.ts";
 
 const NOW = new Date("2026-07-31T05:20:00Z");
@@ -104,7 +105,7 @@ describe("writes", () => {
     assert.equal(result.code, 1);
     assert.equal(
       result.err,
-      "status is 241 chars (max 240): put the detail in a note (note_save) or the log (log) and keep status to one line",
+      "status is 241 chars (max 240): put the detail in a note (docket note add) or the log (docket log add) and keep status to one line",
     );
     assert.match(
       (await docket("set", "ENG-7", "next", "x")).err,
@@ -344,7 +345,7 @@ describe("delete and merge", () => {
       sql<{ n: number; title: string }>("SELECT n, title FROM step WHERE ticket_id = 'ENG-42' ORDER BY n").map(
         (s) => `${s.n} ${s.title}`,
       ),
-      ["1 write the migration", "2 read the code", "3 ship it"],
+      ["3 write the migration", "8 read the code", "11 ship it"],
     );
     for (const [table, n] of [
       ["item", 2],
@@ -777,10 +778,7 @@ describe("waits", () => {
     assert.equal(await ok("done", did("wait 2")), `${did("wait 2")}  ENG-42  design · answered`);
     assert.deepEqual(waitsOpen(dbFile), []);
     assert.equal(await ok("done", did("wait 2")), `already closed\n${did("wait 2")}  ENG-42  design · answered`);
-    assert.match(
-      (await docket("wait", "ENG-7", "a", "u", "--ping-after", "tomorrow")).err,
-      /--ping-after takes a duration/,
-    );
+    assert.match((await docket("wait", "ENG-7", "a", "u", "--ping-after", "tomorrow")).err, /until takes a duration/);
     await ok("reopen", did("wait 1"));
     assert.equal(await ok("later", did("wait 1"), "--for", "4h"), `${did("wait 1")}  ENG-7  product · ping 21:00`);
     assert.doesNotMatch(await ok("plate"), /Ping product/);
@@ -876,12 +874,12 @@ describe("steps", () => {
     assert.equal(await ok("done", did("ENG-7#3")), `already done\n${did("ENG-7#3")}  ENG-7  open the PR · done`);
     assert.match((await docket("done", "d#99")).err, /no d#99/);
     assert.match((await docket("step", "add", "ENG-7", "x".repeat(81))).err, /max 80\); put the rest in description/);
-    await ok("step", "edit", "ENG-7", "2", "--description", "limit per token\nreturn 429 with Retry-After");
+    await ok("step", "edit", did("ENG-7#2"), "--description", "limit per token\nreturn 429 with Retry-After");
     assert.match(
       await ok("ticket", "ENG-7"),
       /^ {2}2\. d#19 \[ \] add the limiter\n {6}limit per token\n {6}return 429 with Retry-After$/m,
     );
-    await ok("step", "edit", "ENG-7", "2", "--description", "");
+    await ok("step", "edit", did("ENG-7#2"), "--description", "");
     assert.doesNotMatch(await ok("ticket", "ENG-7"), /limit per token/);
   });
 });
@@ -1796,7 +1794,7 @@ describe("plate hook", () => {
     await ok("item", "put", "--stdin");
     later(1);
     stdin = JSON.stringify({ session_id: "abc-1", hook_event_name: "SessionStart" });
-    assert.equal(await ok("plate", "--hook"), "docket plate: 2 need you. docket plate has the rest.");
+    assert.equal(await ok("plate", "--hook"), "docket plate: 2 need you. docket item list has the rest.");
     later(1);
     stdin = JSON.stringify({ session_id: "abc-1", hook_event_name: "UserPromptSubmit", prompt: "go" });
     const quiet = await docket("plate", "--hook");

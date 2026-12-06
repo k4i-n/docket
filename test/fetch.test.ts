@@ -4,13 +4,14 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, test } from "node:test";
-import { type Io, run } from "../src/cli.ts";
+import type { Io } from "../src/cli.ts";
 import { github } from "../src/fetchers/github.ts";
 import { linear } from "../src/fetchers/linear.ts";
 import { threadOf } from "../src/fetchers/slack.ts";
 import type { Ran, System } from "../src/keys.ts";
 import { type Server, serve } from "../src/serve.ts";
 import { teamOf } from "../src/slackteam.ts";
+import { run } from "./legacy.ts";
 import { didOf, draftsText, eventsText, human, itemsText, verbRows, waitsText } from "./support.ts";
 
 let dir = "";
@@ -775,7 +776,7 @@ describe("linear", () => {
     const settings = await (await fetch(`${server.url}/settings?part=1`)).text();
     assert.match(
       settings,
-      /<details class="replace-fold" data-key="replace-key-linear">[\s\S]*?security add-generic-password -U -s docket -a linear -w/,
+      /<div class="reveal-body" data-reveal-body="replace-key-linear" hidden>[\s\S]*?security add-generic-password -U -s docket -a linear -w/,
     );
     const auth = JSON.parse(calls.find((c) => c[0] === "http")?.[3] ?? "{}");
     assert.equal(auth.Authorization, "lin_api_x");
@@ -1011,7 +1012,7 @@ describe("linear", () => {
     );
     assert.match(
       settings,
-      /<details class="replace-fold" data-key="setup-key-linear"><summary class="chip-btn">Set up<\/summary>/,
+      /<div class="src-actions"><button type="button" data-reveal="setup-key-linear" aria-expanded="false">Set up<\/button><button type="button" class="" data-act="source-fetch" data-name="linear" disabled>Fetch now/,
     );
     assert.match(settings, /data-act="source-fetch" data-name="linear" disabled>Fetch now/);
     await docket("config", "fetch", '{"github":true,"linear":true}');
@@ -2359,7 +2360,7 @@ describe("script sources", () => {
 
   test("Settings shows the add command for the terminal, with no form", async () => {
     const settings = await (await fetch(`${server.url}/settings?part=1`)).text();
-    assert.match(settings, /docket source add &lt;name&gt; --every 5m -- &lt;program&gt;/);
+    assert.match(settings, /docket config source add script &lt;name&gt; every 5m -- &lt;program&gt;/);
     assert.doesNotMatch(settings, /data-source-form|<input[^>]*name="command"/);
   });
 
@@ -2427,7 +2428,7 @@ describe("script sources", () => {
     );
     assert.match(
       settings,
-      /<label class="src-field">Every<input class="text src-every" data-source="echo" data-field="every" value="1m"/,
+      /<div class="src-actions"><label class="src-field">Every<input class="text src-every" data-source="echo" data-field="every" value="1m"[^>]*><\/label><button[^>]*data-act="source-fetch" data-name="echo">Fetch now/,
     );
     const cursor = (await docket("sources")).match(/echo \| last sync .* \| cursor (\S+)/)?.[1] ?? "";
     await docket("fetch", "echo");

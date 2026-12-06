@@ -2,7 +2,7 @@
 
 ## Sources docket fetches itself
 
-`docket serve` fetches its built-in sources on a timer (every minute; Settings → Sources, config `fetch` and `fetchEvery`), with no Claude session and no plan quota. `docket fetch [source]` runs them now.
+docket fetches its built-in sources on a timer (every minute; Settings → Sources, config `fetch` and `fetchEvery`), with no Claude session and no plan quota. `docket config source run [<name>]` runs them now.
 
 | Source | Fetches | Credential |
 |---|---|---|
@@ -15,7 +15,7 @@ Settings → Sources → Skip repos (config `skipRepos`, `owner/name` entries) l
 The review request search defaults to `is:pr is:open review-requested:@me archived:false draft:false` and the search for your PRs to `is:pr author:@me`. For other filters (`org:`, a `-repo:` on one search only) set them from the terminal; Settings then shows the custom search, and a button moves its `-repo:` terms into Skip repos:
 
 ```sh
-docket config githubPrQuery '"is:pr author:@me org:acme"'
+docket config set githubPrQuery '"is:pr author:@me org:acme"'
 ```
 
 A source that fails shows its reason in Settings and in the header, with the command that fixes it. Sources with an API key call through sealcall when `sealcall routes` lists a route named after the source, so docket never sees the key; otherwise docket reads its own Keychain item `docket/<source>` (`DOCKET_<SOURCE>_KEY` off macOS), which any process running as you can read. For Linear:
@@ -23,15 +23,15 @@ A source that fails shows its reason in Settings and in the header, with the com
 ```sh
 security add-generic-password -U -s docket -a linear -w  # docket's own item; paste the key at the prompt
 sealcall add linear --host api.linear.app --header 'Authorization: {key}' --allow 'POST /graphql'   # or sealcall
-docket config fetch '{"github":true,"linear":true}'
+docket config set fetch '{"github":true,"linear":true}'
 ```
 
 Every Slack workspace is its own source, `slack-<name>`, with the key `slack-<name>`; none is the default. For each workspace, create an app (api.slack.com/apps → From scratch), add the user token scopes `search:read`, `channels:history`, `groups:history`, `im:history`, `mpim:history`, plus for names, DMs, group mentions and reactions `users:read`, `usergroups:read`, `channels:read`, `groups:read`, `im:read`, `mpim:read` and `reactions:read`, install it to the workspace (some workspaces need an admin to approve), add the workspace by a short name (Settings → Sources → Add → Slack workspace, or the terminal) and store the User OAuth Token from the install page under that name:
 
 ```sh
-docket slack add acme                                                  # source slack-acme, on
+docket config source add slack acme                                    # source slack-acme, on
 security add-generic-password -U -s docket -a slack-acme -w   # paste the xoxp- token
-docket slack remove acme                                               # the key stays where you stored it
+docket config source remove slack-acme                                 # the key stays where you stored it
 sealcall add slack-acme --host slack.com --header 'Authorization: Bearer {key}' \
   --allow 'GET /api/auth.test' --allow 'GET /api/search.messages' --allow 'GET /api/conversations.replies' \
   --allow 'GET /api/conversations.info' --allow 'GET /api/conversations.list' --allow 'GET /api/users.info' \
@@ -45,16 +45,16 @@ Items from every workspace are `source: slack`; each sync rechecks only the item
 To watch alert channels, list them in Settings → Sources → Alert channels, or:
 
 ```sh
-docket config slackAlertChannels '["alerts-prod","oncall"]'
+docket config set slackAlertChannels '["alerts-prod","oncall"]'
 ```
 
 Every new message there from someone other than you, bot posts included, is an alert that needs you; a message with no text (a bot post) is named by the first attachment text it has, else its block text, else "(no text)" after the sender. Your ✅ on it takes it off; replying in its thread does not. Each channel is one more `search.messages` call per fetch (Slack allows about 20 a minute), and a private channel needs you to be a member.
 
-To pull nothing from a channel (no mentions, replies, sent messages or alerts there), list it in Settings → Sources → Ignore channels, or `docket config slackIgnoreChannels '["random"]'`. Ignore wins over alert.
+To pull nothing from a channel (no mentions, replies, sent messages or alerts there), list it in Settings → Sources → Ignore channels, or `docket config set slackIgnoreChannels '["random"]'`. Ignore wins over alert.
 
-To see every message in a channel, with or without a mention, list it in Settings → Sources → Watch channels, or `docket config slackWatchChannels '["eng"]'`. Each new message there from someone other than you needs you, in Reply (state `channel`, or `mention` when it mentions you); your ✅ or your later reply in its thread takes it off, as for a mention. Each channel is one more `search.messages` call per fetch.
+To see every message in a channel, with or without a mention, list it in Settings → Sources → Watch channels, or `docket config set slackWatchChannels '["eng"]'`. Each new message there from someone other than you needs you, in Reply (state `channel`, or `mention` when it mentions you); your ✅ or your later reply in its thread takes it off, as for a mention. Each channel is one more `search.messages` call per fetch.
 
-To see group mentions, list the channels where they matter in Settings → Sources → Group channels, or `docket config slackGroupChannels '["backend"]'`; with the list empty, docket pulls no group mentions.
+To see group mentions, list the channels where they matter in Settings → Sources → Group channels, or `docket config set slackGroupChannels '["backend"]'`; with the list empty, docket pulls no group mentions.
 
 All four lists take channel names or ids (spaces around them are dropped) and store each channel as `{"id","name"}`. When you save, an id (`C…` or `G…`) is looked up by id (`conversations.info`) and, if Slack does not know it, as a name; a name is looked up in `conversations.list` (needs `channels:read`, and `groups:read` for private channels). An unknown channel, or a lookup that fails, is refused with Slack's reason; without a Slack key the list is stored as typed and looked up on the next fetch. Every Slack fetch reads each channel's current name by id (`conversations.info`), so a renamed channel keeps working and shows its new name. Settings shows each channel's name and id under the input.
 
@@ -65,16 +65,16 @@ The second group of scopes is optional: a scope the token lacks (or an endpoint 
 For a service docket has no built-in for, a small script of yours runs on its own timer:
 
 ```sh
-docket source add pagerduty --every 5m -- node examples/sources/pagerduty.mjs
-docket fetch pagerduty
-docket source remove pagerduty
+docket config source add script pagerduty every 5m -- node examples/sources/pagerduty.mjs
+docket config source run pagerduty
+docket config source remove pagerduty
 ```
 
-docket runs the program and its arguments with no shell, a 2 minute timeout and `DOCKET_SINCE` set to the start of its last good run, and reads one item JSON object per line from stdout (`source` defaults to the script's name). A non-zero exit or a bad line writes nothing and is the source error (with the last stderr line). Only the terminal sets the command docket runs: the API and the dashboard cannot. Settings → Sources turns a script source on or off, changes its interval, fetches it now or removes it (`docket source set <name> [--on | --off] [--every 5m]` from the terminal), and its Add row shows the `docket source add` command to run in a terminal. To keep a script source's items on one ticket, mark the ticket `recurring` and add a `recurring` rule with the source's name (`[{"ticket":"OPS-1","source":"pagerduty"}]`). `examples/sources/` has PagerDuty, incident.io and Cloudflare scripts to copy; each calls through sealcall when a route with its name exists, else reads its own Keychain item, so docket never sees their keys (written from the vendors' API docs, not run against live accounts). The `docket-source` skill writes one for a named service.
+docket runs the program and its arguments with no shell, a 2 minute timeout and `DOCKET_SINCE` set to the start of its last good run, and reads one item JSON object per line from stdout (`source` defaults to the script's name). A non-zero exit or a bad line writes nothing and is the source error (with the last stderr line). Only the terminal sets the command docket runs: the API and the dashboard cannot. Settings → Sources turns a script source on or off, changes its interval, fetches it now or removes it (`docket config source set <name> [on true|false] [every 5m]` from the terminal), and its Add row shows the `docket config source add script` command to run in a terminal. To keep a script source's items on one ticket, mark the ticket `recurring` and add a `recurring` rule with the source's name (`[{"ticket":"OPS-1","source":"pagerduty"}]`). `examples/sources/` has PagerDuty, incident.io and Cloudflare scripts to copy; each calls through sealcall when a route with its name exists, else reads its own Keychain item, so docket never sees their keys (written from the vendors' API docs, not run against live accounts). The `docket-source` skill writes one for a named service.
 
 ## Items from connectors
 
-For everything else an agent reads each source (Slack, the tracker, mail, alerts) through the connector it already has, and writes what it found with `docket item put --stdin` (or the `item_put` tool), one object per line:
+For everything else an agent reads each source (Slack, the tracker, mail, alerts) through the connector it already has, and writes what it found with `docket link add -`, one object per line on stdin:
 
 ```json
 {"source":"github","kind":"review_request","url":"https://github.com/acme/web/pull/130","title":"ENG-7: cap exports","state":"open","needs_me":true}
@@ -92,7 +92,7 @@ For everything else an agent reads each source (Slack, the tracker, mail, alerts
 | `detail` | short facts shown after the state under the row, such as a PR's size and reviews (cut to 240 chars) |
 | `body` | the full text behind a one-line title (a message, a description), markdown; its first line shows under the row and a click unfolds it (max 8000 chars) |
 | `needs_me` | `true` when the item waits on you |
-| `handled` | why the item needs no one, such as `comment on someone else's issue` (max 120 chars): stored with `needs_me` false, it shows in its ticket's handled rows and `docket item`. A later `needs_me: true` clears it. Docket marks some itself: an alert that arrives not needing you, an alert closed by a recovery message (`resolved`), and Linear comments on issues not assigned to you that do not mention you |
+| `handled` | why the item needs no one, such as `comment on someone else's issue` (max 120 chars): stored with `needs_me` false, it shows in its ticket's handled rows and `docket item show`. A later `needs_me: true` clears it. Docket marks some itself: an alert that arrives not needing you, an alert closed by a recovery message (`resolved`), and Linear comments on issues not assigned to you that do not mention you |
 | `avatar` | https URL of the author's picture, shown before the row's source line; the dashboard loads images only from GitHub, Slack and Gravatar hosts |
 
 The batch is checked whole before anything is written. An unchanged item changes nothing. A new item on a ticket, an attach and a state change become `sync` events on the ticket. A state change or a new `needs_me` reopens a closed item.

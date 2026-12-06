@@ -562,12 +562,18 @@ export function plateText(ctx: Ctx, p: Plate): string {
   return lines.join("\n");
 }
 
+function looked(ctx: Ctx, agent: string): boolean {
+  return one(ctx.db, "SELECT 1 FROM meta WHERE key = ?", `plate:${agent}`) !== undefined;
+}
+
 export function plate(ctx: Ctx, options: { level?: Level; agent?: string } = {}): Result {
-  if (options.level === "new") return newSince(ctx, options.agent ?? ANY_AGENT);
+  const agent = options.agent ?? ANY_AGENT;
+  if (options.level === "new" && looked(ctx, agent)) return newSince(ctx, agent);
+  const first = options.level === "new";
   const p = buildPlate(ctx, {
     all: options.level === "all",
     open: options.level === "open",
-    ...(options.agent === undefined ? {} : { agent: options.agent }),
+    ...(options.agent === undefined && !first ? {} : { agent }),
   });
   remember(
     ctx,
@@ -575,10 +581,11 @@ export function plate(ctx: Ctx, options: { level?: Level; agent?: string } = {})
     p.rows.map((r) => r.key),
   );
   return {
-    text: plateText(ctx, p),
+    text: first ? `${FIRST_LOOK}\n${plateText(ctx, p)}` : plateText(ctx, p),
     json: {
       at: p.at,
       need: p.need,
+      ...(first ? { first_look: true } : {}),
       groups: GROUPS.map((g) => ({ ...g, rows: p.rows.filter((r) => r.group === g.key) })).filter(
         (g) => g.rows.length > 0,
       ),
@@ -589,6 +596,7 @@ export function plate(ctx: Ctx, options: { level?: Level; agent?: string } = {})
 }
 
 const NEW_HEAD = "docket, new since your last look:";
+const FIRST_LOOK = "No earlier look in this session, so this is the whole plate.";
 
 function newLook(ctx: Ctx, agent: string): { p: Plate; fresh: PlateRow[] } {
   const p = buildPlate(ctx, { agent });
@@ -627,6 +635,6 @@ export function freshText(ctx: Ctx, agent: string, start: boolean): string {
   const { p, fresh } = newLook(ctx, agent);
   const body = freshBody(p, fresh);
   if (!start) return body.length === 0 ? "" : [NEW_HEAD, ...body].join("\n");
-  const head = `docket plate: ${p.need} need you${fresh.length > 0 ? `, ${fresh.length} new` : ""}. docket plate has the rest.`;
+  const head = `docket plate: ${p.need} need you${fresh.length > 0 ? `, ${fresh.length} new` : ""}. docket item list has the rest.`;
   return [head, ...body].join("\n");
 }

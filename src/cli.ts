@@ -8,7 +8,7 @@ import type { Ctx, Result } from "./commands.ts";
 import * as commands from "./commands.ts";
 import { DEFAULTS, dbPath, loadConfig } from "./config.ts";
 import { openDb } from "./db.ts";
-import { isDid } from "./did.ts";
+import { KINDS, VERBS } from "./entity.ts";
 import { filesRoot } from "./files.ts";
 import { gate, type StopInput } from "./gate.ts";
 import { itemByRef } from "./items.ts";
@@ -20,6 +20,7 @@ import * as service from "./service.ts";
 import { tokenPath } from "./token.ts";
 import { DocketError } from "./util.ts";
 import { addWorkspace, removeWorkspace } from "./workspaces.ts";
+import { yaml } from "./yaml.ts";
 
 export type Io = {
   stdout: (text: string) => void;
@@ -30,415 +31,395 @@ export type Io = {
   system?: service.System;
 };
 
-const USAGE = `usage: docket <command> [args] [--json] [--db <path>]
-read:   plate [--new | --open | --all] [--as <session>] | ticket <id> [-n <log lines>] [--full] [--all] [--draft <label>] | item <d# or item> | note <id> <title>
-        search <words> [-n 10] | sources
-rows:   done <row id> [--file <sent text> | --stdin] [--ref <permalink>] [--channel <c>] [--at <when>] [--evidence <url>] [--answer <reply>]
-        later <row id> [--for 1d] | drop <row id> [--why <text>] | reopen <row id> | start <row id>
-        (row ids are d#<n>, as plate shows them; <id> is a ticket id or its d#)
-write:  ticket-new <id> <title> [--dir todo] | set <id> <field> <value> [<field> <value> ...]
-        (fields: title status repo worktree branch gate owner priority recurring updated dir order rename)
-        step add <id> <title> [--after <d#>] [--date <day>] [--description <text>] | step edit <d#> [title] [...]
-        log <id> [text] [--kind log] [--ref <url>] [--question <q>] | note-save <id> <title> (--file <path> | --stdin)
-        draft <id | item url> <label> (--file <path> | --stdin) [--channel <c>] [--send-at <when>] [--item <url>]
-        [--verdict approve|request_changes|comment] [--comments <json file of [{path, line, body}]>] [--internal]
-        wait <id> <who> <url> [--ping-after 1d] | ask <item> <question> | attach <item> [ticket]
-sync:   item put --stdin | fetch [source] | source <name> [--cursor <c>] [--error <text>]
-        match <id> <label> --ref <url> (--file | --stdin) | backup
-setup:  config [key] [json] | source add <name> --every 5m -- <program> [args] | source remove <name>
-        source set <name> [--on | --off] [--every 5m] | slack add|remove <workspace>
-        backups | restore <name>
-serve:  serve [--port 7420] [--lan-host <name>.local] | service install [--port 7420] [--lan-host <name>.local, kept on reinstall, "" removes it] | service status | service uninstall
-hooks:  plate --hook | record-gate --hook | record --hook`;
+export const HELP = `docket <kind> <verb> [key | parent] [field value]... [--json]
+
+kinds   ticket step gate wait draft note file link log
+verbs   list [<parent>] [field value]... [-n 50] [--offset 0]
+        show <key>
+        add [<parent>] field value...
+        set <key> field value... [rev <n>]
+        remove <key> [rev <n>]
+
+keys    FR-9          a ticket
+        FR-9#15       anything on FR-9: one number sequence per ticket, never reused
+        owner/repo#12 or a url   a link
+        d#2440        any entity, as the plate shows it
+
+values  text as one argument ("two words"), @path reads a file, - reads stdin, null clears
+        a list field given twice matches either value
+
+item    item show <key>              any kind
+        item find "<words>" [<ticket>]
+        item list [--new | --open | --all] [--as <session>]   the plate
+
+fields  ticket  add id title [state]; set state id title summary owner repo worktree branch
+                priority recurring updated after into
+        step    add title [after <n>] [date] [description]; set state title after date description evidence
+                states open started done dropped; closing one returns next
+        gate    add question; set state dropped (yes and no are the human's)
+        wait    add who url [until 1d]; set state until; states open later answered dropped
+        draft   add <ticket | link> label [text channel at link verdict comments internal]
+                set state label text channel at link verdict comments internal sent ref match match_ref
+                states open sent dropped
+        note    add title text; set title text
+        file    list and show only
+        link    add - (JSON lines on stdin); set state parent question until; states open later done dropped
+        log     list <ticket> | list date <day> [kind <kind>]; add <ticket> text [kind ref question]
+
+setup   config show [key] | config set <key> <json>
+        config source list | add slack <workspace> | add script <name> every <5m> -- <program> [args]
+        config source set <name> [on true|false] [every 5m] [cursor <c>] [error <text>]
+        config source remove <name> | run [<name>]
+        config backup list | add | restore <name>
+        service add [--port 7420] [--lan-host <name>.local] | show | remove | run [--port] [--lan-host]
+        hook run plate | record | gate      (Claude Code hooks; JSON on stdin)
+
+Errors are YAML on stderr (error, try, field, allowed) with exit code 1.`;
 
 const OPTIONS = {
   json: { type: "boolean" },
-  full: { type: "boolean" },
-  stdin: { type: "boolean" },
   db: { type: "string" },
-  kind: { type: "string" },
-  source: { type: "string" },
-  ref: { type: "string" },
-  file: { type: "string" },
-  channel: { type: "string" },
-  item: { type: "string" },
-  verdict: { type: "string" },
-  comments: { type: "string" },
-  at: { type: "string" },
-  question: { type: "string" },
-  internal: { type: "boolean" },
-  all: { type: "boolean" },
+  n: { type: "string", short: "n" },
+  offset: { type: "string" },
   new: { type: "boolean" },
   open: { type: "boolean" },
-  "ping-after": { type: "string" },
-  "send-at": { type: "string" },
-  every: { type: "string" },
-  on: { type: "boolean" },
-  off: { type: "boolean" },
+  all: { type: "boolean" },
   as: { type: "string" },
-  hook: { type: "boolean" },
-  cursor: { type: "string" },
-  error: { type: "string" },
-  evidence: { type: "string" },
-  for: { type: "string" },
   port: { type: "string" },
   "lan-host": { type: "string" },
-  dir: { type: "string" },
-  date: { type: "string" },
-  after: { type: "string" },
-  description: { type: "string" },
-  why: { type: "string" },
-  answer: { type: "string" },
-  draft: { type: "string" },
-  n: { type: "string", short: "n" },
 } as const;
 
 type Values = {
   json?: boolean;
-  full?: boolean;
-  stdin?: boolean;
   db?: string;
-  kind?: string;
-  source?: string;
-  ref?: string;
-  file?: string;
-  channel?: string;
-  item?: string;
-  verdict?: string;
-  comments?: string;
-  at?: string;
-  question?: string;
-  internal?: boolean;
-  all?: boolean;
+  n?: string;
+  offset?: string;
   new?: boolean;
   open?: boolean;
-  "ping-after"?: string;
-  "send-at"?: string;
-  every?: string;
-  on?: boolean;
-  off?: boolean;
+  all?: boolean;
   as?: string;
-  hook?: boolean;
-  cursor?: string;
-  error?: string;
-  evidence?: string;
-  for?: string;
   port?: string;
   "lan-host"?: string;
-  dir?: string;
-  date?: string;
-  after?: string;
-  description?: string;
-  why?: string;
-  answer?: string;
-  draft?: string;
-  n?: string;
 };
 
 type Call = { route: string; args: Args };
-type Handler = (args: string[], values: Values, io: Io) => Call;
 
 const c = (route: string, args: Args = {}): Call => ({ route, args });
 
-function arg(args: string[], index: number, usage: string): string {
-  const value = args[index];
-  if (value === undefined) throw new DocketError(`usage: docket ${usage}`);
-  return value;
+const OLD: Record<string, string> = {
+  plate: "docket item list [--new | --open | --all]",
+  search: 'docket item find "<words>" [<ticket>]',
+  sources: "docket config source list",
+  done: "docket <kind> set <key> state done (state sent for a draft, answered for a wait)",
+  later: "docket <kind> set <key> until 1d",
+  drop: "docket <kind> set <key> state dropped",
+  reopen: "docket <kind> set <key> state open",
+  start: "docket step set <key> state started",
+  "ticket-new": 'docket ticket add id <id> title "<title>"',
+  set: "docket ticket set <id> <field> <value>",
+  "note-save": 'docket note add <ticket> title "<title>" text @file  (or note set <key> text @file)',
+  ask: 'docket link set <key> question "<question>"',
+  attach: "docket link set <key> parent <ticket>",
+  fetch: "docket config source run [<name>]",
+  source: "docket config source list | add | set | remove | run",
+  slack: "docket config source add slack <workspace> | config source remove slack-<workspace>",
+  match: "docket draft set <key> match @file match_ref <url>",
+  backup: "docket config backup add",
+  backups: "docket config backup list",
+  restore: "docket config backup restore <name>",
+  serve: "docket service run [--port 7420] [--lan-host <name>.local]",
+  config: "docket config show [key] | config set <key> <json>",
+  record: "docket hook run record",
+  "record-gate": "docket hook run gate",
+};
+
+const OLD_VERBS: Record<string, string> = {
+  edit: "set <key> field value...",
+  put: "add -",
+  save: "add | set",
+};
+
+function fail(message: string, data: Record<string, unknown> = {}): never {
+  throw new DocketError(message, data);
 }
 
-function rowArg(args: string[], usage: string): string {
-  const row = args.join(" ").trim();
-  if (row === "") throw new DocketError(`usage: docket ${usage}`);
-  return row;
+function refuseOld(command: string, rest: string[]): never {
+  if (command === "ticket" && rest[0] !== undefined)
+    fail(`docket ticket ${rest[0]} is now docket ticket show ${rest[0]}`, { try: `docket ticket show ${rest[0]}` });
+  if (command === "item" && rest[0] === "put")
+    fail("docket item put is now docket link add -", { try: "docket link add -" });
+  if (command === "item" && rest[0] !== undefined)
+    fail(`docket item ${rest[0]} is now docket item show ${rest[0]}`, { try: `docket item show ${rest[0]}` });
+  if (command === "note" && rest[0] !== undefined)
+    fail(`docket note <id> <title> is now docket note show <key>`, { try: `docket note list ${rest[0]}` });
+  if ((command === "log" || command === "wait" || command === "draft") && rest[0] !== undefined)
+    fail(`docket ${command} <ticket> ... is now docket ${command} add <ticket> field value...`, {
+      try: `docket help`,
+    });
+  const now = OLD[command];
+  if (now !== undefined) fail(`docket ${command} is now ${now}`, { try: now });
+  return fail(`no command ${command}: docket <kind> <verb>`, {
+    allowed: [...KINDS, "item", "config", "service", "hook", "help"],
+  });
 }
 
-function afterArg(value: string): string | number {
-  if (isDid(value)) return value;
-  if (value.trim() === "0") return 0;
-  throw new DocketError(`--after takes a step's d#, or 0 for the top, not ${value}`);
+function readValue(raw: string, io: Io): string | null {
+  if (raw === "null") return null;
+  if (raw === "-") return io.readStdin();
+  if (raw.startsWith("@@")) return raw.slice(1);
+  if (!raw.startsWith("@")) return raw;
+  const path = raw.slice(1);
+  if (!existsSync(path)) fail(`no file ${path}: @path reads a file; start with @@ for a literal @`);
+  return readFileSync(path, "utf8");
 }
 
-function count(value: string | undefined, fallback: number): number {
-  if (value === undefined) return fallback;
+function pairs(rest: string[], io: Io, joinRepeats: boolean): Record<string, string | null> {
+  if (rest.length % 2 !== 0) fail(`fields come in pairs: field value; ${rest.at(-1)} has no value`);
+  if (rest.filter((v, i) => i % 2 === 1 && v === "-").length > 1)
+    fail("stdin is read once: give one field as -, the others as @path");
+  const fields: Record<string, string | null> = {};
+  for (let i = 0; i < rest.length; i += 2) {
+    const field = rest[i] as string;
+    const value = readValue(rest[i + 1] as string, io);
+    if (fields[field] === undefined) {
+      fields[field] = value;
+      continue;
+    }
+    if (!joinRepeats) fail(`${field} is given twice`, { field });
+    fields[field] = `${fields[field]}\u0000${value}`;
+  }
+  return fields;
+}
+
+function count(value: string | undefined, name: string): number | undefined {
+  if (value === undefined) return undefined;
   const n = Number(value);
-  if (!Number.isInteger(n) || n < 1) throw new DocketError(`-n takes a positive integer, not ${value}`);
+  if (!Number.isInteger(n) || n < 0) fail(`${name} takes a count, not ${value}`);
   return n;
 }
 
-function body(values: Values, io: Io): string {
-  if (values.file !== undefined) {
-    if (!existsSync(values.file)) throw new DocketError(`--file ${values.file} does not exist`);
-    return readFileSync(values.file, "utf8");
+function entityCall(kind: string, rest: string[], values: Values, io: Io): Call {
+  const [verb, ...args] = rest;
+  if (verb === undefined) fail(`docket ${kind} <verb>`, { allowed: [...VERBS] });
+  if (!(VERBS as readonly string[]).includes(verb)) {
+    const now = OLD_VERBS[verb];
+    if (now !== undefined)
+      fail(`docket ${kind} ${verb} is now docket ${kind} ${now}`, { try: `docket ${kind} ${now}` });
+    if (kind === "ticket") refuseOld(kind, rest);
+    fail(`a ${kind} takes ${VERBS.join(", ")}, not ${verb}`, { allowed: [...VERBS] });
   }
-  if (values.stdin) return io.readStdin();
-  throw new DocketError("give the text with --file <path> or --stdin");
+  const page = {
+    ...(values.n === undefined ? {} : { n: count(values.n, "-n") }),
+    ...(values.offset === undefined ? {} : { offset: count(values.offset, "--offset") }),
+  };
+  if (kind === "link" && verb === "add") {
+    if (args.length !== 1 || args[0] !== "-") fail("docket link add - with one JSON object per line on stdin");
+    return c("entity", { kind, verb, stdin: io.readStdin() });
+  }
+  if (verb === "list" || verb === "add") {
+    const parent = args.length % 2 === 1 ? (args[0] as string) : null;
+    const fields = pairs(parent === null ? args : args.slice(1), io, verb === "list");
+    return c("entity", { kind, verb, ...(parent === null ? {} : { parent }), fields, ...page });
+  }
+  const [key, ...fieldArgs] = args;
+  if (key === undefined) fail(`docket ${kind} ${verb} <key>: a key is FR-9, FR-9#15, a link or d#2440`);
+  return c("entity", { kind, verb, key, fields: pairs(fieldArgs, io, false) });
 }
 
-function jsonFile(path: string): unknown {
-  if (!existsSync(path)) throw new DocketError(`--comments ${path} does not exist`);
-  try {
-    return JSON.parse(readFileSync(path, "utf8")) as unknown;
-  } catch {
-    throw new DocketError(`--comments ${path} is not JSON`);
+function itemCall(rest: string[], values: Values): Call {
+  const [verb, ...args] = rest;
+  if (verb === "show") {
+    if (args.length !== 1) fail("docket item show <key>");
+    return c("entity", { kind: "item", verb, key: args[0] as string });
   }
-}
-
-function lines(text: string): unknown[] {
-  return text
-    .split("\n")
-    .filter((line) => line.trim() !== "")
-    .map((line, index) => {
-      try {
-        return JSON.parse(line) as unknown;
-      } catch {
-        throw new DocketError(`line ${index + 1}: not JSON`);
-      }
+  if (verb === "find") {
+    if (args.length < 1 || args.length > 2) fail('docket item find "<words>" [<ticket>]: quote the words');
+    return c("entity", {
+      kind: "item",
+      verb,
+      words: args[0] as string,
+      ...(args[1] === undefined ? {} : { parent: args[1] }),
+      ...(values.n === undefined ? {} : { n: count(values.n, "-n") }),
     });
+  }
+  if (verb === "list") {
+    const levels = LEVELS.filter((l) => values[l] === true);
+    if (levels.length > 1) fail("item list takes one of --new, --open, --all");
+    return c("entity", {
+      kind: "item",
+      verb,
+      ...(levels[0] === undefined ? {} : { level: levels[0] }),
+      ...(values.as === undefined ? {} : { agent: values.as }),
+    });
+  }
+  return refuseOld("item", rest);
 }
 
 function configValue(raw: string): unknown {
   try {
     return JSON.parse(raw) as unknown;
   } catch {
-    throw new DocketError(`config value must be JSON, e.g. '"Europe/Berlin"' or '["a","b"]'`);
+    return fail(`a config value is JSON, e.g. '"Europe/Berlin"' or '["a","b"]'`);
   }
 }
 
-const SET_NUMBERS = ["order"];
+type Local = (ctx: Ctx) => Result;
+type Planned = { call: Call } | { local: Local } | { locals: Local[]; call?: Call };
 
-function setArgs(args: string[], usage: string): Args {
-  const [id, ...pairs] = args;
-  if (id === undefined || pairs.length === 0 || pairs.length % 2 !== 0) throw new DocketError(`usage: docket ${usage}`);
-  const fields: Args = { id };
-  for (let i = 0; i < pairs.length; i += 2) {
-    const field = pairs[i] as string;
-    const value = pairs[i + 1] as string;
-    if (!SET_NUMBERS.includes(field)) {
-      fields[field] = value;
-      continue;
-    }
-    const place = value === "-" ? 0 : Number(value);
-    if (!Number.isInteger(place) || place < 0)
-      throw new DocketError(`${field} is a place from 1, or 0 or - to take it out`);
-    fields[field] = place;
+function sourceCall(rest: string[], io: Io): Planned {
+  const [verb, ...args] = rest;
+  const usage =
+    "docket config source list | add slack <workspace> | add script <name> every 5m -- <program> | set <name> ... | remove <name> | run [<name>]";
+  if (verb === "list") return { call: c("sources") };
+  if (verb === "run") return { call: c("fetch", args[0] === undefined ? {} : { source: args[0] }) };
+  if (verb === "add" && args[0] === "slack") {
+    if (args.length !== 2) fail("docket config source add slack <workspace>");
+    return { local: (ctx) => addWorkspace(ctx, args[1] as string) };
   }
-  return fields;
-}
-
-const COMMANDS: Record<string, Handler> = {
-  plate: (_a, v) => {
-    const levels = LEVELS.filter((l) => v[l] === true);
-    if (levels.length > 1) throw new DocketError("plate takes one of --new, --open, --all");
-    return c("plate", {
-      ...(levels[0] === undefined ? {} : { level: levels[0] }),
-      ...(v.as === undefined ? {} : { agent: v.as }),
-    });
-  },
-  ticket: (a, v) =>
-    c("ticket", {
-      id: arg(a, 0, "ticket <id> [-n <log lines>] [--full] [--all] [--draft <label>]"),
-      ...(v.n === undefined ? {} : { log: count(v.n, 5) }),
-      full: v.full === true,
-      all: v.all === true,
-      ...(v.draft === undefined ? {} : { draft: v.draft }),
-    }),
-  note: (a) => c("note", { id: arg(a, 0, "note <id> <title>"), title: arg(a, 1, "note <id> <title>") }),
-  search: (a, v) => c("search", { q: a.join(" "), n: count(v.n, 10) }),
-  sources: () => c("sources"),
-  done: (a, v, io) =>
-    c("done", {
-      row: rowArg(a, "done <row id>"),
-      ...(v.file !== undefined || v.stdin ? { sent_text: body(v, io) } : {}),
-      ...(v.ref === undefined ? {} : { sent_ref: v.ref }),
-      ...(v.channel === undefined ? {} : { channel: v.channel }),
-      ...(v.at === undefined ? {} : { at: v.at }),
-      ...(v.evidence === undefined ? {} : { evidence: v.evidence }),
-      ...(v.answer === undefined ? {} : { answer: v.answer }),
-    }),
-  later: (a, v) =>
-    c("later", { row: rowArg(a, "later <row id> [--for 1d]"), ...(v.for === undefined ? {} : { for: v.for }) }),
-  drop: (a, v) =>
-    c("drop", { row: rowArg(a, "drop <row id> [--why <text>]"), ...(v.why === undefined ? {} : { why: v.why }) }),
-  reopen: (a) => c("reopen", { row: rowArg(a, "reopen <row id>") }),
-  start: (a) => c("start", { row: rowArg(a, "start <row id>") }),
-  "ticket-new": (a, v) => {
-    const usage = "ticket-new <id> <title>";
-    return c("ticket_new", {
-      id: arg(a, 0, usage),
-      title: a.slice(1).join(" ") || arg(a, 1, usage),
-      dir: v.dir ?? "todo",
-    });
-  },
-  set: (a) => c("ticket_set", setArgs(a, "set <id> <field> <value> [<field> <value> ...]")),
-  step: (a, v) => {
-    const usage =
-      "step add <id> <title> [--after <d#>] [--date <day>] [--description <text>] | step edit <d#> [title] [--after <d#>] [--date <day>] [--description <text>]";
-    const sub = arg(a, 0, usage);
-    const extra = {
-      ...(v.after === undefined ? {} : { after: afterArg(v.after) }),
-      ...(v.date === undefined ? {} : { on: v.date }),
-      ...(v.description === undefined ? {} : { description: v.description }),
+  if (verb === "add" && args[0] === "script") {
+    const dash = args.indexOf("--");
+    const name = args[1];
+    if (name === undefined || dash !== 4 || args[2] !== "every" || args.length < 6)
+      fail("docket config source add script <name> every 5m -- <program> [args]");
+    return { local: (ctx) => addScript(ctx, name, args[3] as string, args.slice(5)) };
+  }
+  if (verb === "set") {
+    const [name, ...rest2] = args;
+    if (name === undefined)
+      fail("docket config source set <name> [on true|false] [every 5m] [cursor <c>] [error <text>]");
+    const f = pairs(rest2, io, false);
+    const unknown = Object.keys(f).filter((k) => !["on", "every", "cursor", "error"].includes(k));
+    if (unknown.length > 0)
+      fail(`${unknown[0]} is not a source field; fields: on, every, cursor, error`, {
+        field: unknown[0],
+        allowed: ["on", "every", "cursor", "error"],
+      });
+    if (Object.keys(f).length === 0) fail("give at least one field: on, every, cursor, error");
+    if (f.on !== undefined && f.on !== "true" && f.on !== "false")
+      fail("on is true or false", { field: "on", allowed: ["true", "false"] });
+    const locals: Local[] =
+      f.on === undefined && f.every === undefined
+        ? []
+        : [(ctx) => setScript(ctx, name, { on: f.on === undefined ? null : f.on === "true", every: f.every ?? null })];
+    const status = f.cursor !== undefined || f.error !== undefined;
+    return {
+      locals,
+      ...(status
+        ? {
+            call: c("source_status", {
+              name,
+              ...(f.cursor === undefined ? {} : { cursor: f.cursor }),
+              ...(f.error === undefined ? {} : { error: f.error }),
+            }),
+          }
+        : {}),
     };
-    if (sub === "add")
-      return c("step", { id: arg(a, 1, usage), title: a.slice(2).join(" ") || arg(a, 2, usage), ...extra });
-    if (sub !== "edit") throw new DocketError(`usage: docket ${usage}`);
-    const target = arg(a, 1, usage);
-    const byDid = isDid(target);
-    const title = a.slice(byDid ? 2 : 3).join(" ");
-    return c("step", {
-      id: target,
-      n: byDid ? target : Number(arg(a, 2, usage)),
-      ...(title === "" ? {} : { title }),
-      ...extra,
-    });
-  },
-  log: (a, v) => {
-    const text = a.slice(1).join(" ");
-    return c("log", {
-      id: arg(a, 0, "log <id> <text>"),
-      ...(text === "" && v.ref !== undefined ? {} : { text }),
-      ...(v.kind === undefined ? {} : { kind: v.kind }),
-      source: v.source ?? "agent",
-      ...(v.ref === undefined ? {} : { url: v.ref }),
-      ...(v.question === undefined ? {} : { question: v.question }),
-    });
-  },
-  "note-save": (a, v, io) => {
-    const usage = "note-save <id> <title> (--file <path> | --stdin)";
-    return c("note_save", {
-      id: arg(a, 0, usage),
-      title: arg(a, 1, usage),
-      body: body(v, io),
-      kind: v.kind ?? "detail",
-    });
-  },
-  draft: (a, v, io) => {
-    const usage = "draft <id> <label> (--file <path> | --stdin)";
-    return c("draft_save", {
-      id: arg(a, 0, usage),
-      label: arg(a, 1, usage),
-      body: body(v, io),
-      ...(v.channel === undefined ? {} : { channel: v.channel }),
-      ...(v["send-at"] === undefined ? {} : { send_at: v["send-at"] }),
-      ...(v.item === undefined ? {} : { item: v.item }),
-      ...(v.verdict === undefined ? {} : { verdict: v.verdict }),
-      ...(v.comments === undefined ? {} : { comments: jsonFile(v.comments) }),
-      ...(v.internal === undefined ? {} : { internal: true }),
-    });
-  },
-  wait: (a, v) => {
-    const usage = "wait <id> <who> <url> [--ping-after 1d]";
-    return c("wait_add", {
-      ticket: arg(a, 0, usage),
-      who: arg(a, 1, usage),
-      url: arg(a, 2, usage),
-      ping_after: v["ping-after"],
-    });
-  },
-  ask: (a) => c("ask", { item: arg(a, 0, "ask <item> <question>"), question: a.slice(1).join(" ") }),
-  attach: (a) =>
-    c("attach", { item: arg(a, 0, "attach <item> [ticket]"), ...(a[1] === undefined ? {} : { ticket: a[1] }) }),
-  item: (a, v, io) => {
-    if (a[0] === "put") return c("item_put", { items: lines(body(v, io)) });
-    return c("item", { key: arg(a, 0, "item <d# or item> | item put --stdin") });
-  },
-  fetch: (a) => c("fetch", a[0] === undefined ? {} : { source: a[0] }),
-  source: (a, v) =>
-    c("source_status", {
-      name: arg(a, 0, "source <name> [--cursor <c>] [--error <text>]"),
-      cursor: v.cursor,
-      error: v.error,
-    }),
-  match: (a, v, io) => {
-    const usage = "match <id> <label> --ref <url> (--file | --stdin)";
-    if (v.ref === undefined) throw new DocketError("give the sent message's permalink with --ref <url>");
-    return c("match", { id: arg(a, 0, usage), label: arg(a, 1, usage), sent_text: body(v, io), sent_ref: v.ref });
-  },
-  backup: () => c("backup"),
-  config: (a) => {
-    if (a[0] === undefined) return c("config");
-    if (a[1] === undefined) return c("config", { key: a[0] });
-    return c("config_set", { key: a[0], value: configValue(a[1]) });
-  },
-  slack: () => {
-    throw new DocketError("usage: docket slack add <workspace> | docket slack remove <workspace>");
-  },
-  backups: () => c("backups"),
-  restore: (a) => c("restore", { name: arg(a, 0, "restore <backup name>") }),
-};
+  }
+  if (verb === "remove") {
+    const name = args[0];
+    if (name === undefined || args.length !== 1) fail("docket config source remove <name>");
+    if (name.startsWith("slack-")) return { local: (ctx) => removeWorkspace(ctx, name.slice("slack-".length)) };
+    return { local: (ctx) => removeScript(ctx, name) };
+  }
+  return fail(usage, { allowed: ["list", "add", "set", "remove", "run"] });
+}
+
+function configCall(rest: string[], io: Io): Planned {
+  const [noun, ...args] = rest;
+  if (noun === "show") {
+    if (args.length > 1) fail("docket config show [key]");
+    return { call: c("config", args[0] === undefined ? {} : { key: args[0] }) };
+  }
+  if (noun === "set") {
+    const [key, value] = args;
+    if (key === undefined || value === undefined || args.length !== 2) fail("docket config set <key> <json>");
+    if (COMMAND_KEYS.includes(key)) return { local: (ctx) => commands.config(ctx, key, value) };
+    return { call: c("config_set", { key, value: configValue(value) }) };
+  }
+  if (noun === "source") return sourceCall(args, io);
+  if (noun === "backup") {
+    const [verb, name] = args;
+    if (verb === "list") return { call: c("backups") };
+    if (verb === "add") return { call: c("backup") };
+    if (verb === "restore" && name !== undefined) return { call: c("restore", { name }) };
+    return fail("docket config backup list | add | restore <name>", { allowed: ["list", "add", "restore"] });
+  }
+  return refuseOld("config", rest);
+}
 
 function port(values: Values): number {
   const value = values.port === undefined ? 7420 : Number(values.port);
-  if (!Number.isInteger(value) || value < 0 || value > 65535) {
-    throw new DocketError(`--port takes a port number, not ${values.port}`);
-  }
+  if (!Number.isInteger(value) || value < 0 || value > 65535) fail(`--port takes a port number, not ${values.port}`);
   return value;
 }
 
-function report(io: Io, error: unknown): void {
+function errorData(error: unknown): Record<string, unknown> {
+  if (error instanceof DocketError) return { error: error.message, ...error.data };
   const message = error instanceof Error ? error.message : String(error);
-  io.stderr(error instanceof DocketError ? message : `error: ${message.split("\n")[0]}`);
+  return { error: message.split("\n")[0] };
+}
+
+function report(io: Io, values: Values, error: unknown): void {
+  const data = errorData(error);
+  io.stderr(values.json ? JSON.stringify(data) : yaml(data));
 }
 
 function lanHost(values: Values): string | null | undefined {
   const value = values["lan-host"];
   if (value === undefined) return undefined;
   if (value === "") return null;
-  if (!/^[a-z0-9][a-z0-9.-]*$/i.test(value)) throw new DocketError(`--lan-host takes a host name, not ${value}`);
+  if (!/^[a-z0-9][a-z0-9.-]*$/i.test(value)) fail(`--lan-host takes a host name, not ${value}`);
   return value.toLowerCase();
 }
 
 function startServer(values: Values, io: Io): number {
-  const fail = (error: unknown) => {
-    report(io, error);
-    process.exitCode = 1;
-  };
-  try {
-    const lan = lanHost(values) ?? null;
-    serve({ dbPath: dbPath(values.db, io.env), port: port(values), lanHost: lan, now: io.now, env: io.env }).then(
-      (server) =>
-        io.stdout(
-          `docket on ${server.url}${lan === null ? "" : `, and http://${lan}:${new URL(server.url).port} for paired phones`}`,
-        ),
-      fail,
-    );
-  } catch (error) {
-    report(io, error);
-    return 1;
-  }
+  const lan = lanHost(values) ?? null;
+  serve({ dbPath: dbPath(values.db, io.env), port: port(values), lanHost: lan, now: io.now, env: io.env }).then(
+    (server) =>
+      io.stdout(
+        `docket on ${server.url}${lan === null ? "" : `, and http://${lan}:${new URL(server.url).port} for paired phones`}`,
+      ),
+    (error) => {
+      report(io, values, error);
+      process.exitCode = 1;
+    },
+  );
   return 0;
 }
 
 function runService(args: string[], values: Values, io: Io): number {
   const sys = io.system ?? service.system(io.env);
-  const sub = args[0];
-  try {
-    let result: Result;
-    if (sub === "install") {
-      const lan = lanHost(values);
-      result = service.install(sys, {
-        node: process.execPath,
-        cli: fileURLToPath(import.meta.url),
-        dbFile: dbPath(values.db, io.env),
-        port: port(values),
-        lanHost: lan === undefined ? service.installedLanHost(sys) : lan,
-        path: io.env.PATH ?? "",
-      });
-    } else if (sub === "status") result = service.status(sys);
-    else if (sub === "uninstall") result = service.uninstall(sys);
-    else throw new DocketError("usage: docket service install [--port 7420] | service status | service uninstall");
-    io.stdout(values.json ? JSON.stringify(result.json) : result.text);
-    return result.exitCode ?? 0;
-  } catch (error) {
-    report(io, error);
-    return 1;
+  const [verb] = args;
+  if (args.length !== 1)
+    fail("docket service add | show | remove | run", { allowed: ["add", "show", "remove", "run"] });
+  if (verb === "run") return startServer(values, io);
+  let result: Result;
+  if (verb === "add") {
+    const lan = lanHost(values);
+    result = service.install(sys, {
+      node: process.execPath,
+      cli: fileURLToPath(import.meta.url),
+      dbFile: dbPath(values.db, io.env),
+      port: port(values),
+      lanHost: lan === undefined ? service.installedLanHost(sys) : lan,
+      path: io.env.PATH ?? "",
+    });
+  } else if (verb === "show") result = service.status(sys);
+  else if (verb === "remove") result = service.uninstall(sys);
+  else {
+    const old = { install: "add", status: "show", uninstall: "remove" }[verb as string];
+    if (old !== undefined)
+      fail(`docket service ${verb} is now docket service ${old}`, { try: `docket service ${old}` });
+    return fail("docket service add | show | remove | run", { allowed: ["add", "show", "remove", "run"] });
   }
+  io.stdout(values.json ? JSON.stringify(result.json) : result.text);
+  return result.exitCode ?? 0;
 }
 
 const DEFAULT_URL = "http://127.0.0.1:7420";
 
 function notRunning(base: string): DocketError {
-  return new DocketError(`docket is not running at ${base}: docket service install, or docket serve`);
+  return new DocketError(`docket is not running at ${base}`, { try: "docket service add, or docket service run" });
 }
 
 function readToken(file: string, base: string): string {
@@ -449,7 +430,7 @@ function readToken(file: string, base: string): string {
   }
 }
 
-function local(values: Values, io: Io, work: (ctx: Ctx) => Result): Result {
+function local(values: Values, io: Io, work: Local): Result {
   const path = dbPath(values.db, io.env);
   const db = openDb(path);
   try {
@@ -457,37 +438,6 @@ function local(values: Values, io: Io, work: (ctx: Ctx) => Result): Result {
   } finally {
     db.close();
   }
-}
-
-function localWrite(command: string, args: string[], values: Values, io: Io): Result | null {
-  const [first, second, third] = args;
-  if (command === "config" && first !== undefined && second !== undefined && COMMAND_KEYS.includes(first)) {
-    return local(values, io, (ctx) => commands.config(ctx, first, second));
-  }
-  if (command === "source" && first === "add") {
-    const usage = "usage: docket source add <name> --every 5m -- <program> [args]";
-    if (second === undefined || values.every === undefined) throw new DocketError(usage);
-    return local(values, io, (ctx) => addScript(ctx, second, values.every as string, args.slice(2)));
-  }
-  if (command === "source" && first === "set") {
-    const usage = "usage: docket source set <name> [--on | --off] [--every 5m]";
-    if (second === undefined || third !== undefined || (values.on === true && values.off === true)) {
-      throw new DocketError(usage);
-    }
-    const on = values.on === true ? true : values.off === true ? false : null;
-    const every = values.every ?? null;
-    if (on === null && every === null) throw new DocketError(usage);
-    return local(values, io, (ctx) => setScript(ctx, second, { on, every }));
-  }
-  if (command === "slack" && (first === "add" || first === "remove")) {
-    if (second === undefined || third !== undefined) throw new DocketError(`usage: docket slack ${first} <workspace>`);
-    return local(values, io, (ctx) => (first === "add" ? addWorkspace(ctx, second) : removeWorkspace(ctx, second)));
-  }
-  if (command === "source" && first === "remove") {
-    if (second === undefined || third !== undefined) throw new DocketError("usage: docket source remove <name>");
-    return local(values, io, (ctx) => removeScript(ctx, second));
-  }
-  return null;
 }
 
 async function request(call: Call, values: Values, io: Io): Promise<number> {
@@ -522,17 +472,18 @@ async function request(call: Call, values: Values, io: Io): Promise<number> {
   }
   const text = await response.text();
   if (!response.ok) {
-    let message = text;
+    let data: Record<string, unknown> = { error: text || `${response.status} from ${base}` };
     try {
-      message = (JSON.parse(text) as { error?: string }).error ?? text;
+      data = JSON.parse(text) as Record<string, unknown>;
     } catch {}
-    throw new DocketError(message || `${response.status} from ${base}`);
+    const { error, ...more } = data;
+    throw new DocketError(String(error), more);
   }
   io.stdout(text);
   return Number(response.headers.get("x-docket-exit") ?? "0");
 }
 
-async function hook(values: Values, io: Io): Promise<number> {
+async function platehook(values: Values, io: Io): Promise<number> {
   try {
     const input = JSON.parse(io.readStdin()) as { session_id?: unknown; hook_event_name?: unknown };
     if (typeof input.session_id !== "string") return 0;
@@ -552,7 +503,7 @@ async function hook(values: Values, io: Io): Promise<number> {
   return 0;
 }
 
-function recordGate(values: Values, io: Io): number {
+function gateHook(values: Values, io: Io): number {
   try {
     const input = JSON.parse(io.readStdin()) as StopInput;
     const path = dbPath(values.db, io.env);
@@ -594,34 +545,68 @@ function recordHook(values: Values, io: Io): number {
   return 0;
 }
 
+function runHook(args: string[], values: Values, io: Io): Promise<number> | number {
+  const [verb, name] = args;
+  if (verb !== "run" || args.length !== 2)
+    fail("docket hook run plate | record | gate", { allowed: ["plate", "record", "gate"] });
+  if (name === "plate") return platehook(values, io);
+  if (name === "record") return recordHook(values, io);
+  if (name === "gate") return gateHook(values, io);
+  return fail(`no hook ${name}`, { allowed: ["plate", "record", "gate"] });
+}
+
+function plan(command: string, rest: string[], values: Values, io: Io): Planned {
+  if ((KINDS as readonly string[]).includes(command)) return { call: entityCall(command, rest, values, io) };
+  if (command === "item") return { call: itemCall(rest, values) };
+  if (command === "config") return configCall(rest, io);
+  return refuseOld(command, rest);
+}
+
+async function execute(planned: Planned, values: Values, io: Io): Promise<number> {
+  const print = (r: Result) => io.stdout(values.json ? JSON.stringify(r.json) : r.text);
+  if ("local" in planned) {
+    print(local(values, io, planned.local));
+    return 0;
+  }
+  if ("locals" in planned) {
+    for (const work of planned.locals) print(local(values, io, work));
+    return planned.call === undefined ? 0 : await request(planned.call, values, io);
+  }
+  return await request(planned.call, values, io);
+}
+
+const HOOK_FORMS: Record<string, string> = { plate: "plate", record: "record", "record-gate": "gate" };
+
 export async function run(argv: string[], io: Io): Promise<number> {
+  const [first, flag, ...more] = argv;
+  const hookForm = first === undefined ? undefined : HOOK_FORMS[first];
+  if (hookForm !== undefined && flag === "--hook" && more.length === 0) return await runHook(["run", hookForm], {}, io);
   let parsed: { values: Values; positionals: string[] };
+  const dash = argv.indexOf("--");
   try {
-    parsed = parseArgs({ args: argv, options: OPTIONS, allowPositionals: true, strict: true });
+    parsed = parseArgs({
+      args: dash === -1 ? argv : argv.slice(0, dash),
+      options: OPTIONS,
+      allowPositionals: true,
+      strict: true,
+    });
   } catch (error) {
-    io.stderr(`${error instanceof Error ? error.message : String(error)}\n${USAGE}`);
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    io.stderr(yaml({ error: message, try: "docket help" }));
     return 2;
   }
-  const [command, ...args] = parsed.positionals;
-  if (command === "serve") return startServer(parsed.values, io);
-  if (command === "service") return runService(args, parsed.values, io);
-  if (command === "plate" && parsed.values.hook) return hook(parsed.values, io);
-  if (command === "record-gate" && parsed.values.hook) return recordGate(parsed.values, io);
-  if (command === "record" && parsed.values.hook) return recordHook(parsed.values, io);
-  const handler = command === undefined ? undefined : COMMANDS[command];
-  if (command === undefined || handler === undefined) {
-    io.stderr(USAGE);
-    return 2;
+  const { values } = parsed;
+  const [command, ...rest] = [...parsed.positionals, ...(dash === -1 ? [] : ["--", ...argv.slice(dash + 1)])];
+  if (command === undefined || command === "help") {
+    io.stdout(HELP);
+    return command === undefined ? 2 : 0;
   }
   try {
-    const written = localWrite(command, args, parsed.values, io);
-    if (written !== null) {
-      io.stdout(parsed.values.json ? JSON.stringify(written.json) : written.text);
-      return 0;
-    }
-    return await request(handler(args, parsed.values, io), parsed.values, io);
+    if (command === "service") return runService(rest, values, io);
+    if (command === "hook") return await runHook(rest, values, io);
+    return await execute(plan(command, rest, values, io), values, io);
   } catch (error) {
-    report(io, error);
+    report(io, values, error);
     return 1;
   }
 }

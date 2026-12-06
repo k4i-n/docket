@@ -13,6 +13,7 @@ import {
 } from "./config.ts";
 import { getTicket, NEXT_GONE, one, SETTABLE_FIELDS, transaction, type WaitRow } from "./db.ts";
 import { resolveDids } from "./did.ts";
+import * as entity from "./entity.ts";
 import type { Resolved } from "./fetchers/slack.ts";
 import * as items from "./items.ts";
 import * as pins from "./pins.ts";
@@ -155,7 +156,55 @@ const TICKET_FIELDS: Fields = Object.fromEntries([
   ["rename", { type: "string" } satisfies Field],
 ]);
 
+function entityCall(ctx: Ctx, a: Args, hooks: Hooks): Result {
+  const kind = str(a, "kind");
+  const verb = str(a, "verb");
+  const fields = (a.fields ?? {}) as entity.Values;
+  if (kind !== "item") {
+    return entity.run(
+      ctx,
+      {
+        kind,
+        verb,
+        key: opt(a, "key"),
+        parent: opt(a, "parent"),
+        fields,
+        ...(a.n === undefined ? {} : { n: a.n as number }),
+        ...(a.offset === undefined ? {} : { offset: a.offset as number }),
+      },
+      hooks,
+      opt(a, "stdin"),
+    );
+  }
+  if (verb === "show") return entity.itemShow(ctx, str(a, "key"));
+  if (verb === "find") return entity.itemFind(ctx, opt(a, "words") ?? "", opt(a, "parent"), (a.n as number) ?? 10);
+  if (verb === "list") {
+    const level = opt(a, "level");
+    if (level !== null && !(LEVELS as readonly string[]).includes(level))
+      throw new DocketError(`level is one of ${LEVELS.join(", ")}`);
+    return entity.itemList(ctx, level as Level | null, opt(a, "agent"));
+  }
+  throw new DocketError(`item takes show, find or list, not ${verb}`, { allowed: ["show", "find", "list"] });
+}
+
 export const ROUTES: Route[] = [
+  {
+    name: "entity",
+    method: "POST",
+    path: "/entity/{kind}/{verb}",
+    body: {
+      key: { type: "string" },
+      parent: { type: "string" },
+      fields: { type: "object" },
+      n: { type: "integer" },
+      offset: { type: "integer" },
+      stdin: { type: "string" },
+      words: { type: "string" },
+      level: { type: "string" },
+      agent: { type: "string" },
+    },
+    run: (ctx, a, hooks) => entityCall(ctx, a, hooks),
+  },
   {
     name: "ticket",
     method: "GET",
@@ -796,7 +845,8 @@ export const ROUTES: Route[] = [
     body: { value: { type: "any", required: true } },
     run: async (ctx, a, hooks) => {
       const k = str(a, "key");
-      if (COMMAND_KEYS.includes(k)) throw new DocketError(`${k} is set from the terminal: docket config ${k}`);
+      if (COMMAND_KEYS.includes(k))
+        throw new DocketError(`${k} is set from the terminal: docket config set ${k} <json>`);
       const value = isChannelKey(k) ? await channelsToStore(ctx, k, a.value, hooks) : a.value;
       const result = commands.config(ctx, k, JSON.stringify(value));
       if (REPO_KEYS.includes(k)) items.applyExcludedRepos({ ...ctx, config: loadConfig(ctx.db) });

@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { Ctx, Result } from "./commands.ts";
-import { all, getTicket, one, type StepRow, transaction } from "./db.ts";
+import { all, getTicket, nextNumberOf, one, type StepRow, transaction } from "./db.ts";
 import { didText, rowDid } from "./did.ts";
 import { DocketError, isDate, nowIso, nowTs, shiftDate, today } from "./util.ts";
 
@@ -133,8 +133,8 @@ export function add(
   getTicket(ctx.db, id);
   const date = on === null ? null : onDate(ctx, on);
   const about = descriptionOf(description) || null;
-  const n = (one<{ n: number | null }>(ctx.db, "SELECT max(n) AS n FROM step WHERE ticket_id = ?", id)?.n ?? 0) + 1;
   const made = transaction(ctx.db, () => {
+    const n = nextNumberOf(ctx.db, id);
     const pos = placeAfter(ctx, id, after, null);
     const row = ctx.db
       .prepare(
@@ -142,9 +142,10 @@ export function add(
       )
       .run(id, n, title, nowIso(ctx.now), pos, date, about);
     touch(ctx, id);
-    return Number(row.lastInsertRowid);
+    return { id: Number(row.lastInsertRowid), n };
   });
-  const did = stepDid(ctx.db, { id: made });
+  const n = made.n;
+  const did = stepDid(ctx.db, made);
   return {
     text: `${did}  ${id}  ${title}${date === null ? "" : ` · on ${date}`} · added`,
     json: { did, ticket_id: id, n, title, on: date, description: about },
