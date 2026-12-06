@@ -5,6 +5,7 @@ import {
   all,
   type DraftRow,
   draftOwner,
+  type EventRow,
   getTicket,
   type ItemRow,
   type NoteRow,
@@ -62,7 +63,7 @@ function fromDid(ctx: Ctx, d: DidRow): Row {
     const s = one<StepRow>(ctx.db, "SELECT * FROM step WHERE id = ?", id) as StepRow;
     return { kind: "step", ticket: s.ticket_id, n: s.n };
   }
-  throw new DocketError(`${didText(d.id)} is a note; row actions take ${ACTION_KINDS}`);
+  throw new DocketError(`${didText(d.id)} is a ${d.kind}; row actions take ${ACTION_KINDS}`);
 }
 
 function oldForm(ctx: Ctx, id: string): Row | null {
@@ -370,6 +371,17 @@ function noteShow(ctx: Ctx, d: DidRow): Result {
   return { text: [line, "", n.body].join("\n"), json: { did: didText(d.id), kind: "note", line, row: n } };
 }
 
+function answerShow(ctx: Ctx, d: DidRow): Result {
+  const e = one<EventRow>(ctx.db, "SELECT * FROM event WHERE id = ?", d.row ?? 0) as EventRow;
+  const cut = e.text.indexOf("\n");
+  const question = cut < 0 ? e.text : e.text.slice(0, cut);
+  const line = rowLine({ id: didText(d.id), ticket: e.ticket_id, text: `answer "${question}"` });
+  return {
+    text: [line, "", cut < 0 ? "" : e.text.slice(cut + 1)].join("\n"),
+    json: { did: didText(d.id), kind: "answer", line, row: e },
+  };
+}
+
 function openGate(ctx: Ctx, ticket: string): number | null {
   return asks(getTicket(ctx.db, ticket).gate) ? ticketDid(ctx.db, "gate", ticket) : null;
 }
@@ -398,6 +410,7 @@ export function show(ctx: Ctx, raw: string): Result {
   if (d.gone_at !== null) throw goneError(ctx.db, d);
   if (d.kind === "ticket") return commands.ticket(ctx, d.ticket ?? "", {});
   if (d.kind === "note") return noteShow(ctx, d);
+  if (d.kind === "answer") return answerShow(ctx, d);
   if (d.kind === "gate" && d.id !== openGate(ctx, d.ticket ?? "")) return staleGate(ctx, d);
   const row = fromDid(ctx, d);
   const line = describeRow(ctx, row);

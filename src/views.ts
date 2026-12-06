@@ -72,6 +72,8 @@ export type DbInfo = {
 type Tone = "red" | "orange" | "amber" | "green" | "teal" | "blue" | "violet" | "grey";
 type Data = Record<string, string | number>;
 type Later = { act: "item-snooze" | "wait-pinged" | "draft-later" | "row-later"; data: Data };
+type Stamp = [what: string, at: string];
+
 type Need = {
   key: string;
   rank: number;
@@ -79,8 +81,9 @@ type Need = {
   verb: string;
   tone: Tone;
   title: string;
-  fold?: true;
   sub: string;
+  lead?: string;
+  state?: string;
   oneLine?: string;
   body?: string;
   drafts?: string;
@@ -97,8 +100,8 @@ type Need = {
   menu?: string[];
   opened?: true;
   text?: string;
+  stamp: Stamp | null;
   stamps?: string;
-  showStamps?: true;
   detach?: { id: number; ticket: string };
   id?: { shown: string | null; token: string };
   fyi?: boolean;
@@ -156,11 +159,24 @@ function when(ctx: Ctx, iso: string): string {
 }
 
 function stamps(ctx: Ctx, times: [string, string | null | undefined][]): string {
-  return times.flatMap(([what, at]) => (at ? [`${what} ${when(ctx, at)}`] : [])).join(" · ");
+  return times.flatMap(([what, at]) => (at ? [stampText(what, when(ctx, at))] : [])).join(" · ");
+}
+
+function stampText(what: string, at: string): string {
+  return what === "" ? at : `${what} ${at}`;
 }
 
 function stampSpan(text: string): string {
   return text === "" ? "" : `<span class="stamps">${esc(text)}</span>`;
+}
+
+function rowSide(ctx: Ctx, stamp: Stamp | null, id: string | null, history = "", question = ""): string {
+  const tip = history === "" ? "" : ` title="${esc(history)}"`;
+  const time =
+    stamp === null
+      ? ""
+      : `<span class="st-long">${esc(stampText(stamp[0], when(ctx, stamp[1])))}</span><span class="st-short">${esc(ago(ctx, stamp[1]))}</span>`;
+  return `<span class="row-side"><span class="row-meta"><span class="row-stamp"${tip}>${time}</span><span class="row-id">${id === null ? "" : esc(id)}</span></span>${question}</span>`;
 }
 
 function ago(ctx: Ctx, iso: string): string {
@@ -334,7 +350,11 @@ function rail(n: Need, pinned: boolean, target: string | null, scope: string): s
     ...(n.detach === undefined ? [] : [menuItem("unlink", "Detach", { act: "item-detach", ...n.detach })]),
     ...(n.menu ?? []),
   ];
-  return `<span class="rail">${copyButton(n.text)}${first}<details class="menu" data-key="menu-${esc(scope + n.key)}"><summary class="ic ic-more" title="More" aria-label="More">${svg("more")}</summary><div class="menu-pop">${items.join("")}</div></details></span>`;
+  const more =
+    items.length === 0
+      ? `<span class="ic ic-more" aria-hidden="true"></span>`
+      : `<details class="menu" data-key="menu-${esc(scope + n.key)}"><summary class="ic ic-more" title="More" aria-label="More">${svg("more")}</summary><div class="menu-pop">${items.join("")}</div></details>`;
+  return `<span class="rail">${first}${copyButton(n.text)}${more}</span>`;
 }
 
 function laterMenu(later: Later): string {
@@ -407,16 +427,15 @@ function flat(text: string): string {
   return text.replace(/\s+/g, " ").trim();
 }
 
-function threadText(ctx: Ctx, i: ItemRow): { body?: string; fold?: true } {
+function threadText(ctx: Ctx, i: ItemRow): { body?: string } {
   const thread = replies(ctx.db, i.id);
   if (thread.length < 2) return moreText(i);
   const said = thread.map((r) => `**${r.author ?? "someone"}** · ${when(ctx, r.at)}\n\n${r.text}`);
   return { body: said.join("\n\n") };
 }
 
-function moreText(i: ItemRow): { body?: string; fold?: true } {
-  if (i.body !== null && !flat(i.title ?? "").includes(flat(i.body))) return { body: i.body };
-  return i.detail === null ? {} : { fold: true };
+function moreText(i: ItemRow): { body?: string } {
+  return i.body !== null && !flat(i.title ?? "").includes(flat(i.body)) ? { body: i.body } : {};
 }
 
 const TRACKER_NAME: [RegExp, string][] = [
@@ -538,13 +557,13 @@ function needs(ctx: Ctx, tickets: Ticket[]): Need[] {
         key: `gate-${t.id}`,
         rank: 7,
         since: t.updated_at ?? now,
-        verb: "Approve?",
+        stamp: ["", t.updated_at ?? now],
+        verb: "Approve",
         tone: "amber",
         title: `<span class="need-title">${line(ctx, t.gate ?? "")}</span>`,
         text: t.gate ?? "",
-        fold: true,
         sub: line(ctx, t.title ?? "", 80),
-        question: askChips("", [
+        question: askChips("Approve?", [
           answerChip("Yes", { act: "gate", ticket: t.id, answer: "yes", did: gateDid }, "y"),
           answerChip("No", { act: "gate", ticket: t.id, answer: "no", did: gateDid }, "n"),
         ]),
@@ -564,7 +583,8 @@ function needs(ctx: Ctx, tickets: Ticket[]): Need[] {
       key: `answered-${e.id}`,
       rank: 7,
       since: e.created_at,
-      verb: "Approve?",
+      stamp: ["answered", e.created_at],
+      verb: "Approve",
       tone: "amber",
       title: `<span class="need-title">${line(ctx, e.text.replace(/^(Yes|No): /, ""))}</span>`,
       sub: "",
@@ -622,6 +642,7 @@ function sendNeed(ctx: Ctx, d: DraftRow): Need {
     id: draftIdShown(ctx, d),
     rank: 2,
     since: d.send_at ?? d.created_at ?? now,
+    stamp: ["", d.created_at ?? now],
     verb: "Send",
     tone: "teal",
     title: oneLine ? title + noLink : title,
@@ -660,10 +681,10 @@ function matchNeed(ctx: Ctx, d: DraftRow): Need {
     id: draftIdShown(ctx, d),
     rank: 3,
     since: d.posted_at ?? nowIso(ctx.now),
+    stamp: ["sent", d.posted_at ?? nowIso(ctx.now)],
     verb: pr === null ? "Sent?" : "Reviewed?",
     tone: pr === null ? "blue" : "violet",
     title: pr === null ? `<span class="need-title">“${text}”</span>` : linker(ctx)(d.match_ref, pr, "need-title"),
-    fold: true,
     sub: pr === null ? "" : `“${text}”`,
     ...(pr === null ? { oneLine: "" } : {}),
     question: askChips(`Your draft ${line(ctx, d.label)}${esc(where)}?${verdictClash(d)}`, [
@@ -708,7 +729,6 @@ function itemNeed(ctx: Ctx, i: ItemRow): Need {
   const drafts = itemDrafts(ctx, i, dim === null);
   const draft = drafts.length === 1 ? drafts[0] : undefined;
   const sendable = draft?.status === "draft" && draft.match_ref === null ? draft : undefined;
-  const asking = i.review_ask === 1 && i.ask !== null && i.ask_answer === null;
   const ws = i.source === "slack" ? workspace(ctx, url) : null;
   const source = [
     slackParts(i)?.where ?? githubRef(url) ?? i.source,
@@ -725,6 +745,7 @@ function itemNeed(ctx: Ctx, i: ItemRow): Need {
     id: { shown: itemDid(ctx.db, i), token: itemDid(ctx.db, i) },
     rank: v.rank,
     since: i.first_seen,
+    stamp: i.closed_at === null ? ["", i.first_seen] : [i.ignored !== null ? "dropped" : "done", i.closed_at],
     verb: v.verb,
     tone: v.tone,
     title: (oneLine ? avatar(i.avatar) : "") + linker(ctx)(url, withoutTicket(itemTitle(i), i.ticket_id), "need-title"),
@@ -740,9 +761,7 @@ function itemNeed(ctx: Ctx, i: ItemRow): Need {
     ok:
       sendable !== undefined
         ? { label: "Sent", data: { act: "sent", ticket: draftOwner(sendable), label: sendable.label } }
-        : asking
-          ? null
-          : { label: "Done", data: { act: "item-done", id: i.id } },
+        : { label: "Done", data: { act: "item-done", id: i.id } },
     undo: dim === null ? null : { act: itemUndo(i), id: i.id },
     later: dim === null ? { act: "item-snooze", data: { id: i.id } } : null,
     text: draft === undefined ? i.body?.trim() || itemTitle(i) : (draft.sent_text ?? draft.body),
@@ -753,7 +772,7 @@ function itemNeed(ctx: Ctx, i: ItemRow): Need {
         ? { attach: { act: "item-attach", id: i.id, title: itemTitle(i), ask: "Attach to ticket", pick: "ticket" } }
         : {}),
     stamps: stamps(ctx, [
-      ["seen", i.first_seen],
+      ["", i.first_seen],
       [i.ignored !== null ? "dropped" : "done", i.closed_at],
     ]),
     ...(i.needs_me === 0 ? { fyi: true } : {}),
@@ -771,6 +790,12 @@ function waitNeed(ctx: Ctx, w: WaitRow): Need {
     id: { shown: dids(ctx.db).row("wait", w.id), token: dids(ctx.db).row("wait", w.id) },
     rank: 6,
     since: w.asked_at,
+    stamp:
+      w.closed_at !== null
+        ? [w.dropped_at === null ? "answered" : "dropped", w.closed_at]
+        : w.pinged_at !== null
+          ? ["pinged", w.pinged_at]
+          : ["", w.asked_at],
     verb: "Ping",
     tone: "orange",
     title: linker(ctx)(w.url, w.who, "need-title"),
@@ -784,7 +809,7 @@ function waitNeed(ctx: Ctx, w: WaitRow): Need {
     later: closed ? null : { act: "wait-pinged", data: { id: w.id } },
     ...(closed ? {} : { drop: { act: "wait-drop", id: w.id } }),
     stamps: stamps(ctx, [
-      ["asked", w.asked_at],
+      ["", w.asked_at],
       ["pinged", w.pinged_at],
       [w.dropped_at === null ? "answered" : "dropped", w.closed_at],
     ]),
@@ -798,37 +823,30 @@ function needRow(ctx: Ctx, n: Need, pinned: boolean, showVerb: boolean | "inline
   const question = n.question ?? "";
   const oneLine = n.oneLine !== undefined && question === "";
   const dimLabel = n.dim === null ? "" : `<span class="dim-label">${esc(n.dim)}</span>`;
-  const folds = n.fold === true || n.body !== undefined || n.drafts !== undefined;
   const finished = n.dim !== null && ["done", "answered", "dropped", "sent", "yes", "no"].includes(n.dim);
   const pinOn = pinned && !finished;
   const pin = pinOn ? `<span class="pinmark" title="Pinned">${svg("pin")}</span>` : "";
-  const cls = `need tone-${n.tone}${n.opened && folds ? " open" : ""}${oneLine ? " one-line" : ""}${n.dim === null ? "" : " is-dim"}${finished ? " is-done" : ""}${pinOn ? " pinned" : ""}`;
+  const cls = `need tone-${n.tone}${n.state ? ` ${n.state}` : ""}${n.opened ? " open" : ""}${oneLine ? " one-line" : ""}${n.dim === null ? "" : " is-dim"}${finished ? " is-done" : ""}${pinOn ? " pinned" : ""}`;
   const panel =
     n.panel === undefined ? "" : ` data-tab-panel="${n.panel}"${n.panel.split(" ").includes("open") ? "" : " hidden"}`;
-  const fold = folds ? ` data-fold-key="nfold-${esc(scope + n.key)}"` : "";
-  const caret = folds
-    ? `<button type="button" class="n-caret" data-fold-toggle aria-expanded="${n.opened ? "true" : "false"}" title="Show more · space" aria-label="Show more">${svg("down")}</button>`
-    : `<span class="n-caret"></span>`;
+  const fold = ` data-fold-key="nfold-${esc(scope + n.key)}"`;
+  const caret =
+    n.lead ??
+    `<button type="button" class="n-caret" data-fold-toggle aria-expanded="${n.opened ? "true" : "false"}" title="Show more · space" aria-label="Show more">${svg("down")}</button>`;
   const verb = showVerb === "inline" ? `<span class="verb verb-inline">${esc(n.verb)}</span>` : "";
   const hover = n.oneLine ? ` title="${esc(n.oneLine)}"` : "";
-  const shownStamps = n.showStamps === true ? stampSpan(n.stamps ?? "") : "";
-  const subText = [dimLabel, n.sub, shownStamps].filter((part) => part !== "").join(" · ");
-  const subBody =
-    n.id?.shown || question !== ""
-      ? `<span class="sub-text">${subText}</span>${n.id?.shown ? `<span class="row-id">${esc(n.id.shown)}</span>` : ""}${question}`
-      : subText;
-  const sub = oneLine ? "" : `<span class="need-sub">${subBody}</span>`;
-  const main = `<span class="need-main"${hover}><span class="need-line">${pin}${verb}${n.title}${oneLine ? dimLabel + shownStamps : ""}</span>${sub}</span>`;
+  const subText = [dimLabel, n.sub].filter((part) => part !== "").join(" · ");
+  const sub = oneLine || subText === "" ? "" : `<span class="need-sub"><span class="sub-text">${subText}</span></span>`;
+  const main = `<span class="need-main"${hover}><span class="need-line">${pin}${verb}${n.title}${oneLine ? dimLabel : ""}</span>${sub}</span>`;
   const ask = n.ask === "" ? "" : `<div class="n-ask">${n.ask}</div>`;
   const body = n.body === undefined ? "" : `<div class="n-body md">${markdown(ctx, n.body)}</div>`;
-  const more = folds && body + (n.drafts ?? "") !== "" ? `<div class="n-more">${body}${n.drafts ?? ""}</div>` : "";
+  const more = body + (n.drafts ?? "") === "" ? "" : `<div class="n-more">${body}${n.drafts ?? ""}</div>`;
   const ws = n.ws === undefined ? "" : ` data-ws="${esc(n.ws)}"`;
   return `<li class="${cls}" data-key="${esc(scope + n.key)}"${href}${panel}${fold}${ws}>
 ${caret}
 ${showVerb === true ? `<span class="verb">${esc(n.verb)}</span>` : ""}
 ${main}
-<span class="need-ticket">${ticketLink(n.ticket)}</span>
-<span class="need-age"${n.stamps ? ` title="${esc(n.stamps)}"` : ""}>${esc(ago(ctx, n.since))}</span>
+${rowSide(ctx, n.stamp, n.id?.shown ?? null, n.stamps, question)}
 ${rail(finished ? { ...n, pin: false } : n, pinOn, target, scope)}
 ${ask}${more}
 </li>`;
@@ -1076,7 +1094,7 @@ function draftChips(ctx: Ctx, drafts: DraftRow[], labels: boolean, mark: boolean
 
 function draftStamps(ctx: Ctx, d: DraftRow): string {
   return stamps(ctx, [
-    ["added", d.created_at],
+    ["", d.created_at],
     ["send", d.status === "draft" ? d.send_at : null],
     ["sent", d.posted_at],
     ["dropped", d.dropped_at],
@@ -1101,6 +1119,12 @@ function draftNeed(ctx: Ctx, d: DraftRow): Need {
     id: draftIdShown(ctx, d),
     rank: 2,
     since: d.posted_at ?? d.created_at ?? nowIso(ctx.now),
+    stamp:
+      d.status === "dropped" && d.dropped_at !== null
+        ? ["dropped", d.dropped_at]
+        : d.posted_at !== null
+          ? ["sent", d.posted_at]
+          : ["", d.created_at ?? nowIso(ctx.now)],
     verb: open ? "Draft" : d.status === "dropped" ? "Dropped" : "Sent",
     tone: open ? "teal" : "grey",
     title:
@@ -1118,7 +1142,6 @@ function draftNeed(ctx: Ctx, d: DraftRow): Need {
     ...(open ? { drop: { act: "draft-drop", ...draft } } : {}),
     text: d.sent_text ?? d.body,
     stamps: draftStamps(ctx, d),
-    showStamps: true,
     pin: false,
     menu: [
       menuItem("edit", "Rename", { act: "draft-rename", ...draft, ask: "Label", "ask-value": d.label }),
@@ -1235,6 +1258,7 @@ function plateNeed(ctx: Ctx, r: PlateRow): Need {
     key: r.key,
     rank: 0,
     since: r.since,
+    stamp: s === undefined ? [r.kind === "ticket" ? "updated" : "", r.since] : stepStamp(s),
     verb: look.verb,
     tone: look.tone,
     title: `<span class="need-title">${line(ctx, r.text)}</span>`,
@@ -1249,7 +1273,7 @@ function plateNeed(ctx: Ctx, r: PlateRow): Need {
     undo: null,
     later: r.group === "dated" || r.group === "later" ? { act: "row-later", data: { row: r.id } } : null,
     ...(step === null ? {} : { drop: { act: "step-remove", ...step } }),
-    id: { shown: r.kind === "step" ? null : r.id, token: r.id },
+    id: { shown: r.id, token: r.id },
     pin: false,
   };
 }
@@ -1313,6 +1337,7 @@ function failure(key: string, since: string, title: string, error: string, menu:
     key,
     rank: 0,
     since,
+    stamp: ["failed", since],
     verb: "Failed",
     tone: "red",
     title: `<span class="need-title">${esc(title)}</span>`,
@@ -1431,49 +1456,68 @@ function issueItem(ctx: Ctx, t: Ticket, n: NoteRow): string[] {
   return [menuItem("issue", "Open as GitHub issue (body copied, too long for a link)", { copy: n.body, open: base })];
 }
 
-function stepMenu(ticket: string, s: StepRow, did: string): string {
+function stepMenu(ticket: string, s: StepRow, did: string): string[] {
   const step = { ticket, n: s.n, did };
-  if (s.dropped_at !== null)
-    return moreMenu(`menu-step-${s.n}`, [copyId(did), menuItem("undo", "Bring back", { act: "row-reopen", row: did })]);
+  if (s.dropped_at !== null) return [menuItem("undo", "Bring back", { act: "row-reopen", row: did })];
   const state =
     s.done_at !== null
       ? []
       : isDoing(s)
         ? [menuItem("undo", "Not started", { act: "step-unstart", ...step })]
         : [menuItem("right", "Start", { act: "step-start", ...step })];
-  return moreMenu(`menu-step-${s.n}`, [
-    copyId(did),
+  return [
     menuItem("edit", "Edit", { act: "step-edit", ...step, ask: "Step", "ask-value": s.title }),
     ...state,
     menuItem("ignore", "Drop", { act: "step-remove", ...step }),
-  ]);
+  ];
 }
 
-function stepTick(ticket: string, s: StepRow): string {
-  const step = { ticket, n: s.n };
-  if (s.dropped_at !== null) return `<span class="ic ic-ok" aria-hidden="true"></span>`;
-  if (s.done_at !== null) return iconButton("undo", "Not done", "u", { act: "step-undo", ...step });
-  return iconButton("ok", "Done", "e", { act: "step-done", ...step });
+function stepStamp(s: StepRow): Stamp {
+  if (s.dropped_at !== null) return ["dropped", s.dropped_at];
+  if (s.done_at !== null) return ["done", s.done_at];
+  if (isDoing(s) && s.started_at !== null) return ["started", s.started_at];
+  return ["", s.created_at];
 }
 
 function stepRow(ctx: Ctx, ticket: string, s: StepRow, place: number | undefined): string {
-  const cls = s.dropped_at !== null ? "dropped" : s.done_at !== null ? "done" : isDoing(s) ? "doing" : "";
-  const hidden = s.done_at === null && s.dropped_at === null ? "" : ' data-tab-panel="all" hidden';
+  const step = { ticket, n: s.n };
+  const did = dids(ctx.db).row("step", s.id);
+  const about = firstLine(s.description);
   const doing = isDoing(s) ? pill("doing", "blue") : "";
   const on = s.on_date === null || s.done_at !== null ? "" : pill(`on ${s.on_date}`, "teal");
   const evidence = s.evidence ? linker(ctx)(s.evidence, "↗", "e-ref") : "";
-  const times = stampSpan(
-    stamps(ctx, [
-      ["added", s.created_at],
+  const row: Need = {
+    key: `s-${s.n}`,
+    rank: 0,
+    since: s.created_at,
+    stamp: stepStamp(s),
+    stamps: stamps(ctx, [
+      ["", s.created_at],
       ["started", s.started_at === s.done_at ? null : s.started_at],
       ["done", s.done_at],
       ["dropped", s.dropped_at],
     ]),
-  );
-  const about = firstLine(s.description);
-  const desc = about === null ? "" : `<span class="s-desc">${line(ctx, about)}</span>`;
-  const hover = s.description === null ? "" : ` title="${esc(s.description)}"`;
-  return `<li class="${cls}" data-key="s-${s.n}"${hidden}><span class="check" data-n="${place ?? "–"}"></span><span class="s-title"${hover}><span class="s-name">${line(ctx, s.title)}</span>${desc}</span>${doing}${on}${evidence}${times}${copyButton(s.description === null ? s.title : `${s.title}\n\n${s.description}`)}${stepTick(ticket, s)}${stepMenu(ticket, s, dids(ctx.db).row("step", s.id))}</li>`;
+    verb: "",
+    tone: "grey",
+    lead: `<span class="check" data-n="${place ?? "–"}"></span>`,
+    state: s.dropped_at !== null ? "dropped" : s.done_at !== null ? "done" : isDoing(s) ? "doing" : "",
+    title: `<span class="need-title">${line(ctx, s.title)}</span>${doing}${on}${evidence}`,
+    sub: about === null ? "" : line(ctx, about),
+    ...(s.description !== null && s.description.trim() !== about ? { body: s.description } : {}),
+    text: s.description === null ? s.title : `${s.title}\n\n${s.description}`,
+    ask: "",
+    ticket: null,
+    href: null,
+    dim: null,
+    ok: s.dropped_at !== null || s.done_at !== null ? null : { label: "Done", data: { act: "step-done", ...step } },
+    undo: s.done_at !== null && s.dropped_at === null ? { act: "step-undo", ...step } : null,
+    later: null,
+    pin: false,
+    ...(s.done_at === null && s.dropped_at === null ? {} : { panel: "all" }),
+    ...(did === "d#?" ? {} : { id: { shown: did, token: did } }),
+    menu: stepMenu(ticket, s, did),
+  };
+  return needRow(ctx, row, false, false);
 }
 
 type Folder = { name: string; path: string; files: FileEntry[]; folders: Folder[] };
@@ -1848,7 +1892,7 @@ function itemPane(ctx: Ctx, i: ItemRow): string {
   const n = itemNeed(ctx, i);
   const pinned = pins(ctx.db).has(n.key);
   const why = i.ticket_id === null ? `<p class="why">${esc(unplacedWhy(ctx, i))}</p>` : "";
-  return `<article class="tpane item-pane"><div class="page-head"><h1>${line(ctx, itemTitle(i))}</h1>${pill(i.ticket_id === null ? "Unplaced" : i.ticket_id, "blue")}</div>${why}<ul class="rows needs-list">${needRow(ctx, { ...n, fold: true }, pinned)}</ul></article>`;
+  return `<article class="tpane item-pane"><div class="page-head"><h1>${line(ctx, itemTitle(i))}</h1>${pill(i.ticket_id === null ? "Unplaced" : i.ticket_id, "blue")}</div>${why}<ul class="rows needs-list">${needRow(ctx, n, pinned)}</ul></article>`;
 }
 
 function ticketLinks(ctx: Ctx, t: Ticket, items: ItemRow[]): string {
@@ -1933,7 +1977,7 @@ export function ticketPane(ctx: Ctx, id: string): string {
   const dir = recurring
     ? pill("Recurring", "violet")
     : pill(DIR_LABEL[t.dir ?? ""] ?? t.dir ?? "", DIR_TONE[t.dir ?? ""] ?? "grey");
-  const head = `<div class="page-head">${priorityMark(t.tracker_priority)}<span class="tid">${esc(t.id)}</span><h1>${line(ctx, t.title ?? "")}</h1>${ticketMenu}${dir}${trackerPill(t)}</div>`;
+  const head = `<div class="page-head">${priorityMark(t.tracker_priority)}<span class="tid">${esc(t.id)}</span><h1>${line(ctx, t.title ?? "")}</h1>${dir}${trackerPill(t)}${ticketMenu}</div>`;
   const rules = ctx.config.recurring.filter((r) => r.ticket === t.id).map(ruleText);
   const fields = `${field(ctx, "Status", t.status)}${asks(t.gate) ? field(ctx, "Approve?", t.gate, "amber") : field(ctx, "Rule", t.gate)}${recurring && rules.length > 0 ? field(ctx, "Places", rules.join("; ")) : ""}${field(ctx, "Repo", [t.repo, t.branch].filter(Boolean).join(" · "))}${field(ctx, "Owner", t.owner)}`;
   const own = needs(ctx, [t]).filter(
@@ -1950,7 +1994,7 @@ export function ticketPane(ctx: Ctx, id: string): string {
   const stepList =
     steps.length === 0
       ? empty()
-      : `${progressView(p.done, p.total, true)}<ol class="steps">${steps
+      : `${progressView(p.done, p.total, true)}<ol class="rows steps">${steps
           .map((s) => stepRow(ctx, t.id, s, place.at.get(s.n)))
           .join("")}${openRows(openSteps)}</ol>`;
   const stepsBlock =
@@ -1965,17 +2009,7 @@ export function ticketPane(ctx: Ctx, id: string): string {
     ...waits.filter((w) => w.closed_at === null).map((w) => waitNeed(ctx, w)),
   ]);
   const openRowsHtml = [
-    ...live.map((n) =>
-      needRow(
-        ctx,
-        {
-          ...n,
-          ticket: null,
-          showStamps: true,
-        },
-        pinned.has(n.key),
-      ),
-    ),
+    ...live.map((n) => needRow(ctx, { ...n, ticket: null }, pinned.has(n.key))),
     ...loose.filter((d) => d.status === "draft").map((d) => draftRow(ctx, d)),
   ];
   const doneRowsHtml = [
@@ -1983,13 +2017,13 @@ export function ticketPane(ctx: Ctx, id: string): string {
       .filter((i) => itemFinished(i))
       .map((i) => ({
         at: i.closed_at ?? i.changed_at,
-        html: needRow(ctx, { ...itemNeed(ctx, i), ticket: null, showStamps: true }, false),
+        html: needRow(ctx, { ...itemNeed(ctx, i), ticket: null }, false),
       })),
     ...waits
       .filter((w) => w.closed_at !== null)
       .map((w) => ({
         at: w.closed_at ?? w.asked_at,
-        html: needRow(ctx, { ...waitNeed(ctx, w), ticket: null, showStamps: true }, false),
+        html: needRow(ctx, { ...waitNeed(ctx, w), ticket: null }, false),
       })),
     ...loose
       .filter((d) => d.status !== "draft")
@@ -2011,38 +2045,86 @@ export function ticketPane(ctx: Ctx, id: string): string {
       : `${openRowsHtml.length === 0 ? "" : `<ul class="rows needs-list">${openRowsHtml.join("")}</ul>`}${handledFold}`;
   const itemsBlock = section("Items", openRowsHtml.length, itemsBody, "items-sec");
 
-  const noteRows = notes.map(
-    (n) =>
-      `<details data-key="note-${esc(n.title)}"${notes.length === 1 ? " open" : ""}><summary>${line(ctx, n.title)}${n.created_at === null ? "" : ` <span class="ts">added ${esc(when(ctx, n.created_at))}</span>`}</summary><div class="note-actions">${copyButton(n.body)}${moreMenu(
-        `menu-note-${n.title}`,
-        [
-          ...issueItem(ctx, t, n),
-          menuItem("edit", "Rename", {
-            act: "note-rename",
-            ticket: t.id,
-            title: n.title,
-            ask: "Title",
-            "ask-value": n.title,
-          }),
-          menuItem("trash", "Remove", {
-            act: "note-remove",
-            ticket: t.id,
-            title: n.title,
-            confirm: `Remove "${n.title}"?`,
-          }),
-        ],
-      )}</div><div class="md">${markdown(ctx, n.body)}</div></details>`,
-  );
+  const noteRows = notes.map((n) => {
+    const did = dids(ctx.db).row("note", n.id);
+    const note: Need = {
+      key: `note-${n.title}`,
+      rank: 0,
+      since: n.created_at ?? "",
+      stamp: n.created_at === null ? null : ["", n.created_at],
+      verb: "",
+      tone: "grey",
+      title: `<span class="need-title">${line(ctx, n.title)}</span>`,
+      ...(notes.length === 1 ? { opened: true as const } : {}),
+      sub: "",
+      body: n.body,
+      text: n.body,
+      ask: "",
+      ticket: null,
+      href: null,
+      dim: null,
+      ok: null,
+      undo: null,
+      later: null,
+      pin: false,
+      ...(did === "d#?" ? {} : { id: { shown: did, token: did } }),
+      menu: [
+        ...issueItem(ctx, t, n),
+        menuItem("edit", "Rename", {
+          act: "note-rename",
+          ticket: t.id,
+          title: n.title,
+          ask: "Title",
+          "ask-value": n.title,
+        }),
+        menuItem("trash", "Remove", {
+          act: "note-remove",
+          ticket: t.id,
+          title: n.title,
+          confirm: `Remove "${n.title}"?`,
+        }),
+      ],
+    };
+    return needRow(ctx, note, false, false);
+  });
   const answerRows = answers.map((e, i) => {
     const cut = e.text.indexOf("\n");
     const question = cut < 0 ? e.text : e.text.slice(0, cut);
     const answer = cut < 0 ? "" : e.text.slice(cut + 1);
-    return `<details data-key="answer-${e.id}"${i === 0 ? " open" : ""}><summary>${line(ctx, question)} <span class="ts">${esc(e.ts.slice(5, 10))}</span></summary><div class="note-actions">${copyButton(answer)}</div><div class="md">${markdown(ctx, answer)}</div></details>`;
+    const did = dids(ctx.db).row("answer", e.id);
+    const row: Need = {
+      key: `answer-${e.id}`,
+      rank: 0,
+      since: e.ts,
+      stamp: ["answered", e.ts],
+      verb: "",
+      tone: "grey",
+      title: `<span class="need-title">${line(ctx, question)}</span>`,
+      ...(i === 0 ? { opened: true as const } : {}),
+      sub: "",
+      body: answer,
+      text: answer,
+      ask: "",
+      ticket: null,
+      href: null,
+      dim: null,
+      ok: null,
+      undo: null,
+      later: null,
+      pin: false,
+      ...(did === "d#?" ? {} : { id: { shown: did, token: did } }),
+    };
+    return needRow(ctx, row, false, false);
   });
   const filesBlock = files.length === 0 ? "" : filesSection(ctx, t.id, files);
-  const notesBlock = notes.length === 0 ? "" : section("Notes", notes.length, noteRows.join(""), "notes");
+  const notesBlock =
+    notes.length === 0
+      ? ""
+      : section("Notes", notes.length, `<ul class="rows needs-list">${noteRows.join("")}</ul>`, "notes");
   const answersBlock =
-    answers.length === 0 ? "" : section("Answers", answers.length, answerRows.join(""), "notes answers");
+    answers.length === 0
+      ? ""
+      : section("Answers", answers.length, `<ul class="rows needs-list">${answerRows.join("")}</ul>`, "notes answers");
   const log =
     events.length === 0
       ? empty()

@@ -478,12 +478,12 @@ describe("plate", () => {
     const pr = "https://github.com/acme/web/pull/7";
     item({ kind: "review_request", source: "github", url: pr, title: "Fix" });
     commands.draft(ctx(), pr, "review", "LGTM", null, null);
-    items.ask(ctx(), pr, "Review this?");
+    items.ask(ctx(), pr, "Review?");
     items.answer(ctx(), pr, "yes");
     const p = buildPlate(ctx());
     assert.deepEqual(
       p.rows.filter((r) => r.kind === "item").map((r) => [r.group, r.text]),
-      [["doing", "acme/web#7 Fix · Review this? yes · queued"]],
+      [["doing", "acme/web#7 Fix · Review? yes · queued"]],
     );
     assert.deepEqual(ids("due"), ["d#2"]);
     assert.equal(p.need, 1);

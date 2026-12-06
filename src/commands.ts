@@ -449,6 +449,14 @@ function didFound(ctx: Ctx, d: DidRow): Found[] {
   if (d.kind === "step") return [byId<StepRow>("step")].flatMap((s) => (s === undefined ? [] : [stepFound(ctx, s)]));
   if (d.kind === "draft")
     return [byId<DraftRow>("draft")].flatMap((dr) => (dr === undefined ? [] : [draftFound(ctx, dr)]));
+  if (d.kind === "answer") {
+    const e = byId<{ ticket_id: string | null; text: string }>("event");
+    if (e === undefined || e.ticket_id === null) return [];
+    const title = e.text.split("\n")[0] ?? "";
+    return [
+      { kind: "Answer", title, sub: didText(d.id), href: foundPage(e.ticket_id), out: null, ticket: e.ticket_id },
+    ];
+  }
   const n = byId<{ ticket_id: string; title: string }>("note");
   if (n === undefined) return [];
   return [

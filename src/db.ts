@@ -4,7 +4,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { DEFAULTS, REVIEW_ASK, WORKSPACE } from "./config.ts";
 import { DocketError, nowIso, nowTs } from "./util.ts";
 
-export const SCHEMA_VERSION = "45";
+export const SCHEMA_VERSION = "47";
 
 export type Ticket = {
   id: string;
@@ -41,6 +41,7 @@ export type EventRow = {
   ref: string | null;
 };
 export type NoteRow = {
+  id: number;
   ticket_id: string;
   title: string;
   body: string;
@@ -240,7 +241,15 @@ const DID_TABLE = `CREATE TABLE did(id INTEGER PRIMARY KEY AUTOINCREMENT, kind T
 CREATE UNIQUE INDEX did_row ON did(kind, row) WHERE row IS NOT NULL AND gone_at IS NULL;
 CREATE INDEX did_ticket ON did(ticket, kind) WHERE ticket IS NOT NULL;`;
 
+const ANSWER_TRIGGERS = `CREATE TRIGGER IF NOT EXISTS did_answer_ai AFTER INSERT ON event WHEN new.kind = 'answer' BEGIN
+  INSERT INTO did(kind, row) VALUES ('answer', new.id);
+END;
+CREATE TRIGGER IF NOT EXISTS did_answer_ad AFTER DELETE ON event WHEN old.kind = 'answer' BEGIN
+  UPDATE did SET gone_at = ${GONE} WHERE kind = 'answer' AND row = old.id AND gone_at IS NULL;
+END;`;
+
 const DID_TRIGGERS = `${DID_ROW_TRIGGERS}
+${ANSWER_TRIGGERS}
 CREATE TRIGGER did_ticket_ai AFTER INSERT ON ticket BEGIN
   INSERT INTO did(kind, ticket) VALUES ('ticket', new.id);
   INSERT INTO did(kind, ticket) SELECT 'gate', new.id WHERE ${LIVE_GATE};
@@ -367,7 +376,7 @@ ${DRAFT_COMMENT}`,
   "18": { to: "19", sql: "ALTER TABLE draft ADD COLUMN internal INTEGER NOT NULL DEFAULT 0;" },
   "19": {
     to: "20",
-    sql: `UPDATE item SET ask = '${REVIEW_ASK}'
+    sql: `UPDATE item SET ask = 'Review this?'
 WHERE kind = 'review_request' AND ask IS NULL AND closed_at IS NULL AND ignored IS NULL;`,
   },
   "20": { to: "21", sql: "ALTER TABLE item ADD COLUMN avatar TEXT;" },
@@ -386,7 +395,7 @@ WHERE kind = 'review_request' AND ask IS NULL AND closed_at IS NULL AND ignored 
       db,
     ) => `${hasColumn(db, "item", "review_ask") ? "" : "ALTER TABLE item ADD COLUMN review_ask INTEGER NOT NULL DEFAULT 0;"}
 UPDATE item SET review_ask = 1 WHERE kind = 'review_request'
-  AND ask = coalesce((SELECT json_extract(value, '$') FROM config WHERE key = 'reviewAsk'), '${REVIEW_ASK}');
+  AND ask = coalesce((SELECT json_extract(value, '$') FROM config WHERE key = 'reviewAsk'), 'Review this?');
 DELETE FROM config WHERE key = 'reviewAsk';`,
   },
   "28": { to: "29", sql: ITEM_FOLD },
@@ -460,6 +469,13 @@ DELETE FROM config WHERE key IN ('stateFields', 'sections', 'trackerSyncMarkers'
   "44": {
     to: "45",
     sql: (db) => (one(db, "SELECT 1 FROM sqlite_master WHERE name = 'did'") === undefined ? DID_MIGRATION : ""),
+  },
+  "45": { to: "46", sql: `UPDATE item SET ask = '${REVIEW_ASK}' WHERE ask = 'Review this?';` },
+  "46": {
+    to: "47",
+    sql: `${ANSWER_TRIGGERS}
+INSERT INTO did(kind, row) SELECT 'answer', id FROM event e WHERE kind = 'answer'
+  AND NOT EXISTS (SELECT 1 FROM did WHERE kind = 'answer' AND row = e.id) ORDER BY id;`,
   },
 };
 

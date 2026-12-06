@@ -83,7 +83,7 @@ export function neighbours(ctx: Ctx, date: string): { prev: string | undefined; 
 
 const ITEM_GROUP: [RegExp, string][] = [
   [/^(?:done|dropped): alert |^Alert /, "Alerts"],
-  [/^(?:done|dropped): review_request |^answered: .*Review this\?|^Review request /, "Review"],
+  [/^(?:done|dropped): review_request |^answered: .*Review(?: this)?\?|^Review request /, "Review"],
 ];
 
 export function groupOf(l: Pick<DayLine, "kind" | "text">): string {

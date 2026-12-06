@@ -18,7 +18,7 @@ A ticket's documents (plans, reports, data) are files in its folder, which docke
 State fields are one line each; docket refuses more and says where the text belongs. Never answer a gate, a draft match or an item question for the human.
 ```
 
-What you click on the dashboard (done, later, answered, sent, a match answer) is recorded as a `human` event, and the plate lists those since the caller's last look under `From you:`, so an agent learns them without opening each ticket. An item answer reads `answered: #509 Review this? yes (acme/web#1710)`, also on an item with no ticket, and the item's plate row shows `Review this? yes`. An agent does not ask on review requests: docket asks "Review this?" on each new one, and the agent acts on the answer. `docket ask` stays for other questions. Every command takes `--json` for its JSON form, and its exit code says whether it worked. Config keys that run commands (`syncCommand`) are set from the terminal only.
+What you click on the dashboard (done, later, answered, sent, a match answer) is recorded as a `human` event, and the plate lists those since the caller's last look under `From you:`, so an agent learns them without opening each ticket. An item answer reads `answered: #509 Review? yes (acme/web#1710)`, also on an item with no ticket, and the item's plate row shows `Review? yes`. An agent does not ask on review requests: docket asks "Review?" on each new one, and the agent acts on the answer. `docket ask` stays for other questions. Every command takes `--json` for its JSON form, and its exit code says whether it worked. Config keys that run commands (`syncCommand`) are set from the terminal only.
 
 ## Claude Code plugin
 

@@ -613,7 +613,7 @@ describe("items", () => {
     assert.equal(await ok("item", "put", "--stdin"), "items: 0 new, 0 changed, 2 unchanged");
     assert.equal(
       await itemsOf("--needs-me"),
-      `d#18 github/review_request | needs you | ENG-7: cap exports | open | ENG-7 | ${review} | ask: Review this? (no answer yet)`,
+      `d#18 github/review_request | needs you | ENG-7: cap exports | open | ENG-7 | ${review} | ask: Review? (no answer yet)`,
     );
     assert.match(await eventsOf("ENG-7"), /\[sync\] New Review request ENG-7: cap exports/);
 
@@ -922,7 +922,7 @@ describe("doing steps", () => {
   });
 });
 
-describe("schema upgrade to v45", () => {
+describe("schema upgrade to v47", () => {
   test("items keep their numbers as their d#; every other row is numbered after them in creation order", async () => {
     await imported();
     await ok("step", "add", "ENG-7", "one");
@@ -1147,7 +1147,7 @@ describe("db", () => {
     db.close();
     assert.throws(
       () => serve({ dbPath: dbFile, port: 0, now: () => now, env: {}, fetchers: [] }),
-      /has schema v1, this docket needs v45: move the file aside and re-import/,
+      /has schema v1, this docket needs v47: move the file aside and re-import/,
     );
     server = await serve({ dbPath: join(dir, "other.db"), port: 0, now: () => now, env: {}, fetchers: [] });
   });
@@ -1253,7 +1253,7 @@ describe("schema upgrade to v20", () => {
       sql<{ ref: string; ask: string | null }>("SELECT ref, ask FROM item").map((r) => [r.ref, r.ask]),
     );
     assert.deepEqual(asks, {
-      open: "Review this?",
+      open: "Review?",
       closed: null,
       ignored: null,
       asked: "Approve as is?",
@@ -1606,13 +1606,13 @@ describe("item questions", () => {
       needs_me: true,
     });
     await ok("item", "put", "--stdin");
-    assert.equal(await ok("ask", pr, "Review", "this?"), "d#18 asks: Review this?");
-    assert.match(await itemsOf("--needs-me"), /\| ask: Review this\? \(no answer yet\)$/);
-    assert.match(await ok("sources"), /Retry webhooks .*\| ask: Review this\? \(no answer yet\)/);
-    assert.equal(await act("item_answer", { key: pr, answer: "yes" }), "d#18 Review this? yes");
-    assert.match(await itemsOf("--needs-me"), /\| ask: Review this\? yes$/);
+    assert.equal(await ok("ask", pr, "Review?"), "d#18 asks: Review?");
+    assert.match(await itemsOf("--needs-me"), /\| ask: Review\? \(no answer yet\)$/);
+    assert.match(await ok("sources"), /Retry webhooks .*\| ask: Review\? \(no answer yet\)/);
+    assert.equal(await act("item_answer", { key: pr, answer: "yes" }), "d#18 Review? yes");
+    assert.match(await itemsOf("--needs-me"), /\| ask: Review\? yes$/);
     assert.match((await human(server, "item_answer", { key: pr, answer: "maybe" })).text, /answer must be yes or no/);
-    assert.equal(await act("item_unanswer", { key: pr }), "d#18 asks again: Review this?");
+    assert.equal(await act("item_unanswer", { key: pr }), "d#18 asks again: Review?");
     assert.match((await human(server, "item_unanswer", { key: pr })).text, /has no answer/);
     assert.match((await docket("ask", pr, "x".repeat(201))).err, /one line of at most 200/);
     assert.equal(await ok("ask", pr, ""), "d#18 has no question");
@@ -1661,11 +1661,11 @@ describe("review question", () => {
     await put(pr);
     await act("item_answer", { key: pr, answer: "no" });
     await put(pr, { state: "commented" });
-    assert.match(await itemsOf("--all"), /pull\/150 \| ask: Review this\? no \| closed$/m);
+    assert.match(await itemsOf("--all"), /pull\/150 \| ask: Review\? no \| closed$/m);
     await put(pr, { state: "done", needs_me: false });
-    assert.match(await itemsOf("--all"), /pull\/150 \| ask: Review this\? no \| closed$/m);
+    assert.match(await itemsOf("--all"), /pull\/150 \| ask: Review\? no \| closed$/m);
     await put(pr);
-    assert.match(await itemsOf("--needs-me"), /pull\/150 \| ask: Review this\? \(no answer yet\)$/m);
+    assert.match(await itemsOf("--needs-me"), /pull\/150 \| ask: Review\? \(no answer yet\)$/m);
   });
 
   test("a fetch never overwrites an agent's question or the human's answer", async () => {
@@ -1680,7 +1680,7 @@ describe("review question", () => {
     await put(answered, { title: "renamed too" });
     const needs = await itemsOf("--needs-me");
     assert.match(needs, /pull\/140 \| ask: Approve as is\? \(no answer yet\)$/m);
-    assert.match(needs, /pull\/141 \| ask: Review this\? yes$/m);
+    assert.match(needs, /pull\/141 \| ask: Review\? yes$/m);
   });
 
   test("No to reviewAsk closes the item and unanswer reopens it; No to another question does not close", async () => {
@@ -1694,15 +1694,15 @@ describe("review question", () => {
     await act("item_answer", { key: other, answer: "no" });
     assert.doesNotMatch(await itemsOf("--needs-me"), /pull\/142/);
     assert.match(await itemsOf("--needs-me"), /pull\/143 \| ask: Approve as is\? no$/m);
-    assert.match(await itemsOf("--all"), /pull\/142 \| ask: Review this\? no \| closed$/m);
+    assert.match(await itemsOf("--all"), /pull\/142 \| ask: Review\? no \| closed$/m);
     await act("item_unanswer", { key: pr });
-    assert.match(await itemsOf("--needs-me"), /pull\/142 \| ask: Review this\? \(no answer yet\)$/m);
+    assert.match(await itemsOf("--needs-me"), /pull\/142 \| ask: Review\? \(no answer yet\)$/m);
 
     await ok("done", `item ${pr}`);
     now = new Date(now.getTime() + 60_000);
     await act("item_answer", { key: pr, answer: "no" });
     await act("item_unanswer", { key: pr });
-    assert.match(await itemsOf("--all"), /pull\/142 \| ask: Review this\? \(no answer yet\) \| closed$/m);
+    assert.match(await itemsOf("--all"), /pull\/142 \| ask: Review\? \(no answer yet\) \| closed$/m);
   });
 
   test("the review question is fixed: reviewAsk is no longer a config key", async () => {

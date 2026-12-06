@@ -208,11 +208,11 @@ describe("github", () => {
     const page = await (await fetch(`${server.url}/?part=1`)).text();
     assert.match(
       page,
-      /acme\/web#7 · ana · open · \+120 −30 · 1 file · into release\/1\.2 · 3 comments · bo approved · waiting on cy, web-team<\/span><span class="row-id">d#\d+<\/span></,
+      /acme\/web#7 · ana · open · \+120 −30 · 1 file · into release\/1\.2 · 3 comments · bo approved · waiting on cy, web-team<\/span>[\s\S]*?<span class="row-stamp"[^>]*>[\s\S]*?<\/span><span class="row-id">d#\d+<\/span>/,
     );
     assert.match(
       page,
-      /acme\/web#8 · ana · approved · \+120 −30 · 1 file · 3 comments · bo approved · waiting on cy, web-team<\/span><span class="row-id">d#\d+<\/span></,
+      /acme\/web#8 · ana · approved · \+120 −30 · 1 file · 3 comments · bo approved · waiting on cy, web-team<\/span>[\s\S]*?<span class="row-stamp"[^>]*>[\s\S]*?<\/span><span class="row-id">d#\d+<\/span>/,
     );
   });
 
@@ -570,13 +570,13 @@ describe("github", () => {
     assert.match(await itemsOf("--needs-me"), /noisy\/pull\/1/);
   });
 
-  test("a new review request asks Review this? at once; an ignored repo asks nothing", async () => {
+  test("a new review request asks Review? at once; an ignored repo asks nothing", async () => {
     const asked = "https://github.com/acme/web/pull/7";
     answers.gh = graphql([PR(asked)], []);
     await docket("fetch", "github");
-    assert.match(await itemsOf("--needs-me"), /pull\/7 \| ask: Review this\? \(no answer yet\)$/m);
+    assert.match(await itemsOf("--needs-me"), /pull\/7 \| ask: Review\? \(no answer yet\)$/m);
     const page = await (await fetch(`${server.url}/?part=1`)).text();
-    assert.match(page, /<span class="ask"><span>Review this\?<\/span><button[^>]*data-act="item-answer"/);
+    assert.match(page, /<span class="ask"><span>Review\?<\/span><button[^>]*data-act="item-answer"/);
 
     await docket("config", "githubReviewQuery", '"is:pr is:open review-requested:@me -repo:acme/noisy"');
     answers.gh = graphql(
@@ -585,9 +585,9 @@ describe("github", () => {
     );
     await docket("fetch", "github");
     const all = await itemsOf("--all");
-    assert.match(all, /web\/pull\/8 \| ask: Review this\? \(no answer yet\)$/m);
+    assert.match(all, /web\/pull\/8 \| ask: Review\? \(no answer yet\)$/m);
     assert.match(all, /noisy\/pull\/1 \| ignored$/m);
-    assert.match(all, /web\/pull\/7 \| ask: Review this\? \(no answer yet\)$/m);
+    assert.match(all, /web\/pull\/7 \| ask: Review\? \(no answer yet\)$/m);
   });
 
   for (const answer of ["no", "yes"]) {
@@ -601,9 +601,9 @@ describe("github", () => {
       assert.doesNotMatch(await itemsOf("--needs-me"), /pull\/7/);
       answers.gh = graphql([PR(pr)], []);
       await docket("fetch", "github");
-      assert.match(await itemsOf("--needs-me"), /pull\/7 \| ask: Review this\? \(no answer yet\)$/m);
+      assert.match(await itemsOf("--needs-me"), /pull\/7 \| ask: Review\? \(no answer yet\)$/m);
       const page = await (await fetch(`${server.url}/?part=1`)).text();
-      assert.match(page, /<span class="ask"><span>Review this\?<\/span><button[^>]*data-act="item-answer"/);
+      assert.match(page, /<span class="ask"><span>Review\?<\/span><button[^>]*data-act="item-answer"/);
     });
   }
 
@@ -615,7 +615,7 @@ describe("github", () => {
     answers.gh = graphql([PR(pr, { title: "renamed" })], []);
     await docket("fetch", "github");
     assert.doesNotMatch(await itemsOf("--needs-me"), /pull\/7/);
-    assert.match(await itemsOf("--all"), /pull\/7 \| ask: Review this\? no \| closed$/m);
+    assert.match(await itemsOf("--all"), /pull\/7 \| ask: Review\? no \| closed$/m);
   });
 
   test("an ignored review request requested again stays ignored with its answer", async () => {
@@ -629,7 +629,7 @@ describe("github", () => {
     answers.gh = graphql([PR(pr)], []);
     await docket("fetch", "github");
     assert.doesNotMatch(await itemsOf("--needs-me"), /pull\/7/);
-    assert.match(await itemsOf("--all"), /pull\/7 \| ask: Review this\? no \| ignored$/m);
+    assert.match(await itemsOf("--all"), /pull\/7 \| ask: Review\? no \| ignored$/m);
   });
 
   test("a PR reopened by a state change keeps an agent question's answer", async () => {

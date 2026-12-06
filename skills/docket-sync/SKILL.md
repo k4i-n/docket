@@ -37,7 +37,7 @@ Each Unplaced item gets one decision, or none when unsure:
 
 Never drop an item that needs the engineer: whether it needs them is docket's rule, not yours. Items that recur (alerts from one channel, review requests, admin mail) belong to a recurring ticket through a `recurring` rule; say so in the finish line instead of attaching them one by one. `docket item d#<n>` reads any row in full (an item's text, author, drafts and replies) when the title is not enough; never read the database.
 
-docket asks "Review this?" on every new review request itself; do not ask it. The engineer's answer shows on the item's plate row (`Review this? yes`) and under "From you"; review only on yes, never answer it yourself.
+docket asks "Review?" on every new review request itself; do not ask it. The engineer's answer shows on the item's plate row (`Review? yes`) and under "From you"; review only on yes, never answer it yourself.
 
 ## 4. Sources docket does not fetch
 

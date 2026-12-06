@@ -1,4 +1,6 @@
 :root {
+  --id-w: 52px;
+  --rail-w: 100px;
   --bg: #f4f5f8;
   --panel: #ffffff;
   --sunk: #f7f8fa;
@@ -396,11 +398,12 @@ a.chip:hover {
 /* needs */
 .need {
   display: grid;
-  grid-template-columns: 24px 82px minmax(0, 1fr) 76px 30px 100px;
+  grid-template-columns: 24px minmax(0, 1fr) auto var(--rail-w);
   grid-template-areas:
-    "caret verb main ticket age rail"
-    ". . ask ask ask ask"
-    ". . more more more more";
+    "caret main side rail"
+    ". sub side ."
+    ". ask ask ask"
+    ". more more more";
   align-items: start;
   column-gap: 10px;
   padding: 9px 8px 9px 4px;
@@ -410,6 +413,14 @@ a.chip:hover {
   transition:
     background 0.15s,
     opacity 0.2s;
+}
+.need:has(> .verb) {
+  grid-template-columns: 24px 82px minmax(0, 1fr) auto var(--rail-w);
+  grid-template-areas:
+    "caret verb main side rail"
+    ". . sub side ."
+    ". . ask ask ask"
+    ". . more more more";
 }
 .rows > li.need {
   border-top: 0;
@@ -437,11 +448,7 @@ a.chip:hover {
   margin-top: 1px;
 }
 .need-main {
-  grid-area: main;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
+  display: contents;
 }
 .need-title {
   color: var(--text);
@@ -454,13 +461,16 @@ a.need-title:hover {
   color: var(--accent);
 }
 .need-sub {
+  grid-area: sub;
+  min-width: 0;
+  margin-top: 6px;
   color: var(--muted);
   font-size: 12px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.need-sub:has(.row-id, .ask) {
+.need-sub {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -468,13 +478,66 @@ a.need-title:hover {
 }
 .sub-text {
   min-width: 0;
+  margin-right: auto;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.row-id {
-  flex: none;
+.row-side {
+  grid-area: side;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  min-width: 0;
+  max-width: 50cqi;
+}
+.row-meta {
+  display: flex;
+  gap: 10px;
+  line-height: 20px;
+  color: var(--muted);
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.row-id {
+  min-width: var(--id-w);
+  text-align: right;
   user-select: all;
+}
+.st-short {
+  display: none;
+}
+@container (max-width: 560px) {
+  .st-long {
+    display: none;
+  }
+  .st-short {
+    display: inline;
+  }
+  .need {
+    grid-template-columns: 24px minmax(0, 1fr) auto var(--rail-w);
+    grid-template-areas:
+      "caret main main rail"
+      ". sub side side"
+      ". ask ask ask"
+      ". more more more";
+  }
+  .need:has(> .verb) {
+    grid-template-columns: 24px auto minmax(0, 1fr) auto var(--rail-w);
+    grid-template-areas:
+      "caret verb . . rail"
+      ". main main main main"
+      ". sub sub side side"
+      ". ask ask ask ask"
+      ". more more more more";
+  }
+  .need:has(> .verb) .need-line {
+    margin-top: 6px;
+  }
+  .need > .row-side {
+    margin-top: 6px;
+  }
 }
 .avatar {
   width: 16px;
@@ -486,26 +549,13 @@ a.need-title:hover {
 .avatar.broken {
   visibility: hidden;
 }
-.need-ticket {
-  grid-area: ticket;
-  min-width: 0;
-  line-height: 20px;
-  text-align: right;
-}
 .need-line {
+  grid-area: main;
   display: flex;
   align-items: center;
   gap: 5px;
   min-width: 0;
   min-height: 20px;
-}
-.need-age {
-  grid-area: age;
-  line-height: 20px;
-  color: var(--muted);
-  font-size: 12px;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
 }
 .rail {
   display: flex;
@@ -528,18 +578,18 @@ a.need-title:hover {
 .need:not(.open) > .n-more {
   display: none;
 }
-@media (min-width: 601px) {
+@container (min-width: 761px) {
   .need.one-line:not(.open) {
-    grid-template-columns: 24px 82px minmax(0, 1fr) auto 76px 30px 100px;
+    grid-template-columns: 24px minmax(0, 1fr) auto auto var(--rail-w);
     grid-template-areas:
-      "caret verb main ask ticket age rail"
-      ". . more more more more more";
+      "caret main ask side rail"
+      ". more more more more";
   }
-  .plate-list .need.one-line:not(.open) {
-    grid-template-columns: 24px minmax(0, 1fr) auto 76px 30px 100px;
+  .need.one-line:not(.open):has(> .verb) {
+    grid-template-columns: 24px 82px minmax(0, 1fr) auto auto var(--rail-w);
     grid-template-areas:
-      "caret main ask ticket age rail"
-      ". more more more more more";
+      "caret verb main ask side rail"
+      ". . more more more more";
   }
   .one-line:not(.open) > .n-ask {
     margin: -2px 0;
@@ -550,27 +600,13 @@ a.need-title:hover {
   .one-line:not(.open) .ask > span {
     max-width: 28ch;
   }
-  @container (max-width: 760px) {
-    .need.one-line:not(.open) {
-      grid-template-columns: 24px 82px minmax(0, 1fr) 76px 30px 100px;
-      grid-template-areas:
-        "caret verb main ticket age rail"
-        ". . ask ask ask ask"
-        ". . more more more more";
-    }
-    .plate-list .need.one-line:not(.open) {
-      grid-template-columns: 24px minmax(0, 1fr) 76px 30px 100px;
-      grid-template-areas:
-        "caret main ticket age rail"
-        ". ask ask ask ask"
-        ". more more more more";
-    }
-    .one-line:not(.open) > .n-ask {
-      margin: 4px 0 0;
-    }
+}
+@container (max-width: 760px) {
+  .one-line:not(.open) > .n-ask {
+    margin: 4px 0 0;
   }
 }
-.need[data-fold-key] > :is(.verb, .need-main, .need-ticket, .need-age) {
+.need[data-fold-key] > :is(.verb, .need-main, .row-side) {
   cursor: pointer;
 }
 .ask {
@@ -587,11 +623,11 @@ a.need-title:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.need-sub > .ask {
-  flex: none;
-  max-width: 60%;
-  margin: -4px 0 -4px auto;
+.row-side > .ask {
+  max-width: 100%;
+  margin: -4px 0;
 }
+
 .pinmark {
   display: inline-flex;
   flex: none;
@@ -623,7 +659,6 @@ summary .ts {
 }
 .need-line > .avatar,
 .need-line > .chip,
-.need-line > .stamps,
 .need-line > .dim-label {
   flex: none;
   font-size: 12px;
@@ -1005,7 +1040,7 @@ button.busy::after {
   border-color: var(--green);
   color: #fff;
 }
-:is(.md, .need-title, .need-sub, .ask, .t-title, .t-next, .s-title, .e-text, .page-head h1, summary) code {
+:is(.md, .need-title, .need-sub, .ask, .t-title, .t-next, .e-text, .page-head h1, summary) code {
   font:
     12.5px ui-monospace,
     SFMono-Regular,
@@ -1257,24 +1292,11 @@ button.busy::after {
   margin-bottom: 0;
 }
 .steps {
-  list-style: none;
   margin: 10px 0 0;
-  padding: 0;
-}
-.steps li {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 7px 8px;
-  margin: 0 -8px;
-  border-top: 1px solid var(--line);
-  border-radius: 6px;
-}
-.steps li:first-child {
-  border-top: 0;
 }
 .check {
-  flex: none;
+  grid-area: caret;
+  justify-self: center;
   width: 20px;
   height: 20px;
   border-radius: 50%;
@@ -1288,41 +1310,27 @@ button.busy::after {
 .check::before {
   content: attr(data-n);
 }
-.steps li.done .check {
+.need.done > .check {
   background: var(--green);
   border-color: var(--green);
   color: #fff;
 }
-.steps li.done .check::before {
+.need.done > .check::before {
   content: "✓";
 }
-.s-title {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-.s-desc {
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 400;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.steps li.done .s-title {
-  color: var(--muted);
-}
-.steps li.dropped .s-title {
-  color: var(--muted);
-  text-decoration: line-through;
-}
-.steps li.doing .check {
+.need.doing > .check {
   border-color: var(--accent);
   color: var(--accent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
 }
-.steps li.doing .s-title {
+.need.done .need-title {
+  color: var(--muted);
+}
+.need.dropped .need-title {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.need.doing .need-title {
   font-weight: 600;
 }
 details {
@@ -1340,6 +1348,9 @@ summary {
   position: relative;
   padding: 0;
   border-top: 0;
+}
+.page-head > .menu {
+  margin-left: auto;
 }
 .menu > summary {
   list-style: none;
@@ -1372,12 +1383,6 @@ summary {
   width: 17px;
   height: 17px;
 }
-.steps .ic-more,
-.note-actions .ic-more,
-.steps .ic-copy,
-.note-actions .ic-copy,
-.steps .ic-ok,
-.steps .ic-undo,
 .ask .ic-copy,
 .d-comments .ic-copy,
 .set-sec .ic-copy {
@@ -1561,13 +1566,6 @@ a.chip-btn:hover {
   letter-spacing: normal;
 }
 
-.plate-list .need {
-  grid-template-columns: 24px minmax(0, 1fr) 76px 30px 100px;
-  grid-template-areas:
-    "caret main ticket age rail"
-    ". ask ask ask ask"
-    ". more more more more";
-}
 .cleared > summary {
   display: inline-block;
   margin: 6px 0 2px 10px;
@@ -1909,17 +1907,6 @@ body.is-resizing {
   flex: none;
   white-space: nowrap;
 }
-.pane-list .need,
-.pane-list .need.one-line:not(.open) {
-  grid-template-columns: 24px minmax(0, 1fr) auto auto;
-  grid-template-areas:
-    "caret main age rail"
-    ". ask ask ask"
-    ". more more more";
-}
-.pane-list .need-ticket {
-  display: none;
-}
 .pane-list li[data-open] {
   cursor: pointer;
 }
@@ -2044,6 +2031,21 @@ main.single > .tpane {
 .grid.settings {
   grid-template-columns: minmax(0, 880px);
   justify-content: center;
+}
+.grid.settings > .col {
+  gap: 0;
+}
+section.set-sec {
+  background: none;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  box-shadow: none;
+  padding: 18px 0;
+}
+section.set-sec:first-child {
+  border-top: 0;
+  padding-top: 0;
 }
 .page-head.set-head {
   box-sizing: content-box;
@@ -2616,36 +2618,8 @@ kbd {
     order: 5;
     flex-basis: 100%;
   }
-  .need {
-    grid-template-columns: 24px auto minmax(0, 1fr) auto auto;
-    grid-template-areas:
-      "caret verb ticket age rail"
-      ". main main main main"
-      ". ask ask ask ask"
-      ". more more more more";
-  }
-  .need > .need-main {
-    margin-top: 6px;
-  }
-  .need-ticket {
-    text-align: left;
-  }
-  .need-ticket:empty {
-    display: none;
-  }
   .need > .rail {
     margin: -8px 0;
-  }
-  .plate-list .need {
-    grid-template-columns: 24px minmax(0, 1fr) auto auto;
-    grid-template-areas:
-      "caret main age rail"
-      ". ticket ticket ticket"
-      ". ask ask ask"
-      ". more more more";
-  }
-  .plate-list .need > .need-main {
-    margin-top: 0;
   }
   .tabs {
     max-width: 100%;
@@ -2655,18 +2629,14 @@ kbd {
   .tabs .tab {
     flex: none;
   }
-  .need-title,
-  .need-sub {
+  .need-title {
     white-space: normal;
   }
-  .need:not(.open) :is(.need-title, .need-sub) {
+  .need:not(.open) .need-title {
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
     overflow: hidden;
-  }
-  .need:not(.open) .need-sub {
-    -webkit-line-clamp: 1;
   }
   .t-meta {
     flex-wrap: wrap;
@@ -2729,13 +2699,9 @@ kbd {
 .text.invalid {
   border-color: var(--red);
 }
-.note-actions {
-  float: right;
-  display: flex;
-  margin-left: 8px;
-}
 span.ic-copy,
-span.ic-ok {
+span.ic-ok,
+span.ic-more {
   visibility: hidden;
 }
 .ic-copy.copied {

@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { one } from "./db.ts";
 import { DocketError } from "./util.ts";
 
-export const DID_KINDS = ["ticket", "gate", "item", "wait", "draft", "step", "note"] as const;
+export const DID_KINDS = ["ticket", "gate", "item", "wait", "draft", "step", "note", "answer"] as const;
 export type DidKind = (typeof DID_KINDS)[number];
 export type RowKind = Exclude<DidKind, "ticket" | "gate">;
 export type DidRow = { id: number; kind: DidKind; row: number | null; ticket: string | null; gone_at: string | null };
@@ -107,7 +107,7 @@ function draftOf(db: DatabaseSync, d: DidRow): { owner: string; label: string } 
 
 function rowTicket(db: DatabaseSync, d: DidRow): string | null {
   if (d.ticket !== null) return d.ticket;
-  const table = d.kind === "item" ? "item" : d.kind;
+  const table = d.kind === "answer" ? "event" : d.kind;
   return one<{ t: string | null }>(db, `SELECT ticket_id AS t FROM ${table} WHERE id = ?`, d.row ?? 0)?.t ?? null;
 }
 

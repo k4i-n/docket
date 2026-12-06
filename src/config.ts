@@ -156,7 +156,7 @@ const RETIRED_KEYS: Record<string, string> = {
 export const LIST_WIDTH = [20, 60] as const;
 
 export const MAX_ASK = 200;
-export const REVIEW_ASK = "Review this?";
+export const REVIEW_ASK = "Review?";
 
 export const DEFAULTS: Config = {
   timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,

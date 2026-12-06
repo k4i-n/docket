@@ -146,7 +146,7 @@ describe("serve", () => {
     await docket(["set", "ENG-42", "gate", "Merge #1648?"]);
     const asked = await home();
     assert.match(
-      verbRows(asked.html, "Approve?"),
+      verbRows(asked.html, "Approve"),
       /data-key="l-gate-ENG-42"[\s\S]*?data-act="gate" data-ticket="ENG-42" data-answer="yes"/,
     );
     assert.equal(asked.needs, rules.needs + 1);
@@ -189,7 +189,7 @@ describe("serve", () => {
     const page = await (await fetch(`${server.url}/t/ENG-42?part=1`)).text();
     assert.match(
       page,
-      /class="notes answers"><div class="sec-head">[\s\S]*?<span class="count">2<\/span>[\s\S]*?<details data-key="answer-\d+" open><summary>Does the merge redeploy\? <span class="ts">[\d-]+<\/span><\/summary><div class="note-actions"><button type="button" class="ic ic-copy" title="Copy" aria-label="Copy" data-copy="\*\*No\*\*, docs only." data-hotkey="t">[\s\S]*?<\/button><\/div><div class="md"><p><strong>No<\/strong>, docs only.<\/p><\/div><\/details><details data-key="answer-\d+"><summary>Did GC ask before round 1\?/,
+      /class="notes answers"><div class="sec-head">[\s\S]*?<span class="count">2<\/span>[\s\S]*?<li class="need tone-grey open" data-key="answer-\d+"[^>]*>[\s\S]*?<span class="need-title">Does the merge redeploy\?<\/span>[\s\S]*?<span class="st-long">answered [^<]+<\/span>[\s\S]*?<button type="button" class="ic ic-copy" title="Copy" aria-label="Copy" data-copy="\*\*No\*\*, docs only." data-hotkey="t">[\s\S]*?<div class="n-body md"><p><strong>No<\/strong>, docs only.<\/p><\/div>[\s\S]*?<li class="need tone-grey" data-key="answer-\d+"[^>]*>[\s\S]*?Did GC ask before round 1\?/,
     );
     assert.match(
       page,
@@ -274,7 +274,7 @@ describe("serve", () => {
     const card = listBody(html);
     const row = (n: number) =>
       new RegExp(
-        `<li data-open="/\\?tab=prs&amp;item=\\d+" class="need tone-([a-z]+)"[^>]*>\\s*<span class="n-caret"></span>\\s*<span class="need-main"><span class="need-line"><span class="verb verb-inline">([^<]+)</span><a[^>]*>pr ${n}<`,
+        `<li data-open="/\\?tab=prs&amp;item=\\d+" class="need tone-([a-z]+)"[^>]*>\\s*<button type="button" class="n-caret"[^>]*>(?:(?!</button>)[\\s\\S])*</button>\\s*<span class="need-main"><span class="need-line"><span class="verb verb-inline">([^<]+)</span><a[^>]*>pr ${n}<`,
       )
         .exec(card)
         ?.slice(1, 3);
@@ -341,7 +341,7 @@ describe("serve", () => {
     assert.equal((steps.all ?? 0) - (steps.open ?? 0), 1);
     assert.match(
       page,
-      /<li class="done" data-key="s-\d+" data-tab-panel="all" hidden><span class="check" data-n="\d+"><\/span><span class="s-title"><span class="s-name">measure/,
+      /<li class="need tone-grey done" data-key="s-\d+" data-tab-panel="all" hidden[^>]*>\s*<span class="check" data-n="\d+"><\/span>[\s\S]*?<span class="need-title">measure/,
     );
     const items = /<section class="items-sec">[\s\S]*?<\/section>/.exec(page)?.[0] ?? "";
     const [open = "", handled = ""] = items.split('<details class="handled"');
@@ -376,7 +376,7 @@ describe("serve", () => {
     for (const row of rows) {
       assert.match(
         row,
-        /<span class="rail">(?:<button type="button" class="ic ic-copy"[^>]*>[\s\S]*?<\/button>|<span class="ic ic-copy" aria-hidden="true"><\/span>)(?:<button[^>]*class="ic ic-(ok|undo)"[^>]*>[\s\S]*?<\/button>|<span class="ic ic-ok" aria-hidden="true"><\/span>)<details class="menu"[^>]*><summary class="ic ic-more"/,
+        /<span class="rail">(?:<button[^>]*class="ic ic-(ok|undo)"[^>]*>[\s\S]*?<\/button>|<span class="ic ic-ok" aria-hidden="true"><\/span>)(?:<button type="button" class="ic ic-copy"[^>]*>[\s\S]*?<\/button>|<span class="ic ic-copy" aria-hidden="true"><\/span>)<details class="menu"[^>]*><summary class="ic ic-more"/,
       );
       assert.match(row, /data-act="pin"/);
     }
@@ -404,7 +404,7 @@ describe("serve", () => {
   test("settings show the database and save config through the same checks as the CLI", async () => {
     const html = drawerBody(await (await fetch(`${server.url}/settings`)).text());
     assert.ok(html.includes(dbFile));
-    assert.match(html, /Schema<\/span><div class="set-control">v45/);
+    assert.match(html, /Schema<\/span><div class="set-control">v47/);
     const titles = [...html.matchAll(/<h2><button type="button" class="fold" data-fold="([^"]+)"/g)].map((m) => m[1]);
     assert.deepEqual(titles, ["Sources", "Agent", "Away", "Database", "Behavior", "Keyboard"]);
     assert.equal(html.match(/<div class="col">/g)?.length, 1);
@@ -620,7 +620,7 @@ describe("serve", () => {
       /measure webhook latency<\/span><\/span>[\s\S]*?<button type="button" class="ic ic-copy"[^>]*data-copy="measure webhook latency"/,
     );
     assert.match(page, new RegExp(`data-copy="${stepDid}" data-hotkey="c"`));
-    assert.doesNotMatch(page, new RegExp(`<span class="row-id">${stepDid}</span>`));
+    assert.match(page, new RegExp(`<span class="row-id">${stepDid}</span>`));
     assert.match(
       page,
       /<button type="button" class="ic ic-ok" title="Done · e" aria-label="Done" data-act="step-done" data-ticket="ENG-7" data-n="1"/,
@@ -643,7 +643,7 @@ describe("serve", () => {
     await docket(["done", did("ENG-7#1")]);
     assert.match(
       await (await fetch(`${server.url}/t/ENG-7?part=1`)).text(),
-      /class="ic ic-undo" title="Not done · u" aria-label="Not done" data-act="step-undo" data-ticket="ENG-7" data-n="1"/,
+      /class="ic ic-undo" title="Undo · u" aria-label="Undo" data-act="step-undo" data-ticket="ENG-7" data-n="1"/,
     );
   });
 
@@ -702,12 +702,12 @@ describe("serve", () => {
     await docket(["start", did("ENG-7#3")]);
     assert.match(await row(), /<span class="t-next">2, 3: world-v2 prod PRs<\/span>/);
     const page = await (await fetch(`${server.url}/t/ENG-7?part=1`)).text();
-    assert.match(page, /<li class="" data-key="s-1">[\s\S]*?data-act="step-start"/);
+    assert.match(page, /<li class="need tone-grey" data-key="s-1"[\s\S]*?data-act="step-start"/);
     assert.match(
       page,
-      /<li class="doing" data-key="s-2">[\s\S]*?<span class="pill tone-blue">doing<\/span>[\s\S]*?data-act="step-unstart"/,
+      /<li class="need tone-grey doing" data-key="s-2"[\s\S]*?<span class="pill tone-blue">doing<\/span>[\s\S]*?data-act="step-unstart"/,
     );
-    assert.match(page, /<li class="doing" data-key="s-3">/);
+    assert.match(page, /<li class="need tone-grey doing" data-key="s-3"/);
     assert.doesNotMatch(page, /class="next"/);
   });
 
@@ -749,17 +749,17 @@ describe("serve", () => {
     assert.doesNotMatch(html, /class="need-title"[^>]*>https:/);
   });
 
-  test("a folding row has a chevron button and its body after the header cells; a plain row keeps an empty slot", async () => {
+  test("every row has a chevron button and a body comes after the header cells", async () => {
     await docket(["draft", "ENG-7", "ask ops", "--stdin"], "a long body");
     const html = await (await fetch(`${server.url}/?part=1`)).text();
     const row = /<li[^>]*data-key="l-send-ENG-7-ask ops"[\s\S]*?<\/li>/.exec(html)?.[0] ?? "";
     assert.match(
       row,
-      /data-fold-key="nfold-l-send-ENG-7-ask ops">\s*<button type="button" class="n-caret" data-fold-toggle aria-expanded="false"[\s\S]*?<span class="need-main">[\s\S]*?<span class="need-ticket">[\s\S]*?<span class="need-age"[^>]*>[\s\S]*?<span class="rail">[\s\S]*?<div class="n-ask">[\s\S]*?<div class="n-more"><div class="n-body md"><p>a long body<\/p><\/div><\/div>\s*<\/li>/,
+      /data-fold-key="nfold-l-send-ENG-7-ask ops">\s*<button type="button" class="n-caret" data-fold-toggle aria-expanded="false"[\s\S]*?<span class="need-main">[\s\S]*?<span class="row-stamp"[^>]*>[\s\S]*?<span class="row-id">[\s\S]*?<span class="rail">[\s\S]*?<div class="n-ask">[\s\S]*?<div class="n-more"><div class="n-body md"><p>a long body<\/p><\/div><\/div>\s*<\/li>/,
     );
     assert.match(
       row,
-      /<span class="rail"><button type="button" class="ic ic-copy"[^>]*data-copy="a long body" data-hotkey="t">/,
+      /<span class="rail">(?:<button[^>]*class="ic ic-(?:ok|undo)"[^>]*>[\s\S]*?<\/button>|<span class="ic ic-ok" aria-hidden="true"><\/span>)<button type="button" class="ic ic-copy"[^>]*data-copy="a long body" data-hotkey="t">/,
     );
     assert.doesNotMatch(row, />Copy</);
     assert.match(
@@ -779,15 +779,15 @@ describe("serve", () => {
     );
     const after = await (await fetch(`${server.url}/?part=1`)).text();
     const plain =
-      /<li[^>]*data-key="l-item-\d+"[^>]*>\s*<span class="n-caret"><\/span>(?:(?!<\/li>)[\s\S])*>Plain</.exec(after);
+      /<li[^>]*data-key="l-item-\d+"[^>]*data-fold-key="[^"]+"[^>]*>\s*<button type="button" class="n-caret"(?:(?!<\/li>)[\s\S])*>Plain</.exec(
+        after,
+      );
     assert.ok(plain);
-    assert.doesNotMatch(plain[0], /data-fold-key/);
     const asking = needRows(listBody(after)).find((r) => r.includes(">Plain<")) ?? "";
     assert.match(
       asking,
-      /Review this\?[\s\S]*?<span class="ic ic-ok" aria-hidden="true"><\/span>|<span class="ic ic-ok" aria-hidden="true"><\/span>[\s\S]*?Review this\?/,
+      /Review\?[\s\S]*?<button type="button" class="ic ic-ok" title="Done · e"[^>]*data-act="item-done"/,
     );
-    assert.doesNotMatch(asking, /data-act="item-done"/);
   });
 
   test("ticket priority shows as bars before the id, urgent as a filled mark, none as an empty slot", async () => {
@@ -846,7 +846,7 @@ describe("serve", () => {
     const drafted = await home();
     assert.match(
       drafted.reply,
-      /<li data-open="\/\?tab=inbox&amp;t=ENG-7&amp;row=send-ENG-7-tell\+qa" class="need tone-teal" data-key="l-send-ENG-7-tell qa"[^>]*>[\s\S]*?<span class="need-main"><span class="need-line"><span class="verb verb-inline">Send<\/span><span class="need-title">tell qa<\/span>[\s\S]*?<span class="need-sub"><span class="sub-text"><a class="tid" href="\/t\/ENG-7" title="ENG-7">ENG-7<\/a> · #qa<\/span><span class="row-id">d#\d+<\/span>[\s\S]*?data-copy="fix is on staging"/,
+      /<li data-open="\/\?tab=inbox&amp;t=ENG-7&amp;row=send-ENG-7-tell\+qa" class="need tone-teal" data-key="l-send-ENG-7-tell qa"[^>]*>[\s\S]*?<span class="need-main"><span class="need-line"><span class="verb verb-inline">Send<\/span><span class="need-title">tell qa<\/span>[\s\S]*?<span class="need-sub"><span class="sub-text"><a class="tid" href="\/t\/ENG-7" title="ENG-7">ENG-7<\/a> · #qa<\/span><\/span><\/span>\s*<span class="row-side"><span class="row-meta"><span class="row-stamp"[^>]*>[\s\S]*?<\/span><span class="row-id">d#\d+<\/span>[\s\S]*?data-copy="fix is on staging"/,
     );
     assert.equal(drafted.needs, before.needs + 1);
     assert.equal(needRows(drafted.reply).length, needRows(before.reply).length + 1);
@@ -889,7 +889,7 @@ describe("serve", () => {
     );
     assert.match(
       row,
-      /<span class="rail"><button type="button" class="ic ic-copy"[^>]*data-copy="LGTM" data-hotkey="t">/,
+      /<span class="rail">(?:<button[^>]*class="ic ic-(?:ok|undo)"[^>]*>[\s\S]*?<\/button>|<span class="ic ic-ok" aria-hidden="true"><\/span>)<button type="button" class="ic ic-copy"[^>]*data-copy="LGTM" data-hotkey="t">/,
     );
     assert.doesNotMatch(row, />Copy</);
     assert.match(
@@ -911,7 +911,7 @@ describe("serve", () => {
     assert.match(
       reply,
       new RegExp(
-        `data-key="l-send-${pr}-review"[\\s\\S]*?<span class="need-sub"><span class="sub-text">acme/web#140</span><span class="row-id">d#\\d+</span>`,
+        `data-key="l-send-${pr}-review"[\\s\\S]*?<span class="need-sub"><span class="sub-text">acme/web#140</span></span></span>\\s*<span class="row-side"><span class="row-meta"><span class="row-stamp"[^>]*>[\\s\\S]*?</span><span class="row-id">d#\\d+</span>`,
       ),
     );
     assert.equal([...snoozed.matchAll(/class="ic ic-ok"[^>]*data-act="sent"[^>]*data-label="review"/g)].length, 1);
@@ -1037,7 +1037,7 @@ describe("serve", () => {
     assert.equal((await answer("yes")).status, 200);
     assert.match(
       await docket(["plate", "--as", "agent-1"]),
-      new RegExp(`^From you:\n {2}\\d{2}:\\d{2} - answered: d#${id} Review this\\? yes \\(acme/web#150\\)$`, "m"),
+      new RegExp(`^From you:\n {2}\\d{2}:\\d{2} - answered: d#${id} Review\\? yes \\(acme/web#150\\)$`, "m"),
     );
     assert.doesNotMatch(await docket(["plate", "--as", "agent-1"]), /From you:/);
 
@@ -1047,7 +1047,7 @@ describe("serve", () => {
     const home = await (await fetch(`${server.url}/?part=1`)).text();
     assert.doesNotMatch(home, new RegExp(`data-key="l-item-${id}"`));
     assert.equal((await call("POST", `/items/${id}/unanswer`, {})).status, 200);
-    assert.match(await itemsOf("--needs-me"), /pull\/150 \| ask: Review this\? \(no answer yet\)$/m);
+    assert.match(await itemsOf("--needs-me"), /pull\/150 \| ask: Review\? \(no answer yet\)$/m);
   });
 
   test("a review draft shows its verdict and each file:line comment with Copy", async () => {
@@ -1064,7 +1064,7 @@ describe("serve", () => {
     assert.doesNotMatch(send, /one-line/);
     assert.match(
       send,
-      /<span class="need-sub"><span class="sub-text">acme\/web#142<\/span><span class="row-id">d#\d+<\/span>/,
+      /<span class="need-sub"><span class="sub-text">acme\/web#142<\/span><\/span><\/span>\s*<span class="row-side"><span class="row-meta"><span class="row-stamp"[^>]*>[\s\S]*?<\/span><span class="row-id">d#\d+<\/span>/,
     );
 
     await docket(
@@ -1159,7 +1159,7 @@ describe("serve", () => {
     assert.match(html, /<span class="need-title">use <code>retry_after<\/code> or <strong>backoff<\/strong>\?<\/span>/);
     assert.match(
       html,
-      /data-fold-key="nfold-l-gate-ENG-7">\s*<button type="button" class="n-caret" data-fold-toggle aria-expanded="false"[^>]*><svg[^>]*>[\s\S]*?<\/svg><\/button>\s*<span class="need-main"><span class="need-line"><span class="verb verb-inline">Approve\?<\/span><span class="need-title">use <code>retry_after[\s\S]*?<\/span><\/span><span class="need-sub"><span class="sub-text"><a class="tid" href="\/t\/ENG-7" title="ENG-7">ENG-7<\/a> · [^<]*<\/span><span class="row-id">d#\d+<\/span><span class="ask"><button[^>]*data-act="gate"[^>]*data-answer="yes"[\s\S]*?<\/span><\/span><\/span>/,
+      /data-fold-key="nfold-l-gate-ENG-7">\s*<button type="button" class="n-caret" data-fold-toggle aria-expanded="false"[^>]*><svg[^>]*>[\s\S]*?<\/svg><\/button>\s*<span class="need-main"><span class="need-line"><span class="verb verb-inline">Approve<\/span><span class="need-title">use <code>retry_after[\s\S]*?<\/span><\/span><span class="need-sub"><span class="sub-text"><a class="tid" href="\/t\/ENG-7" title="ENG-7">ENG-7<\/a> · [^<]*<\/span><\/span><\/span>\s*<span class="row-side"><span class="row-meta"><span class="row-stamp"[^>]*>[\s\S]*?<\/span><span class="row-id">d#\d+<\/span><\/span><span class="ask"><span>Approve\?<\/span><button[^>]*data-act="gate"[^>]*data-answer="yes"/,
     );
     const page = await (await fetch(`${server.url}/t/ENG-7?part=1`)).text();
     assert.match(
@@ -1177,7 +1177,10 @@ describe("serve", () => {
     assert.match(html, /data-copy="Run:\n```\nmake db\n```"/);
     const page = await (await fetch(`${server.url}/t/ENG-7?part=1`)).text();
     assert.match(page, /data-key="td-ask [^"]*ops[^"]*"[\s\S]*?<span class="need-title">ask <code>ops<\/code><\/span>/);
-    assert.match(page, /<summary>about <strong>limits<\/strong> <span class="ts">added [^<]+<\/span><\/summary>/);
+    assert.match(
+      page,
+      /<span class="need-title">about <strong>limits<\/strong><\/span><\/span><\/span>\s*<span class="row-side"><span class="row-meta"><span class="row-stamp"[^>]*><span class="st-long">[^<]+<\/span>[\s\S]*?<\/span><span class="row-id">d#\d+<\/span>/,
+    );
   });
 
   test("the page shows each thing once: no ticket id twice, a Sent? draft has no Send row", async () => {
@@ -1681,7 +1684,7 @@ describe("serve", () => {
     assert.ok(minutes > 58 && minutes <= 60, `snoozed ${minutes} minutes`);
     assert.equal((await call("POST", `/items/${id}/snooze`, { for: "soon" })).status, 400);
     assert.equal((await call("POST", `/items/${id}/close`, {})).status, 200);
-    assert.match(await itemsOf("--all"), /pull\/9 \| ask: Review this\? \(no answer yet\) \| closed$/m);
+    assert.match(await itemsOf("--all"), /pull\/9 \| ask: Review\? \(no answer yet\) \| closed$/m);
 
     await docket(["draft", "ENG-7", "ask product", "--stdin"], "Can we cap exports?");
     assert.equal(
@@ -2017,10 +2020,10 @@ describe("send later", () => {
     assert.ok(empty(page, "steps-sec"));
     assert.ok(empty(page, "items-sec"));
     assert.doesNotMatch(page, /class="(files-sec|waits-sec|drafts|none-line)"/);
-    assert.match(page, /<details data-key="note-Design" open>/);
+    assert.match(page, /<li class="need tone-grey open" data-key="note-Design"/);
     assert.match(
       page,
-      /<div class="note-actions"><button type="button" class="ic ic-copy"[^>]*data-copy="## Problem\nExports loop."/,
+      /data-key="note-Design"[\s\S]*?<button type="button" class="ic ic-copy"[^>]*data-copy="## Problem\nExports loop."/,
     );
     assert.doesNotMatch(page, /Open as GitHub issue/);
 
@@ -2028,9 +2031,9 @@ describe("send later", () => {
     await docket(["note-save", "ENG-90", "Notes", "--stdin"], "x");
     const more = await (await fetch(`${server.url}/t/ENG-90?part=1`)).text();
     assert.ok(!empty(more, "steps-sec"));
-    assert.match(more, /<ol class="steps">[\s\S]*?write the spec/);
+    assert.match(more, /<ol class="rows steps">[\s\S]*?write the spec/);
     assert.ok(empty(more, "items-sec"));
-    assert.match(more, /<details data-key="note-Design">/);
+    assert.match(more, /<li class="need tone-grey" data-key="note-Design"/);
     const tracked = await (await fetch(`${server.url}/t/ENG-42?part=1`)).text();
     assert.match(
       tracked,
@@ -2067,14 +2070,14 @@ describe("send later", () => {
     assert.match(linked, /<a class="need-title" href="https:\/\/acme.slack.com\/archives\/C1\/p1700000000000100"/);
     assert.match(
       linked,
-      /<span class="rail"><button type="button" class="ic ic-copy"[^>]*data-copy="Done, see #12." data-hotkey="t">/,
+      /<span class="rail">(?:<button[^>]*class="ic ic-(?:ok|undo)"[^>]*>[\s\S]*?<\/button>|<span class="ic ic-ok" aria-hidden="true"><\/span>)<button type="button" class="ic ic-copy"[^>]*data-copy="Done, see #12." data-hotkey="t">/,
     );
     assert.doesNotMatch(linked, /Copy &amp; open/);
     assert.doesNotMatch(linked, /no link/);
     const bare = keyRow(reply, "l-send-ENG-7-post in ops");
     assert.match(
       bare,
-      /<span class="need-title">post in ops<\/span><span class="chip tone-grey"[^>]*>no link<\/span><\/span><span class="need-sub"><span class="sub-text"><a class="tid" href="\/t\/ENG-7" title="ENG-7">ENG-7<\/a> · #ops<\/span><span class="row-id">d#\d+<\/span><\/span><\/span>/,
+      /<span class="need-title">post in ops<\/span><span class="chip tone-grey"[^>]*>no link<\/span><\/span><span class="need-sub"><span class="sub-text"><a class="tid" href="\/t\/ENG-7" title="ENG-7">ENG-7<\/a> · #ops<\/span><\/span><\/span>\s*<span class="row-side"><span class="row-meta"><span class="row-stamp"[^>]*>[\s\S]*?<\/span><span class="row-id">d#\d+<\/span>/,
     );
     assert.doesNotMatch(bare, /Copy &amp; open/);
   });
@@ -2089,14 +2092,14 @@ describe("send later", () => {
     const row = () => needRows(listBody(html)).find((r) => r.includes(">Cap exports<")) ?? "";
     assert.match(
       row(),
-      /<span class="rail"><button type="button" class="ic ic-copy"[^>]*data-copy="LGTM" data-hotkey="t">/,
+      /<span class="rail">(?:<button[^>]*class="ic ic-(?:ok|undo)"[^>]*>[\s\S]*?<\/button>|<span class="ic ic-ok" aria-hidden="true"><\/span>)<button type="button" class="ic ic-copy"[^>]*data-copy="LGTM" data-hotkey="t">/,
     );
     await docket(["draft", "https://github.com/acme/web/pull/77", "nit", "--stdin"], "rename it");
     html = await (await fetch(`${server.url}/?part=1`)).text();
     assert.match(row(), /<span class="ask">[\s\S]*?data-copy="LGTM"><svg[\s\S]*?data-copy="rename it"><svg/);
     assert.match(
       row(),
-      /<span class="rail"><button type="button" class="ic ic-copy"[^>]*data-copy="Cap exports" data-hotkey="t">/,
+      /<span class="rail">(?:<button[^>]*class="ic ic-(?:ok|undo)"[^>]*>[\s\S]*?<\/button>|<span class="ic ic-ok" aria-hidden="true"><\/span>)<button type="button" class="ic ic-copy"[^>]*data-copy="Cap exports" data-hotkey="t">/,
     );
   });
 
@@ -2341,7 +2344,7 @@ describe("today", () => {
     assert.doesNotMatch(list, /write the migration/);
     assert.match(
       rightPane(html),
-      /<li class="doing" data-key="s-1">[\s\S]*?write the migration[\s\S]*?data-copy="d#\d+"/,
+      /<li class="need tone-grey doing" data-key="s-1"[\s\S]*?write the migration[\s\S]*?data-copy="d#\d+"/,
     );
     const id = /data-key="l-item-(\d+)"/.exec(alert)?.[1];
     assert.equal([...html.matchAll(new RegExp(`data-key="(l-)?item-${id}"`, "g"))].length, 1);
@@ -2647,7 +2650,7 @@ describe("home panes", () => {
     assert.ok(keyRow(listBody(home.html), `l-item-${id}`).includes(menu));
     assert.match(
       pane,
-      /<span class="rail"><button type="button" class="ic ic-copy" title="Copy" aria-label="Copy" data-copy="Retry jitter" data-hotkey="t">/,
+      /<span class="rail">(?:<button[^>]*class="ic ic-(?:ok|undo)"[^>]*>[\s\S]*?<\/button>|<span class="ic ic-ok" aria-hidden="true"><\/span>)<button type="button" class="ic ic-copy" title="Copy" aria-label="Copy" data-copy="Retry jitter" data-hotkey="t">/,
     );
     assert.match(
       pane,
@@ -2734,10 +2737,10 @@ describe("row actions on the dashboard", () => {
     const first = did("ENG-42#1");
     assert.equal((await call("POST", "/rows/drop", { row: first })).status, 200);
     const page = await (await fetch(`${server.url}/t/ENG-42?part=1`)).text();
-    const dropped = /<li class="dropped" data-key="s-1"[^>]*>[\s\S]*?<\/li>/.exec(page)?.[0] ?? "";
+    const dropped = /<li class="need tone-grey dropped" data-key="s-1"[^>]*>[\s\S]*?<\/li>/.exec(page)?.[0] ?? "";
     assert.match(dropped, /data-tab-panel="all" hidden/);
     assert.match(dropped, new RegExp(`data-act="row-reopen" data-row="${first}"`));
-    assert.match(page, /<li class="" data-key="s-2">/);
+    assert.match(page, /<li class="need tone-grey" data-key="s-2"/);
     const back = await call("POST", "/rows/reopen", { row: first });
     assert.equal(((await back.json()) as { line: string }).line, `${first}  ENG-42  write the migration · open`);
   });
@@ -2916,7 +2919,7 @@ describe("drop and times", () => {
       );
     const before = await (await fetch(`${server.url}/t/ENG-7?part=1`)).text();
     assert.match(before, /data-key="menu-wait-1"[\s\S]*?data-act="wait-drop" data-id="1">[\s\S]*?<span>Drop<\/span>/);
-    assert.match(home, /<span class="need-age" title="added [^"]+">/);
+    assert.match(home, /<span class="row-stamp" title="[0-9][^"]*"><span class="st-long">[0-9][^<]*<\/span>/);
 
     assert.equal((await call("POST", `/items/${reply}/ignore`, {})).status, 200);
     assert.equal((await call("POST", "/tickets/ENG-7/drafts/tell%20qa/drop", {})).status, 200);
@@ -2928,16 +2931,22 @@ describe("drop and times", () => {
     await docket(["step", "add", "ENG-7", "read the handler"]);
     await docket(["done", did("ENG-7#1")]);
     const page = await (await fetch(`${server.url}/t/ENG-7?part=1`)).text();
-    assert.match(page, /read the handler<\/span><\/span><span class="stamps">added [^<·]+ · done [^<]+<\/span>/);
     assert.match(
       page,
-      /<span class="dim-label">dropped<\/span> · [\s\S]*?<span class="stamps">seen [^<·]+ · dropped [^<]+<\/span>/,
+      /read the handler<\/span><\/span><\/span>\s*<span class="row-side"><span class="row-meta"><span class="row-stamp" title="[0-9][^"·]+ · done [^"]+"><span class="st-long">done [^<]+<\/span>/,
     );
-    assert.match(page, /<span class="stamps">asked [^<·]+ · dropped [^<]+<\/span>/);
+    assert.match(
+      page,
+      /<span class="dim-label">dropped<\/span> · [\s\S]*?<span class="row-stamp" title="[0-9][^"·]+ · dropped [^"]+"><span class="st-long">dropped [^<]+<\/span>/,
+    );
+    assert.match(
+      page,
+      /data-key="wait-1"[\s\S]*?<span class="row-stamp" title="[0-9][^"·]+ · dropped [^"]+"><span class="st-long">dropped /,
+    );
     const handled = page.slice(page.indexOf('<details class="handled"'));
     assert.match(
       handled,
-      /<li class="need tone-grey is-dim is-done" data-key="td-tell qa"[^>]*>[\s\S]*?<span class="dim-label">dropped<\/span> · [\s\S]*?<span class="stamps">added [^<·]+ · dropped [^<]+<\/span>[\s\S]*?class="ic ic-undo"[^>]*data-act="draft-restore"/,
+      /<li class="need tone-grey is-dim is-done" data-key="td-tell qa"[^>]*>[\s\S]*?<span class="dim-label">dropped<\/span>[\s\S]*?<span class="row-stamp" title="[0-9][^"·]+ · dropped [^"]+"><span class="st-long">dropped [^<]+<\/span>[\s\S]*?class="ic ic-undo"[^>]*data-act="draft-restore"/,
     );
   });
 });
