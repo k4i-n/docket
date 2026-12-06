@@ -68,7 +68,7 @@ function schemaOf(path: string): string | undefined {
 }
 
 export function checkRestorable(dir: string, name: string): string {
-  if (!NAME.test(name)) throw new DocketError(`${name} is not a backup name (docket backups lists them)`);
+  if (!NAME.test(name)) throw new DocketError(`${name} is not a backup name (docket config backup list)`);
   const path = join(dir, name);
   if (!existsSync(path)) throw new DocketError(`no backup ${name} in ${dir}`);
   const schema = schemaOf(path);

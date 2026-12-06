@@ -749,7 +749,7 @@ export function checkLimit(field: string, value: string, limits: Record<string, 
   const limit = limits[field];
   if (limit === undefined || value.length <= limit) return;
   throw new DocketError(
-    `${field} is ${value.length} chars (max ${limit}): put the detail in a note (note_save) or the log (log) and keep ${field} to one line`,
+    `${field} is ${value.length} chars (max ${limit}): put the detail in a note (docket note add) or the log (docket log add) and keep ${field} to one line`,
   );
 }
 

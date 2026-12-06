@@ -26,7 +26,7 @@ export function wait(ctx: Ctx, id: string, who: string, url: string, ping: strin
   if (!who.trim() || who.length > MAX_WHO) throw new DocketError(`who must be 1 to ${MAX_WHO} chars`);
   if (url.length > MAX_URL) throw new DocketError(`url is ${url.length} chars (max ${MAX_URL})`);
   getTicket(ctx.db, id);
-  const after = ping === null ? null : afterDuration(ctx.now, ping, "--ping-after");
+  const after = ping === null ? null : afterDuration(ctx.now, ping, "until");
   const at = nowIso(ctx.now);
   const open = one<WaitRow>(
     ctx.db,

@@ -2240,7 +2240,7 @@ function addSourceRow(): string {
   return row(
     "Add",
     button("Slack workspace", { act: "slack-add", ask: "Slack workspace name, e.g. acme" }) +
-      codeBlock("docket source add <name> --every 5m -- <program>"),
+      codeBlock("docket config source add script <name> every 5m -- <program>"),
   );
 }
 

@@ -635,6 +635,6 @@ export function freshText(ctx: Ctx, agent: string, start: boolean): string {
   const { p, fresh } = newLook(ctx, agent);
   const body = freshBody(p, fresh);
   if (!start) return body.length === 0 ? "" : [NEW_HEAD, ...body].join("\n");
-  const head = `docket plate: ${p.need} need you${fresh.length > 0 ? `, ${fresh.length} new` : ""}. docket plate has the rest.`;
+  const head = `docket plate: ${p.need} need you${fresh.length > 0 ? `, ${fresh.length} new` : ""}. docket item list has the rest.`;
   return [head, ...body].join("\n");
 }

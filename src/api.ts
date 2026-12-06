@@ -845,7 +845,8 @@ export const ROUTES: Route[] = [
     body: { value: { type: "any", required: true } },
     run: async (ctx, a, hooks) => {
       const k = str(a, "key");
-      if (COMMAND_KEYS.includes(k)) throw new DocketError(`${k} is set from the terminal: docket config ${k}`);
+      if (COMMAND_KEYS.includes(k))
+        throw new DocketError(`${k} is set from the terminal: docket config set ${k} <json>`);
       const value = isChannelKey(k) ? await channelsToStore(ctx, k, a.value, hooks) : a.value;
       const result = commands.config(ctx, k, JSON.stringify(value));
       if (REPO_KEYS.includes(k)) items.applyExcludedRepos({ ...ctx, config: loadConfig(ctx.db) });

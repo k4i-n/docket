@@ -16,7 +16,9 @@ export function addScript(ctx: Ctx, name: string, every: string, argv: string[])
   }
   afterDuration(new Date(0), every, "--every");
   if (argv.length === 0)
-    throw new DocketError("give the program after --: docket source add <name> --every 5m -- <program> [args]");
+    throw new DocketError(
+      "give the program after --: docket config source add script <name> every 5m -- <program> [args]",
+    );
   ctx.db
     .prepare(
       `INSERT INTO script_source(name, argv, every, created_at) VALUES (?, ?, ?, ?)
@@ -28,7 +30,7 @@ export function addScript(ctx: Ctx, name: string, every: string, argv: string[])
 
 export function removeScript(ctx: Ctx, name: string): Result {
   if (one(ctx.db, "SELECT 1 FROM script_source WHERE name = ?", name) === undefined) {
-    throw new DocketError(`no script source ${name} (docket sources lists them)`);
+    throw new DocketError(`no script source ${name} (docket config source list)`);
   }
   ctx.db.prepare("DELETE FROM script_source WHERE name = ?").run(name);
   return { text: `script source ${name} removed`, json: { name } };
@@ -38,7 +40,7 @@ export type ScriptChange = { on: boolean | null; every: string | null };
 
 export function setScript(ctx: Ctx, name: string, change: ScriptChange): Result {
   const row = one<ScriptRow>(ctx.db, "SELECT * FROM script_source WHERE name = ?", name);
-  if (row === undefined) throw new DocketError(`no script source ${name} (docket sources lists them)`);
+  if (row === undefined) throw new DocketError(`no script source ${name} (docket config source list)`);
   if (change.every !== null) afterDuration(new Date(0), change.every, "every");
   const on = change.on ?? row.enabled === 1;
   const every = change.every ?? row.every;

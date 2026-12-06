@@ -13,7 +13,7 @@ type Transcript = { uses: ToolUse[]; results: Map<string, string> };
 
 const SHOWN = 3;
 const WRITE_COMMAND =
-  /(^|[\s;&|(/])docket\s+(log|set|ticket-new|step\s+(add|edit)|draft|note-save|wait|ask|attach|item\s+put|done|match)(?=[\s;&|)]|$)/m;
+  /(^|[\s;&|(/])docket\s+(ticket|step|gate|wait|draft|note|link|log)\s+(add|set|remove)(?=[\s;&|)]|$)/m;
 const PR_URL = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/g;
 const HEREDOC = /<<-?\s*(['"]?)(\w+)\1([^\n]*)\n[\s\S]*?\n[ \t]*\2[ \t]*(?=\n|$)/g;
 
@@ -94,7 +94,7 @@ export function gate(
   const reason = [
     "Nothing was recorded in docket after:",
     ...shown,
-    "Record them before stopping: log or link them on their ticket, then mark its step done or add the next step. If they belong to no ticket, open one with docket ticket-new and its first step.",
+    "Record them before stopping: log or link them on their ticket, then mark its step done or add the next step. If they belong to no ticket, open one with docket ticket add and add its first step.",
   ].join("\n");
   return JSON.stringify({ decision: "block", reason });
 }

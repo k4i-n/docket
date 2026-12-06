@@ -134,7 +134,7 @@ function ticketOf(db: DatabaseSync, d: DidRow, path: string, args: Args): string
   }
   const on = rowTicket(db, d);
   throw new DocketError(
-    `${didText(d.id)} is a ${d.kind}${on === null ? "" : ` on ${on}`}: give a ticket id or a ticket's d#${on === null ? "" : ` (${on})`}; docket item ${didText(d.id)} reads the ${d.kind}`,
+    `${didText(d.id)} is a ${d.kind}${on === null ? "" : ` on ${on}`}: give a ticket id or a ticket's d#${on === null ? "" : ` (${on})`}; docket item show ${didText(d.id)} reads the ${d.kind}`,
   );
 }
 

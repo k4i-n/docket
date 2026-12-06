@@ -933,7 +933,7 @@ export function draft(
 ): Result {
   if (!label.trim()) throw new DocketError("draft label is empty");
   if (!body.trim() && !extra.verdict && extra.comments == null)
-    throw new DocketError(`draft "${label}" is empty: give its text with --file or --stdin`);
+    throw new DocketError(`draft "${label}" is empty: give its text: text @file or text -`);
   const owner = draftOwnerOf(ctx, id);
   const given = extra.item == null ? null : itemKey(extra.item.trim());
   const existing = findDraft(ctx, owner, label) ?? adoptable(ctx, owner, given, label);
