@@ -5,9 +5,10 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, test } from "node:test";
-import { type Io, run } from "../src/cli.ts";
+import type { Io } from "../src/cli.ts";
 import { type Server, serve } from "../src/serve.ts";
 import { saveTeam } from "../src/slackteam.ts";
+import { run } from "./legacy.ts";
 import {
   didOf,
   draftsText,
@@ -1777,7 +1778,7 @@ describe("serve", () => {
       const s = await syncState();
       return s.status === "running" ? undefined : s;
     });
-    assert.deepEqual([failed.status, failed.detail], ["failed", "no source is on (docket config fetch)"]);
+    assert.deepEqual([failed.status, failed.detail], ["failed", "no source is on (docket config set fetch <json>)"]);
     const html = await (await fetch(`${server.url}/?part=1`)).text();
     assert.match(
       html,

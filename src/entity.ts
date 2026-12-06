@@ -341,6 +341,10 @@ function stepPlace(ctx: Ctx, s: StepRow): string | null {
   return place === undefined ? null : `${place} of ${p.total}`;
 }
 
+function filled(value: string | null): string | null {
+  return value === null || value === "" ? null : value;
+}
+
 function ticketEntity(ctx: Ctx, d: DidRow): Entity {
   const t = getTicket(ctx.db, d.ticket ?? "");
   const gate = openGate(ctx, t.id);
@@ -348,13 +352,13 @@ function ticketEntity(ctx: Ctx, d: DidRow): Entity {
     ...identity(ctx, d, t.dir, t.title),
     summary: commands.has(t.status) ? t.status : null,
     gate: gate === null ? null : `${keyOf(ctx, gate)} ${t.gate}`,
-    owner: t.owner,
-    repo: t.repo,
-    worktree: t.worktree,
-    branch: t.branch,
-    priority: t.tracker_priority,
+    owner: filled(t.owner),
+    repo: filled(t.repo),
+    worktree: filled(t.worktree),
+    branch: filled(t.branch),
+    priority: filled(t.tracker_priority),
     recurring: t.recurring === 1 ? true : null,
-    updated: t.updated,
+    updated: filled(t.updated),
     tracker: t.tracker_url,
     folder: ticketFolder(ctx.files, t.id),
     rev: d.rev,

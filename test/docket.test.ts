@@ -5,10 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, test } from "node:test";
-import { type Io, run } from "../src/cli.ts";
+import type { Io } from "../src/cli.ts";
 import { openDb, SCHEMA_VERSION } from "../src/db.ts";
 import { intervalText, ladder } from "../src/intervals.ts";
 import { type Server, serve } from "../src/serve.ts";
+import { run } from "./legacy.ts";
 import { didOf, draftsText, eventsText, human, itemsText, seed, stepsText, waitsOpen } from "./support.ts";
 
 const NOW = new Date("2026-07-31T05:20:00Z");
@@ -104,7 +105,7 @@ describe("writes", () => {
     assert.equal(result.code, 1);
     assert.equal(
       result.err,
-      "status is 241 chars (max 240): put the detail in a note (note_save) or the log (log) and keep status to one line",
+      "status is 241 chars (max 240): put the detail in a note (docket note add) or the log (docket log add) and keep status to one line",
     );
     assert.match(
       (await docket("set", "ENG-7", "next", "x")).err,
@@ -779,7 +780,7 @@ describe("waits", () => {
     assert.equal(await ok("done", did("wait 2")), `already closed\n${did("wait 2")}  ENG-42  design · answered`);
     assert.match(
       (await docket("wait", "ENG-7", "a", "u", "--ping-after", "tomorrow")).err,
-      /--ping-after takes a duration/,
+      /until takes a duration/,
     );
     await ok("reopen", did("wait 1"));
     assert.equal(await ok("later", did("wait 1"), "--for", "4h"), `${did("wait 1")}  ENG-7  product · ping 21:00`);
@@ -1796,7 +1797,7 @@ describe("plate hook", () => {
     await ok("item", "put", "--stdin");
     later(1);
     stdin = JSON.stringify({ session_id: "abc-1", hook_event_name: "SessionStart" });
-    assert.equal(await ok("plate", "--hook"), "docket plate: 2 need you. docket plate has the rest.");
+    assert.equal(await ok("plate", "--hook"), "docket plate: 2 need you. docket item list has the rest.");
     later(1);
     stdin = JSON.stringify({ session_id: "abc-1", hook_event_name: "UserPromptSubmit", prompt: "go" });
     const quiet = await docket("plate", "--hook");

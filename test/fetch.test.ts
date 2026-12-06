@@ -4,13 +4,14 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, test } from "node:test";
-import { type Io, run } from "../src/cli.ts";
+import type { Io } from "../src/cli.ts";
 import { github } from "../src/fetchers/github.ts";
 import { linear } from "../src/fetchers/linear.ts";
 import { threadOf } from "../src/fetchers/slack.ts";
 import type { Ran, System } from "../src/keys.ts";
 import { type Server, serve } from "../src/serve.ts";
 import { teamOf } from "../src/slackteam.ts";
+import { run } from "./legacy.ts";
 import { didOf, draftsText, eventsText, human, itemsText, verbRows, waitsText } from "./support.ts";
 
 let dir = "";
@@ -2359,7 +2360,7 @@ describe("script sources", () => {
 
   test("Settings shows the add command for the terminal, with no form", async () => {
     const settings = await (await fetch(`${server.url}/settings?part=1`)).text();
-    assert.match(settings, /docket source add &lt;name&gt; --every 5m -- &lt;program&gt;/);
+    assert.match(settings, /docket config source add script &lt;name&gt; every 5m -- &lt;program&gt;/);
     assert.doesNotMatch(settings, /data-source-form|<input[^>]*name="command"/);
   });
 
