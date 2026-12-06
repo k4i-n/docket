@@ -778,10 +778,7 @@ describe("waits", () => {
     assert.equal(await ok("done", did("wait 2")), `${did("wait 2")}  ENG-42  design · answered`);
     assert.deepEqual(waitsOpen(dbFile), []);
     assert.equal(await ok("done", did("wait 2")), `already closed\n${did("wait 2")}  ENG-42  design · answered`);
-    assert.match(
-      (await docket("wait", "ENG-7", "a", "u", "--ping-after", "tomorrow")).err,
-      /until takes a duration/,
-    );
+    assert.match((await docket("wait", "ENG-7", "a", "u", "--ping-after", "tomorrow")).err, /until takes a duration/);
     await ok("reopen", did("wait 1"));
     assert.equal(await ok("later", did("wait 1"), "--for", "4h"), `${did("wait 1")}  ENG-7  product · ping 21:00`);
     assert.doesNotMatch(await ok("plate"), /Ping product/);
