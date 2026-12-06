@@ -589,6 +589,7 @@ export function openDb(path: string): DatabaseSync {
 }
 
 export function transaction<T>(db: DatabaseSync, work: () => T): T {
+  if (db.isTransaction) return savepoint(db, work);
   db.exec("BEGIN IMMEDIATE");
   try {
     const result = work();
@@ -596,6 +597,18 @@ export function transaction<T>(db: DatabaseSync, work: () => T): T {
     return result;
   } catch (error) {
     db.exec("ROLLBACK");
+    throw error;
+  }
+}
+
+function savepoint<T>(db: DatabaseSync, work: () => T): T {
+  db.exec("SAVEPOINT nested");
+  try {
+    const result = work();
+    db.exec("RELEASE nested");
+    return result;
+  } catch (error) {
+    db.exec("ROLLBACK TO nested; RELEASE nested");
     throw error;
   }
 }
