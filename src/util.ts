@@ -1,4 +1,10 @@
-export class DocketError extends Error {}
+export class DocketError extends Error {
+  readonly data: Record<string, unknown>;
+  constructor(message: string, data: Record<string, unknown> = {}) {
+    super(message);
+    this.data = data;
+  }
+}
 
 type Parts = { year: string; month: string; day: string; hour: string; minute: string };
 

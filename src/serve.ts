@@ -520,7 +520,7 @@ export function serve(options: ServeOptions): Promise<Server> {
       else json(status, result.json, exit);
     } catch (error) {
       if (!(error instanceof DocketError)) throw error;
-      json(400, { error: error.message });
+      json(400, { error: error.message, ...error.data });
     }
   }
 

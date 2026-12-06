@@ -96,6 +96,10 @@ function draftOwnerOf(ctx: Ctx, id: string): Owner {
   return { ticket: getTicket(ctx.db, id).id, item: null };
 }
 
+export function findDraftRow(ctx: Ctx, id: string, label: string): DraftRow | undefined {
+  return findDraft(ctx, draftOwnerOf(ctx, id), label);
+}
+
 function findDraft(ctx: Ctx, owner: Owner, label: string): DraftRow | undefined {
   if (owner.ticket !== null) {
     return one<DraftRow>(ctx.db, "SELECT * FROM draft WHERE ticket_id = ? AND label = ?", owner.ticket, label);
