@@ -530,3 +530,12 @@ describe("plate", () => {
     );
   });
 });
+
+describe("first look", () => {
+  test("new with no earlier look of its own gives the whole plate and says so; the next one gives only what changed", () => {
+    const first = plate(ctx(), { level: "new", agent: "fresh" });
+    assert.match(first.text, /^No earlier look in this session, so this is the whole plate\.\nplate /);
+    assert.equal((first.json as { first_look?: boolean }).first_look, true);
+    assert.equal(plate(ctx(), { level: "new", agent: "fresh" }).text, "Nothing new since your last look.");
+  });
+});
