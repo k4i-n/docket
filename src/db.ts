@@ -278,11 +278,11 @@ const nextNumber = (ticket: string) =>
     UNION ALL SELECT n FROM did_key WHERE ticket = ${ticket}))`;
 
 const numberedTriggers = (t: string) => `
-CREATE TRIGGER did_${t}_ai AFTER INSERT ON ${t} BEGIN
+CREATE TRIGGER IF NOT EXISTS did_${t}_ai AFTER INSERT ON ${t} BEGIN
   INSERT INTO did(kind, row, ticket, n)
   VALUES ('${t}', new.id, new.ticket_id, CASE WHEN new.ticket_id IS NULL THEN NULL ELSE ${nextNumber("new.ticket_id")} END);
 END;
-CREATE TRIGGER did_${t}_move AFTER UPDATE OF ticket_id ON ${t} WHEN new.ticket_id IS NOT old.ticket_id BEGIN
+CREATE TRIGGER IF NOT EXISTS did_${t}_move AFTER UPDATE OF ticket_id ON ${t} WHEN new.ticket_id IS NOT old.ticket_id BEGIN
   UPDATE did SET ticket = new.ticket_id,
     n = CASE WHEN new.ticket_id IS NULL THEN NULL ELSE ${nextNumber("new.ticket_id")} END
   WHERE kind = '${t}' AND row = new.id AND gone_at IS NULL AND ticket IS NOT new.ticket_id;
@@ -293,11 +293,11 @@ const STEP_NUMBER_TAKEN = `EXISTS (SELECT 1 FROM did WHERE ticket = new.ticket_i
     AND k.did IS NOT (SELECT id FROM did WHERE kind = 'step' AND row = new.id AND gone_at IS NULL))`;
 
 const STEP_TRIGGERS = `
-CREATE TRIGGER did_step_ai AFTER INSERT ON step BEGIN
+CREATE TRIGGER IF NOT EXISTS did_step_ai AFTER INSERT ON step BEGIN
   UPDATE step SET n = ${nextNumber("new.ticket_id")} WHERE id = new.id AND (${STEP_NUMBER_TAKEN});
   INSERT INTO did(kind, row, ticket, n) SELECT 'step', id, ticket_id, n FROM step WHERE id = new.id;
 END;
-CREATE TRIGGER did_step_move AFTER UPDATE OF ticket_id, n ON step
+CREATE TRIGGER IF NOT EXISTS did_step_move AFTER UPDATE OF ticket_id, n ON step
 WHEN new.ticket_id IS NOT old.ticket_id OR new.n IS NOT old.n BEGIN
   UPDATE step SET n = ${nextNumber("new.ticket_id")} WHERE id = new.id AND (${STEP_NUMBER_TAKEN});
   UPDATE did SET ticket = new.ticket_id, n = (SELECT n FROM step WHERE id = new.id)
@@ -308,31 +308,31 @@ const IDENTITY_TRIGGERS = `${NUMBERED_TABLES.map(numberedTriggers).join("\n")}
 ${STEP_TRIGGERS}
 ${[...NUMBERED_TABLES, "step"]
   .map(
-    (t) => `CREATE TRIGGER did_${t}_ad AFTER DELETE ON ${t} BEGIN
+    (t) => `CREATE TRIGGER IF NOT EXISTS did_${t}_ad AFTER DELETE ON ${t} BEGIN
   UPDATE did SET gone_at = ${GONE} WHERE kind = '${t}' AND row = old.id AND gone_at IS NULL;
 END;
-CREATE TRIGGER did_${t}_rev AFTER UPDATE ON ${t} BEGIN
+CREATE TRIGGER IF NOT EXISTS did_${t}_rev AFTER UPDATE ON ${t} BEGIN
   UPDATE did SET rev = rev + 1 WHERE kind = '${t}' AND row = new.id AND gone_at IS NULL;
 END;`,
   )
   .join("\n")}
-CREATE TRIGGER did_ticket_ai AFTER INSERT ON ticket BEGIN
+CREATE TRIGGER IF NOT EXISTS did_ticket_ai AFTER INSERT ON ticket BEGIN
   INSERT INTO did(kind, ticket) VALUES ('ticket', new.id);
   INSERT INTO did(kind, ticket, n, label) SELECT 'gate', new.id, ${nextNumber("new.id")}, new.gate WHERE ${LIVE_GATE};
 END;
-CREATE TRIGGER did_gate_au AFTER UPDATE OF gate ON ticket WHEN ${LIVE_GATE} AND new.gate IS NOT old.gate BEGIN
+CREATE TRIGGER IF NOT EXISTS did_gate_au AFTER UPDATE OF gate ON ticket WHEN ${LIVE_GATE} AND new.gate IS NOT old.gate BEGIN
   INSERT INTO did(kind, ticket, n, label) VALUES ('gate', new.id, ${nextNumber("new.id")}, new.gate);
 END;
-CREATE TRIGGER did_ticket_au AFTER UPDATE OF id ON ticket WHEN new.id IS NOT old.id BEGIN
+CREATE TRIGGER IF NOT EXISTS did_ticket_au AFTER UPDATE OF id ON ticket WHEN new.id IS NOT old.id BEGIN
   UPDATE did SET ticket = new.id WHERE ticket = old.id AND gone_at IS NULL;
 END;
-CREATE TRIGGER did_ticket_ad AFTER DELETE ON ticket BEGIN
+CREATE TRIGGER IF NOT EXISTS did_ticket_ad AFTER DELETE ON ticket BEGIN
   UPDATE did SET gone_at = ${GONE} WHERE ticket = old.id AND gone_at IS NULL;
 END;
-CREATE TRIGGER did_ticket_rev AFTER UPDATE ON ticket BEGIN
+CREATE TRIGGER IF NOT EXISTS did_ticket_rev AFTER UPDATE ON ticket BEGIN
   UPDATE did SET rev = rev + 1 WHERE kind = 'ticket' AND ticket = new.id AND gone_at IS NULL;
 END;
-CREATE TRIGGER did_key_keep AFTER UPDATE OF ticket, n ON did
+CREATE TRIGGER IF NOT EXISTS did_key_keep AFTER UPDATE OF ticket, n ON did
 WHEN old.n IS NOT NULL AND (old.ticket IS NOT new.ticket OR old.n IS NOT new.n) BEGIN
   INSERT OR REPLACE INTO did_key(ticket, n, did) VALUES (old.ticket, old.n, old.id);
 END;`;
@@ -366,12 +366,15 @@ export function nextNumberOf(db: DatabaseSync, ticket: string): number {
 
 function ensureIdentity(db: DatabaseSync): void {
   if (hasColumn(db, "did", "n")) return;
-  const old = all<{ name: string }>(
-    db,
-    "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'did\\_%' ESCAPE '\\'",
-  );
+  const replaced = [
+    ...DID_ROW_TABLES.flatMap((t) => [`did_${t}_ai`, `did_${t}_ad`]),
+    "did_ticket_ai",
+    "did_gate_au",
+    "did_ticket_au",
+    "did_ticket_ad",
+  ];
   transaction(db, () => {
-    for (const t of old) db.exec(`DROP TRIGGER ${t.name}`);
+    for (const name of replaced) db.exec(`DROP TRIGGER IF EXISTS ${name}`);
     db.exec(IDENTITY);
   });
 }
