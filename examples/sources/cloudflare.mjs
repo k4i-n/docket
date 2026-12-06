@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// docket source add cloudflare --every 5m -- node examples/sources/cloudflare.mjs <account id>
+// docket config source add script cloudflare every 5m -- node examples/sources/cloudflare.mjs <account id>
 // Key: a Cloudflare API token with Account > Notifications: Read, stored as sealcall route "cloudflare"
 // or Keychain item docket/cloudflare. Lists notifications Cloudflare sent since the last run.
 import { spawnSync } from "node:child_process";

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// docket source add pagerduty --every 5m -- node examples/sources/pagerduty.mjs
+// docket config source add script pagerduty every 5m -- node examples/sources/pagerduty.mjs
 // Key: a PagerDuty user API token, stored as sealcall route "pagerduty" or Keychain item docket/pagerduty.
 import { spawnSync } from "node:child_process";
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// docket source add incident-io --every 5m -- node examples/sources/incident-io.mjs
+// docket config source add script incident-io every 5m -- node examples/sources/incident-io.mjs
 // Key: an incident.io API key with read access, stored as sealcall route "incident-io" or Keychain item docket/incident-io.
 import { spawnSync } from "node:child_process";
 
