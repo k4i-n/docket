@@ -27,11 +27,22 @@ function firstLine(text: string): string {
   return text.split("\n").find((l) => l.trim() !== "") ?? "";
 }
 
+export function sourceBrief(ctx: Ctx): Result {
+  const sources = sourceList(ctx);
+  const scripts = all<{ name: string }>(ctx.db, "SELECT name FROM script_source ORDER BY name").map((r) => r.name);
+  const on = Object.keys(ctx.config.fetch).filter((k) => ctx.config.fetch[k] === true);
+  const fetched = [...new Set(on.map((k) => (k.startsWith("slack-") ? "slack" : k))), ...scripts];
+  const lines = [
+    `docket fetches itself, do not read: ${fetched.join(", ") || "none"}`,
+    ...section("sources", sources.text === "no sources synced yet" ? [] : sources.text.split("\n"), true),
+  ];
+  return { text: lines.join("\n"), json: { fetched, sources: sources.json } };
+}
+
 export function syncContext(ctx: Ctx): Result {
   const shown = (iso: string) => nowTs(new Date(iso), ctx.config.timezone);
   const ids = dids(ctx.db);
   const dirs = ctx.config.openDirs;
-  const sources = sourceList(ctx);
   const tickets = all<Pick<Ticket, "id" | "title">>(
     ctx.db,
     `SELECT id, title FROM ticket WHERE dir IN (${dirs.map(() => "?").join(", ")}) ORDER BY id`,
@@ -51,9 +62,6 @@ export function syncContext(ctx: Ctx): Result {
     })
     .sort((a, b) => b.open - a.open || b.items.length - a.items.length || a.kind.localeCompare(b.kind));
 
-  const scripts = all<{ name: string }>(ctx.db, "SELECT name FROM script_source ORDER BY name").map((r) => r.name);
-  const on = Object.keys(ctx.config.fetch).filter((k) => ctx.config.fetch[k] === true);
-  const fetched = [...new Set(on.map((k) => (k.startsWith("slack-") ? "slack" : k))), ...scripts];
   const toJudge = all<ItemRow>(
     ctx.db,
     "SELECT * FROM item WHERE state = 'sent' AND closed_at IS NULL ORDER BY first_seen, id",
@@ -75,8 +83,6 @@ export function syncContext(ctx: Ctx): Result {
       firstLine(d.body),
     ].join(" | ");
   const lines = [
-    `docket fetches itself, do not read: ${fetched.join(", ") || "none"}`,
-    ...section("sources", sources.text === "no sources synced yet" ? [] : sources.text.split("\n"), true),
     ...section(
       "tickets",
       tickets.map((t) => `${t.id} ${t.title ?? ""}`),
@@ -108,9 +114,7 @@ export function syncContext(ctx: Ctx): Result {
   return {
     text: lines.join("\n"),
     json: {
-      fetched,
       to_judge: toJudge,
-      sources: sources.json,
       tickets,
       drafts,
       pending,

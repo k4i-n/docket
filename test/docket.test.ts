@@ -811,15 +811,18 @@ describe("sources", () => {
 });
 
 describe("sync", () => {
-  test("sources lists what a sync needs to judge the delta, in fixed sections", async () => {
+  test("sync lists what a sync needs to judge the delta, in fixed sections, and sources lists only sources", async () => {
     await imported();
     stdin = "Can we cap exports at 10 a minute?";
     await ok("draft", "ENG-7", "ask product", "--stdin", "--channel", "#product");
     await ok("done", did("ENG-7/ask product"));
     await ok("wait", "ENG-7", "product", "https://acme.slack.com/archives/C1/p1");
     await ok("source", "slack", "--cursor", "1763011200.0001");
-    const text = await ok("sources");
-    assert.match(text, /^sources:\n {2}slack \| last sync 2026-07-31 14:20 \| cursor 1763011200.0001$/m);
+    const sources = await ok("sources");
+    assert.match(sources, /^sources:\n {2}slack \| last sync 2026-07-31 14:20 \| cursor 1763011200.0001$/m);
+    assert.doesNotMatch(sources, /^(tickets|drafts not sent|waits|unplaced)/m);
+    const text = await ok("sync-context");
+    assert.doesNotMatch(text, /^(docket fetches itself|sources:)/m);
     assert.match(text, /^tickets:\n {2}ENG-42 Sync login sessions across devices\n {2}ENG-7 /m);
     assert.match(text, /^drafts not sent:\n {2}d#\d+ \| ENG-42 \| D24/m);
     assert.match(text, /^sent, wording pending:\n {2}d#\d+ \| ENG-7 \| ask product \| #product \| Can we cap exports/m);
@@ -1422,10 +1425,10 @@ describe("send at", () => {
     assert.match((await docket("draft", "ENG-7", "x", "--stdin", "--send-at", "noon")).err, /send_at takes 30m, 4h/);
     assert.match((await docket("draft", "ENG-7", "x", "--stdin", "--send-at", "25:00")).err, /no time 25:00/);
     assert.match(await ok("later", did("ENG-7/x"), "--for", "tomorrow 08:00"), / · send 8\/1 08:00$/);
-    assert.match(await ok("sources"), /ENG-7 \| x \| - \| send 2026-08-01 08:00 \| text/);
+    assert.match(await ok("sync-context"), /ENG-7 \| x \| - \| send 2026-08-01 08:00 \| text/);
     stdin = "text again";
     await ok("draft", "ENG-7", "x", "--stdin");
-    assert.doesNotMatch(await ok("sources"), /send 2026/);
+    assert.doesNotMatch(await ok("sync-context"), /send 2026/);
   });
 });
 
@@ -1453,7 +1456,7 @@ describe("drafts on items", () => {
     ]);
     assert.match(await draftsOf(), new RegExp(`^${review} \\| review \\| LGTM`, "m"));
     assert.equal(await draftsOf(review), "review | draft");
-    assert.match(await ok("sources"), new RegExp(`${review} \\| review \\| - \\| LGTM`));
+    assert.match(await ok("sync-context"), new RegExp(`${review} \\| review \\| - \\| LGTM`));
 
     await ok("done", did(`${review}/review`));
     assert.equal(await itemsOf("--needs-me"), "no items");
@@ -1506,7 +1509,7 @@ describe("drafts on items", () => {
     stdin = "Approve once the limit is configurable.";
     await ok("draft", "ENG-7", "review", "--stdin", "--item", review);
     assert.equal(await draftsOf("ENG-7"), `review | draft | ${review}`);
-    assert.match(await ok("sources"), new RegExp(`ENG-7 \\| review \\| - \\| for ${review} \\|`));
+    assert.match(await ok("sync-context"), new RegExp(`ENG-7 \\| review \\| - \\| for ${review} \\|`));
     await ok("draft", "ENG-7", "review", "--stdin");
     assert.equal(await draftsOf(review), "review | draft | ENG-7");
 
@@ -1562,7 +1565,7 @@ describe("review drafts", () => {
       "Close, two things.\n\nverdict: request_changes\nsrc/limit.ts:12 Make the limit configurable.\nsrc/limit.test.ts:3 Test the edge.",
     );
     assert.equal(await draftsOf(pr), "review | draft | request_changes, 2 comments");
-    assert.match(await ok("sources"), /\| review \| - \| request_changes \| 2 comments \| Close, two things\./);
+    assert.match(await ok("sync-context"), /\| review \| - \| request_changes \| 2 comments \| Close, two things\./);
 
     stdin = "Close, one thing.";
     await ok("draft", pr, "review", "--stdin");
@@ -1606,7 +1609,7 @@ describe("item questions", () => {
     await ok("item", "put", "--stdin");
     assert.equal(await ok("ask", pr, "Review?"), "d#18 asks: Review?");
     assert.match(await itemsOf("--needs-me"), /\| ask: Review\? \(no answer yet\)$/);
-    assert.match(await ok("sources"), /Retry webhooks .*\| ask: Review\? \(no answer yet\)/);
+    assert.match(await ok("sync-context"), /Retry webhooks .*\| ask: Review\? \(no answer yet\)/);
     assert.equal(await act("item_answer", { key: pr, answer: "yes" }), "d#18 Review? yes");
     assert.match(await itemsOf("--needs-me"), /\| ask: Review\? yes$/);
     assert.match((await human(server, "item_answer", { key: pr, answer: "maybe" })).text, /answer must be yes or no/);
@@ -1628,8 +1631,8 @@ describe("sources for judging", () => {
       '{"source":"slack","kind":"message","url":"https://acme.slack.com/archives/C1/p1763350000000200","title":"#ops ana: on call?","state":"mention","needs_me":true}',
     ].join("\n");
     await ok("item", "put", "--stdin");
-    const brief = await ok("sources");
-    assert.match(brief, /^docket fetches itself, do not read: github, slack\n/);
+    assert.match(await ok("sources"), /^docket fetches itself, do not read: github, slack\n/);
+    const brief = await ok("sync-context");
     assert.match(
       brief,
       /to judge, the user's sent messages:\n {2}d#\d+ \| #web khai: shipped it \| https:\/\/acme\.slack\.com\/archives\/C1\/p1763350000000100\n {4}> shipped it\n {4}> staging is on 1\.4\n/,
@@ -1642,7 +1645,7 @@ describe("sources for judging", () => {
     stdin = "shipped it";
     await ok("draft", "ENG-7", "tell web", "--stdin");
     await ok("done", did("ENG-7/tell web"), "--ref", "https://acme.slack.com/archives/C1/p1763350000000100", "--stdin");
-    assert.match(await ok("sources"), /to judge, the user's sent messages: none/);
+    assert.match(await ok("sync-context"), /to judge, the user's sent messages: none/);
     assert.match(await itemsOf("--all", "--source", "slack"), /shipped it \| sent \| https:\S+ \| closed/);
   });
 });

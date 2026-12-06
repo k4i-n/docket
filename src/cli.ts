@@ -51,6 +51,7 @@ values  text as one argument ("two words"), @path reads a file, - reads stdin, n
 item    item show <key>              any kind
         item find "<words>" [<ticket>]
         item list [--new | --open | --all] [--as <session>]   the plate
+        item list --sync             what a sync judges: tickets, drafts, waits, sent messages, Unplaced
 
 fields  ticket  add id title [state]; set state id title summary owner repo worktree branch
                 priority recurring updated after into
@@ -84,6 +85,7 @@ const OPTIONS = {
   new: { type: "boolean" },
   open: { type: "boolean" },
   all: { type: "boolean" },
+  sync: { type: "boolean" },
   as: { type: "string" },
   port: { type: "string" },
   "lan-host": { type: "string" },
@@ -97,6 +99,7 @@ type Values = {
   new?: boolean;
   open?: boolean;
   all?: boolean;
+  sync?: boolean;
   as?: string;
   port?: string;
   "lan-host"?: string;
@@ -241,6 +244,10 @@ function itemCall(rest: string[], values: Values): Call {
       ...(args[1] === undefined ? {} : { parent: args[1] }),
       ...(values.n === undefined ? {} : { n: count(values.n, "-n") }),
     });
+  }
+  if (verb === "list" && values.sync === true) {
+    if (LEVELS.some((l) => values[l] === true) || values.as !== undefined) fail("item list --sync takes no other flag");
+    return c("sync_context");
   }
   if (verb === "list") {
     const levels = LEVELS.filter((l) => values[l] === true);

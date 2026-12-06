@@ -1154,7 +1154,7 @@ describe("slack", () => {
       await itemsOf("--source", "slack"),
       /slack\/message \| #web · me: Shipped the fix, can you look\? \| sent/,
     );
-    assert.match(await docket("sources"), /can you look\? \| https:\S+\n {4}> Shipped the fix, can you look\?\n/);
+    assert.match(await docket("sync-context"), /can you look\? \| https:\S+\n {4}> Shipped the fix, can you look\?\n/);
     assert.match(await waitsText(dbFile, new Date()), /no open waits/);
     const auth = JSON.parse(calls.find((c) => c[0] === "http")?.[3] ?? "{}");
     assert.equal(auth.Authorization, "Bearer xoxp-1");
