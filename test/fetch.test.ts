@@ -775,7 +775,7 @@ describe("linear", () => {
     const settings = await (await fetch(`${server.url}/settings?part=1`)).text();
     assert.match(
       settings,
-      /<details class="replace-fold" data-key="replace-key-linear">[\s\S]*?security add-generic-password -U -s docket -a linear -w/,
+      /<div class="reveal-body" data-reveal-body="replace-key-linear" hidden>[\s\S]*?security add-generic-password -U -s docket -a linear -w/,
     );
     const auth = JSON.parse(calls.find((c) => c[0] === "http")?.[3] ?? "{}");
     assert.equal(auth.Authorization, "lin_api_x");
@@ -1011,7 +1011,7 @@ describe("linear", () => {
     );
     assert.match(
       settings,
-      /<details class="replace-fold" data-key="setup-key-linear"><summary class="chip-btn">Set up<\/summary>/,
+      /<div class="src-actions"><button type="button" data-reveal="setup-key-linear" aria-expanded="false">Set up<\/button><button type="button" class="" data-act="source-fetch" data-name="linear" disabled>Fetch now/,
     );
     assert.match(settings, /data-act="source-fetch" data-name="linear" disabled>Fetch now/);
     await docket("config", "fetch", '{"github":true,"linear":true}');
@@ -2427,7 +2427,7 @@ describe("script sources", () => {
     );
     assert.match(
       settings,
-      /<label class="src-field">Every<input class="text src-every" data-source="echo" data-field="every" value="1m"/,
+      /<div class="src-actions"><label class="src-field">Every<input class="text src-every" data-source="echo" data-field="every" value="1m"[^>]*><\/label><button[^>]*data-act="source-fetch" data-name="echo">Fetch now/,
     );
     const cursor = (await docket("sources")).match(/echo \| last sync .* \| cursor (\S+)/)?.[1] ?? "";
     await docket("fetch", "echo");

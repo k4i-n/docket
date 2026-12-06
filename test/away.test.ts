@@ -674,7 +674,7 @@ describe("dashboard", () => {
     assert.match(before, /data-act="away-remove"/);
     assert.match(
       before,
-      /<details class="replace-fold"[\s\S]*security add-generic-password -U -s docket -a webhook -w/,
+      /data-reveal="replace-webhook" aria-expanded="false">Replace<\/button><button type="button" class="" data-act="away-remove"[\s\S]*data-reveal-body="replace-webhook" hidden>[\s\S]*security add-generic-password -U -s docket -a webhook -w/,
     );
     const r = await fetch(`${server.url}/api/v1/away/remove`, {
       method: "POST",
@@ -684,7 +684,7 @@ describe("dashboard", () => {
     assert.equal(r.status, 200);
     const after = await webhook();
     assert.match(after, /not stored<\/span>/);
-    assert.doesNotMatch(after, /away-remove|replace-fold/);
+    assert.doesNotMatch(after, /away-remove|data-reveal/);
     assert.match(after, /security add-generic-password -U/);
   });
 });

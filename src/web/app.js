@@ -376,6 +376,9 @@ async function refresh() {
     const html = await r.text();
     const open = new Map([...app.querySelectorAll("details[data-key]")].map((d) => [d.dataset.key, d.open]));
     const folds = new Set([...app.querySelectorAll("li.open[data-fold-key]")].map((li) => li.dataset.foldKey));
+    const revealed = new Set(
+      [...app.querySelectorAll('[data-reveal][aria-expanded="true"]')].map((b) => b.dataset.reveal),
+    );
     const scroll = new Map(
       [...app.querySelectorAll("[data-keep-scroll][data-key]")].map((e) => [e.dataset.key, e.scrollTop]),
     );
@@ -396,6 +399,7 @@ async function refresh() {
     for (const d of app.querySelectorAll("details[data-key]"))
       if (open.has(d.dataset.key)) d.open = open.get(d.dataset.key);
     for (const li of app.querySelectorAll("li[data-fold-key]")) if (folds.has(li.dataset.foldKey)) setFolded(li, true);
+    for (const b of app.querySelectorAll("[data-reveal]")) if (revealed.has(b.dataset.reveal)) setRevealed(b, true);
     for (const e of app.querySelectorAll("[data-keep-scroll][data-key]")) e.scrollTop = scroll.get(e.dataset.key) ?? 0;
     const newSwitch = app.querySelector("[data-search-all]");
     if (newSwitch && everywhere !== undefined) newSwitch.checked = everywhere;
@@ -1023,6 +1027,14 @@ function setFolded(li, open) {
   caret.setAttribute("aria-label", open ? "Show less" : "Show more");
 }
 
+function setRevealed(button, open) {
+  button.setAttribute("aria-expanded", String(open));
+  const body = button
+    .closest(".set-control")
+    ?.querySelector(`[data-reveal-body="${CSS.escape(button.dataset.reveal)}"]`);
+  if (body) body.hidden = !open;
+}
+
 function toggleFolded(li) {
   setFolded(li, !li.classList.contains("open"));
 }
@@ -1110,6 +1122,11 @@ document.addEventListener("click", async (e) => {
   closeMenus(e.target.closest("details.menu"));
   if (!e.target.closest(".search")) hideResults();
   if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+  const revealButton = e.target.closest("[data-reveal]");
+  if (revealButton) {
+    setRevealed(revealButton, revealButton.getAttribute("aria-expanded") !== "true");
+    return;
+  }
   const tab = e.target.closest("a[data-home-tab]");
   if (tab) {
     e.preventDefault();

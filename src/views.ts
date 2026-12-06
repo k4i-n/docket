@@ -212,8 +212,12 @@ function codeBlock(text: string): string {
   return `<div class="md code-block"><pre><code>${esc(text)}</code></pre></div>`;
 }
 
-function fold(key: string, label: string, commands: string[]): string {
-  return `<details class="replace-fold" data-key="${esc(key)}"><summary class="chip-btn">${esc(label)}</summary>${commands.map(codeBlock).join("")}</details>`;
+function revealButton(key: string, label: string): string {
+  return `<button type="button" data-reveal="${esc(key)}" aria-expanded="false">${esc(label)}</button>`;
+}
+
+function revealBody(key: string, commands: string[]): string {
+  return `<div class="reveal-body" data-reveal-body="${esc(key)}" hidden>${commands.map(codeBlock).join("")}</div>`;
 }
 
 function button(
@@ -2191,7 +2195,9 @@ function sourceActions(f: Fetching): string {
   const remove = removable
     ? button("Remove", { act: "source-remove", name: f.name, confirm: `Remove ${sourceLabel(f.name)}?` })
     : "";
-  return `<div class="src-actions">${button("Fetch now", { act: "source-fetch", name: f.name }, { disabled: !f.on })}${remove}</div>`;
+  const fix = fixKey(f);
+  const fixButton = fix === null ? "" : revealButton(fix.key, fix.label);
+  return `<div class="src-actions">${everyField(f)}${fixButton}${button("Fetch now", { act: "source-fetch", name: f.name }, { disabled: !f.on })}${remove}</div>`;
 }
 
 function sourceDetail(f: Fetching): string {
@@ -2201,25 +2207,31 @@ function sourceDetail(f: Fetching): string {
   return f.how === null ? "" : `<span class="src-how">${esc(f.how)}</span>`;
 }
 
-function scriptFields(f: Fetching): string {
+function everyField(f: Fetching): string {
   if (f.argv === null) return "";
   const off = f.on ? "" : " disabled";
-  return `<div class="src-fields"><label class="src-field">Every<input class="text src-every" data-source="${esc(f.name)}" data-field="every" value="${esc(f.every ?? "")}" spellcheck="false"${off}></label></div>`;
+  return `<label class="src-field">Every<input class="text src-every" data-source="${esc(f.name)}" data-field="every" value="${esc(f.every ?? "")}" spellcheck="false"${off}></label>`;
+}
+
+function fixKey(f: Fetching): { key: string; label: string } | null {
+  if (f.fixes.length === 0) return null;
+  if (!f.on) return { key: `setup-key-${f.name}`, label: "Set up" };
+  if (f.ok !== false && f.error === null && f.warning === null)
+    return { key: `replace-key-${f.name}`, label: "Replace" };
+  return null;
 }
 
 function sourceFixes(f: Fetching): string {
   if (f.fixes.length === 0) return "";
-  if (!f.on) return fold(`setup-key-${f.name}`, "Set up", f.fixes);
-  if (f.ok !== false && f.error === null && f.warning === null)
-    return fold(`replace-key-${f.name}`, "Replace", f.fixes);
-  return f.fixes.map(codeBlock).join("");
+  const fix = fixKey(f);
+  return fix === null ? f.fixes.map(codeBlock).join("") : revealBody(fix.key, f.fixes);
 }
 
 function sourceRows(ctx: Ctx, list: Fetching[]): string {
   return list
     .map((f) => {
       const warning = f.warning === null ? "" : `<span class="src-how tone-text-amber">${esc(f.warning)}</span>`;
-      return `<div class="set-row"><span class="set-label">${esc(sourceLabel(f.name))}</span><div class="set-control src-grid">${sourceSwitch(ctx, f)}${fetchStatus(ctx, f)}${sourceActions(f)}${sourceDetail(f)}${warning}${scriptFields(f)}${sourceFixes(f)}</div></div>`;
+      return `<div class="set-row src-row"><span class="set-label">${esc(sourceLabel(f.name))}</span><div class="set-control src-grid">${sourceSwitch(ctx, f)}${fetchStatus(ctx, f)}${sourceActions(f)}${sourceDetail(f)}${warning}${sourceFixes(f)}</div></div>`;
     })
     .join("");
 }
@@ -2274,7 +2286,7 @@ function awayRows(ctx: Ctx, away: AwayView): string {
       "Webhook",
       `<span class="src-state">${esc(stored)}</span>${button("Test", { act: "away-test" })}${
         away.hasUrl === true
-          ? `${button("Remove", { act: "away-remove", confirm: "Remove the webhook URL?" })}${fold("replace-webhook", "Replace", [away.command])}`
+          ? `${revealButton("replace-webhook", "Replace")}${button("Remove", { act: "away-remove", confirm: "Remove the webhook URL?" })}${revealBody("replace-webhook", [away.command])}`
           : codeBlock(away.command)
       }`,
     ) +
