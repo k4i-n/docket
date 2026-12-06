@@ -1147,7 +1147,10 @@ export function itemList(ctx: Ctx, level: Level | null, agent: string | null): R
     at: j.at,
     need_you: j.need,
     first_look: j.first_look === true ? true : null,
-    from_you: (j.from_you ?? []).length === 0 ? null : (j.from_you ?? []).map((e) => `${e.ticket_id ?? "-"} ${e.text}`),
+    from_you:
+      (j.from_you ?? []).length === 0
+        ? null
+        : (j.from_you ?? []).map((e) => (e.ticket_id === null ? e.text : `${e.ticket_id} ${e.text}`)),
     groups:
       j.groups === undefined ? null : j.groups.map((g) => ({ group: g.key, label: g.label, items: g.rows.map(row) })),
     items: j.rows === undefined ? null : j.rows.map(row),
