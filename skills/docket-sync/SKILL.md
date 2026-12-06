@@ -9,7 +9,9 @@ docket fetches GitHub, Linear, Slack and script sources by itself every few minu
 
 ## 1. Context
 
-Run `docket config source list`. Its first line names the sources docket fetches itself: never read those. It also lists each source's cursor, open tickets, unsent drafts, drafts sent with wording pending, open waits, "to judge" (the engineer's own sent messages docket fetched) and Unplaced: items that need the engineer and that no ticket id, thread or `recurring` rule placed, open ones first, then those handled within the horizon, each with why (the same set as the dashboard's Unplaced tab and `docket item list --all`).
+Run `docket item list --sync`. It lists open tickets, unsent drafts, drafts sent with wording pending, open waits, "to judge" (the engineer's own sent messages docket fetched) and Unplaced: items that need the engineer and that no ticket id, thread or `recurring` rule placed, open ones first, then those handled within the horizon, each with why (the same set as the dashboard's Unplaced tab and `docket item list --all`).
+
+Step 4 needs `docket config source list`: its first line names the sources docket fetches itself (never read those), then each source's cursor.
 
 ## 2. Judge the sent messages
 

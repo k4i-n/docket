@@ -23,7 +23,7 @@ import * as scripts from "./scripts.ts";
 import { workspacesByTeam } from "./slackteam.ts";
 import * as sources from "./sources.ts";
 import * as steps from "./steps.ts";
-import { syncContext } from "./sync.ts";
+import { sourceBrief, syncContext } from "./sync.ts";
 import { cut, DocketError, githubRef, nowIso, nowTs } from "./util.ts";
 import * as waits from "./waits.ts";
 import { addWorkspace, removeWorkspace } from "./workspaces.ts";
@@ -661,6 +661,12 @@ export const ROUTES: Route[] = [
     name: "sources",
     method: "GET",
     path: "/sources",
+    run: (ctx) => sourceBrief(ctx),
+  },
+  {
+    name: "sync_context",
+    method: "GET",
+    path: "/sync/context",
     run: (ctx) => syncContext(ctx),
   },
   {

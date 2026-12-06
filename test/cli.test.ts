@@ -194,6 +194,8 @@ describe("item", () => {
     assert.match(await refused("item", "find", "a", "b", "c"), /quote the words/);
     assert.match(await ok("item", "list", "--all"), /group: todo/);
     assert.match(await refused("item", "list", "--new", "--all"), /one of --new, --open, --all/);
+    assert.match(await ok("item", "list", "--sync"), /^tickets:\n {2}ENG-1 /m);
+    assert.match(await refused("item", "list", "--sync", "--all"), /--sync takes no other flag/);
   });
 });
 
@@ -210,7 +212,9 @@ describe("config", () => {
   test("script and slack sources are added, set, listed and removed", async () => {
     await ok("config", "source", "add", "script", "echo", "every", "5m", "--", "node", "x.mjs");
     await ok("config", "source", "set", "echo", "every", "10m", "on", "false");
-    assert.match(await ok("config", "source", "list"), /echo/);
+    const sources = await ok("config", "source", "list");
+    assert.match(sources, /echo/);
+    assert.doesNotMatch(sources, /^tickets:/m);
     await ok("config", "source", "add", "slack", "acme");
     assert.match(await ok("config", "show"), /acme/);
     await ok("config", "source", "remove", "slack-acme");
