@@ -396,7 +396,7 @@ describe("serve", () => {
     assert.match(closed, /data-act="item-reopen"/);
     assert.match(
       page,
-      /<section class="timeline">[\s\S]*?data-fold="Log"[\s\S]*?<ul class="rows events" data-keep-scroll data-key="timeline-ENG-7">/,
+      /<section class="timeline">[\s\S]*?data-fold="Log"[\s\S]*?<ul class="rows events">/,
     );
     assert.doesNotMatch(page, /data-key="timeline-(work|all)"|data-tabs="(waits|items|timeline)"/);
   });

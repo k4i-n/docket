@@ -2142,7 +2142,7 @@ export function ticketPane(ctx: Ctx, id: string): string {
   const log =
     events.length === 0
       ? empty()
-      : `<ul class="rows events" data-keep-scroll data-key="timeline-${esc(t.id)}">${events.map((e) => eventRow(ctx, e, false)).join("")}</ul>`;
+      : `<ul class="rows events">${events.map((e) => eventRow(ctx, e, false)).join("")}</ul>`;
   return `<article class="tpane" data-ticket="${esc(t.id)}">${head}${state}${stepsBlock}${itemsBlock}${notesBlock}${answersBlock}${filesBlock}${section("Log", null, log, "timeline")}</article>`;
 }
 

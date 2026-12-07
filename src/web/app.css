@@ -1154,7 +1154,7 @@ button.busy::after {
   overflow: auto;
 }
 .timeline .events {
-  max-height: 60vh;
+  overflow: visible;
 }
 .event {
   display: flex;
