@@ -1307,6 +1307,25 @@ describe("serve", () => {
     assert.match(ticket, /<span class="t-progress big"><span class="bar"><span style="width:50%">/);
   });
 
+  test("a done ticket's progress is complete, with or without steps", async () => {
+    await docket(["step", "add", "ENG-42", "write the migration"]);
+    await docket(["step", "add", "ENG-42", "ship it"]);
+    await docket(["done", did("ENG-42#1")]);
+    await docket(["set", "ENG-42", "dir", "done"]);
+    await docket(["set", "ENG-7", "dir", "done"]);
+    const html = await (await fetch(`${server.url}/?tab=tickets&part=1`)).text();
+    assert.match(
+      html,
+      /data-key="t-ENG-42"[\s\S]*?<span class="t-progress complete"><svg class="ring complete"[\s\S]*?<span class="pct">100%<\/span><span class="chip tone-grey steps-n">1\/2<\/span>/,
+    );
+    assert.match(
+      html,
+      /data-key="t-ENG-7"[\s\S]*?<span class="t-progress complete"><svg class="ring complete"[\s\S]*?<span class="pct">100%<\/span><\/span>/,
+    );
+    const ticket = await (await fetch(`${server.url}/t/ENG-42?part=1`)).text();
+    assert.match(ticket, /<span class="t-progress big complete"><span class="bar"><span style="width:100%">/);
+  });
+
   test("retired dashboard keys are refused and say why", async () => {
     for (const [key, value, why] of [
       ["layout", '{"top":["overview"],"left":["activity"],"right":[]}', "the dashboard layout is fixed"],

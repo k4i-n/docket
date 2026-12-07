@@ -870,14 +870,12 @@ function needCounts(list: Need[]): Map<string, Need[]> {
   return byTicket;
 }
 
-function progressView(done: number, total: number, big: boolean): string {
-  const pct = percent(done, total);
-  const complete = total > 0 && done === total;
+function progressView(done: number, total: number, big: boolean, closed = false): string {
+  const pct = closed ? 100 : percent(done, total);
+  const complete = closed || (total > 0 && done === total);
   const graphic = big ? bar(pct) : ring(pct, 20, 3.5, complete);
-  const text =
-    total === 0
-      ? `<span class="frac">–</span>`
-      : `<span class="pct">${pct}%</span><span class="chip tone-grey steps-n">${done}/${total}</span>`;
+  const steps = total === 0 ? "" : `<span class="chip tone-grey steps-n">${done}/${total}</span>`;
+  const text = total === 0 && !closed ? `<span class="frac">–</span>` : `<span class="pct">${pct}%</span>${steps}`;
   return `<span class="t-progress${big ? " big" : ""}${complete ? " complete" : ""}">${graphic}<span class="p-text">${text}</span></span>`;
 }
 
@@ -974,7 +972,7 @@ ${recurringMeta(ctx, t, open)}
     : ` draggable="true" data-dir="${esc(t.dir ?? "")}"${place === undefined ? "" : ` data-place="${place}"`}`;
   return `<li class="ticket${done ? " is-closed" : ""}" data-key="t-${esc(t.id)}" data-id="${esc(t.id)}" data-href="/t/${encodeURIComponent(t.id)}" data-open="${esc(homeHref("tickets", { ticket: t.id }))}"${drag}>
 <div class="t-top">${priorityMark(t.tracker_priority)}${ticketLink(t.id)}<span class="t-title">${line(ctx, t.title ?? "")}</span>${needPill(needing)}</div>
-<div class="t-meta">${progressView(p.done, p.total, false)}<span class="t-next">${line(ctx, next || "–", 160)}</span><span class="chips">${chips}</span></div>
+<div class="t-meta">${progressView(p.done, p.total, false, done)}<span class="t-next">${line(ctx, next || "–", 160)}</span><span class="chips">${chips}</span></div>
 </li>`;
 }
 
@@ -2005,7 +2003,7 @@ export function ticketPane(ctx: Ctx, id: string): string {
   const stepList =
     steps.length === 0
       ? empty()
-      : `${progressView(p.done, p.total, true)}<ol class="rows steps">${steps
+      : `${progressView(p.done, p.total, true, t.dir === "done")}<ol class="rows steps">${steps
           .map((s) => stepRow(ctx, t.id, s, place.at.get(s.n)))
           .join("")}${openRows(openSteps)}</ol>`;
   const stepsBlock =
