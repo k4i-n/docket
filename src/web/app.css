@@ -2462,7 +2462,7 @@ kbd {
   flex-direction: column;
   gap: 4px;
   width: min(480px, calc(100vw - 32px));
-  padding: 8px 40px 8px 8px;
+  padding: 8px 34px 8px 8px;
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -2509,20 +2509,20 @@ kbd {
 }
 .news-close {
   position: absolute;
-  top: 8px;
-  right: 8px;
-  width: 28px;
-  height: 28px;
+  top: 6px;
+  right: 6px;
+  width: 22px;
+  min-width: 0;
+  height: 22px;
+  padding: 0;
   border: 0;
-  border-radius: 6px;
   background: none;
   color: var(--muted);
-  font-size: 20px;
+  font-size: 18px;
   line-height: 1;
-  cursor: pointer;
 }
-.news-close:hover {
-  background: var(--sunk);
+.news-close:hover:not(:disabled) {
+  background: none;
   color: var(--text);
 }
 
