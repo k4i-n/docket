@@ -1,6 +1,6 @@
 {
   "name": "docket",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "description": "Session hooks that show what is new on the plate and keep work recorded, and skills that sync an engineer's GitHub, Slack, tracker and mail into the local docket record through the docket CLI",
   "author": {
     "name": "k4i-n"
