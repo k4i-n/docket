@@ -181,7 +181,7 @@ function sourceTrouble(ctx: Ctx): string[] {
   return rows
     .filter((s) => on.has(s.name))
     .flatMap((s) => {
-      if (s.last_error !== null) return [`source ${s.name} failing: ${cut(s.last_error, 80)}`];
+      if (s.last_error !== null) return [];
       if (Date.parse(s.last_sync) < stale) return [`source ${s.name} stale since ${shown(ctx, s.last_sync)}`];
       return [];
     });
