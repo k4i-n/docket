@@ -652,7 +652,10 @@ describe("github", () => {
       settings,
       /gh is not installed[\s\S]*?<div class="md code-block"><pre><code>brew install gh<\/code><\/pre><\/div>/,
     );
-    assert.match(settings, /<span class="src-status tone-red" title="gh is not installed"><span class="dot"><\/span><span class="src-text">gh is not installed<\/span><\/span>/);
+    assert.match(
+      settings,
+      /<span class="src-status tone-red" title="gh is not installed"><span class="dot"><\/span><span class="src-text">gh is not installed<\/span><\/span>/,
+    );
   });
 
   test("the timer fetches only sources that are on, once their interval passed", async () => {
