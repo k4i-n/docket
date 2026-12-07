@@ -1273,7 +1273,7 @@ describe("serve", () => {
     assert.match(log, /<li class="event" data-key="ev-\d+" data-open="\/\?tab=tickets&amp;t=ENG-7">/);
   });
 
-  test("the Log opens with the performance chart: the cleared share boxed with the totals, a bar and a point per day", async () => {
+  test("the Log opens with the performance chart: the cleared share boxed with the totals, a bar and a point per day with work", async () => {
     await docket(["step", "add", "ENG-42", "write the migration"]);
     await docket(["done", did("ENG-42#1")]);
     const html = await (await fetch(`${server.url}/?part=1`)).text();
@@ -1288,7 +1288,7 @@ describe("serve", () => {
       /<div class="combo">[\s\S]*?<span class="combo-xl">today<\/span><\/div><\/div><\/div><div class="log-head">/,
     );
     const tips = [...log.matchAll(/<span class="tip-head">([^<]+)<\/span>([\s\S]*?)<\/span><\/span><\/span>/g)];
-    assert.ok(tips.length >= 1 && tips.length <= 7);
+    assert.equal(tips.length, 1);
     assert.match(tips.at(-1)?.[2] ?? "", /<span>Steps<\/span><b class="tip-n">1<\/b>/);
     assert.equal((await setConfigKey("horizon", '"month"')).status, 200);
     assert.equal((await setConfigKey("horizon", '"7d"')).status, 400);

@@ -8,7 +8,7 @@ import * as commands from "../src/commands.ts";
 import { loadConfig } from "../src/config.ts";
 import { openDb } from "../src/db.ts";
 import * as items from "../src/items.ts";
-import { cleared, firstHandled, handled, throughput } from "../src/overview.ts";
+import { cleared, type Day, firstHandled, handled, throughput, worked } from "../src/overview.ts";
 
 let dir = "";
 let db: DatabaseSync;
@@ -84,5 +84,26 @@ describe("throughput", () => {
     assert.equal(t.start, 0);
     assert.equal(cleared(t), 50);
     assert.equal(cleared({ days: [], start: 0 }), null);
+  });
+});
+
+describe("worked", () => {
+  const day = (out: number, counts: Record<string, number> = {}, arrived = 0): Day => ({
+    day: "2026-12-05",
+    label: "Sat",
+    in: arrived,
+    out,
+    open: 0,
+    counts,
+  });
+
+  test("keeps days that handled something and today, and leaves out days with arrivals only", () => {
+    assert.deepEqual(worked([day(2), day(0, {}, 3), day(0, { "Steps done": 1 }), day(0, { Sent: 0 }), day(0)]), [
+      true,
+      false,
+      true,
+      false,
+      true,
+    ]);
   });
 });

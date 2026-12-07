@@ -99,6 +99,10 @@ export function throughput(ctx: Ctx, first: string, last: string): { days: Day[]
   return { days: b.rows, start: openAt(rows, startOfDayIso(first, tz)) };
 }
 
+export function worked(days: Day[]): boolean[] {
+  return days.map((d, i) => i === days.length - 1 || d.out > 0 || Object.values(d.counts).some((n) => n > 0));
+}
+
 export function cleared(t: { days: Day[]; start: number }): number | null {
   const came = t.start + t.days.reduce((n, d) => n + d.in, 0);
   const out = t.days.reduce((n, d) => n + d.out, 0);

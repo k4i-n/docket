@@ -37,7 +37,7 @@ import { span } from "./horizon.ts";
 import { type IntervalKey, intervalText, KEEP_RANGE, ladder, minutes } from "./intervals.ts";
 import { folds, itemDid, KIND_NAME, queued, replies, unplacedItems, unplacedWhy } from "./items.ts";
 import { esc, renderLine, renderMarkdown } from "./markdown.ts";
-import { cleared, firstHandled, HANDLED, throughput } from "./overview.ts";
+import { cleared, firstHandled, HANDLED, throughput, worked } from "./overview.ts";
 import type { Phone } from "./phones.ts";
 import { pins } from "./pins.ts";
 import { buildPlate, NEED_GROUPS, nextUp, GROUPS as PLATE_GROUPS, type PlateRow } from "./plate.ts";
@@ -1830,6 +1830,8 @@ function performancePanel(ctx: Ctx): string {
     const bars = HANDLED.map((k) => ({ tone: k.tone, n: d.counts[k.key] ?? 0 }));
     return { label: d.label, rate: pct, bars, tip };
   });
+  const keep = worked(t.days);
+  const points = shown.filter((_, i) => keep[i]);
   const sum = (f: (d: (typeof t.days)[number]) => number) => t.days.reduce((n, d) => n + f(d), 0);
   const work = sum((d) => Object.values(d.counts).reduce((n, v) => n + v, 0));
   const hero = `<div class="hero-row"><span class="hero">${rate === null ? "–" : `${rate}%`}</span><span class="hero-sub">cleared</span></div>`;
@@ -1840,7 +1842,7 @@ function performancePanel(ctx: Ctx): string {
     "Handled",
     sum((d) => d.out),
   )}${stat("Open now", t.days.at(-1)?.open ?? t.start)}${stat("Open at start", t.start)}${stat("Work done", work)}</div>`;
-  return `<div class="perf"><div class="perf-head">${hero}${stats}${rangeControl(ctx.config)}</div>${combo(shown, "accent")}</div>`;
+  return `<div class="perf"><div class="perf-head">${hero}${stats}${rangeControl(ctx.config)}</div>${combo(points, "accent")}</div>`;
 }
 
 export function indexBody(ctx: Ctx, live: Live, home: Home, settings: () => string = () => ""): string {
