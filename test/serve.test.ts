@@ -326,6 +326,29 @@ describe("serve", () => {
     assert.ok(card.indexOf(">pr 402<") < card.indexOf(">pr 401<"));
   });
 
+  test("a handled PR that is still open stays in its PRs lane and on its ticket, dimmed and not needing you", async () => {
+    const url = "https://github.com/acme/web/pull/551";
+    await docket(
+      ["item", "put", "--stdin"],
+      JSON.stringify({ source: "github", kind: "pr", url, title: "pr 551", state: "approved", needs_me: true }),
+    );
+    await docket(["attach", url, "ENG-7"]);
+    await docket(["done", `item ${url}`]);
+    const card = listBody(await (await fetch(`${server.url}/?tab=prs&part=1`)).text());
+    const ship = card.split('data-group="').find((c) => c.startsWith('prs:Ship"')) ?? "";
+    assert.match(ship, /<li[^>]* class="need tone-green is-dim is-done"[^>]*>[\s\S]*?>pr 551</);
+    assert.doesNotMatch(listBody(await (await fetch(`${server.url}/?part=1`)).text()), />pr 551</);
+    const page = await (await fetch(`${server.url}/t/ENG-7?part=1`)).text();
+    const items = /<section class="items-sec">[\s\S]*?<\/section>/.exec(page)?.[0] ?? "";
+    const [open = ""] = items.split('<details class="handled"');
+    assert.match(open, /class="need tone-green is-dim is-done"[^>]*>[\s\S]*?>pr 551</);
+    await docket(
+      ["item", "put", "--stdin"],
+      JSON.stringify({ source: "github", kind: "pr", url, title: "pr 551", state: "merged" }),
+    );
+    assert.doesNotMatch(listBody(await (await fetch(`${server.url}/?tab=prs&part=1`)).text()), />pr 551</);
+  });
+
   test("a ticket page opens Steps on what is still open and folds handled items and waits", async () => {
     await docket(["step", "add", "ENG-7", "measure"]);
     await docket(["step", "add", "ENG-7", "fix"]);
@@ -336,7 +359,7 @@ describe("serve", () => {
     await docket(
       ["item", "put", "--stdin"],
       ["https://github.com/acme/web/pull/71", "https://github.com/acme/web/pull/72"]
-        .map((url) => JSON.stringify({ source: "github", kind: "pr", url, title: url.slice(-2), state: "open" }))
+        .map((url) => JSON.stringify({ source: "github", kind: "issue", url, title: url.slice(-2), state: "open" }))
         .join("\n"),
     );
     for (const ref of ["https://github.com/acme/web/pull/71", "https://github.com/acme/web/pull/72"])

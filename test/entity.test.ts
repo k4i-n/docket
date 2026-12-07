@@ -272,6 +272,33 @@ describe("add", () => {
     assert.equal(placed.parent, "ENG-1");
     assert.equal(call(ctx, "link", "show", { key: "acme/web#7" }).key, "ENG-1#4");
   });
+
+  test("a handled PR stays open until GitHub merges or closes it", () => {
+    const ctx = setup();
+    ticketWithSteps(ctx);
+    const pr = (state: string) =>
+      JSON.stringify({
+        source: "github",
+        kind: "pr",
+        ref: "acme/web#8",
+        url: "https://github.com/acme/web/pull/8",
+        title: "Ship",
+        state,
+      });
+    call(ctx, "link", "add", {}, pr("approved"));
+    call(ctx, "link", "set", { key: "acme/web#8", fields: { parent: "ENG-1", state: "done" } });
+    const open = () => (call(ctx, "link", "list", { parent: "ENG-1" }).items as Data[]).map((i) => [i.key, i.state]);
+    assert.deepEqual(open(), [["ENG-1#4", "handled"]]);
+    assert.deepEqual(
+      (call(ctx, "link", "list", { parent: "ENG-1", fields: { state: "handled" } }).items as Data[]).length,
+      1,
+    );
+    assert.equal(call(ctx, "link", "set", { key: "ENG-1#4", fields: { state: "done" } }).state, "handled");
+    assert.equal(call(ctx, "link", "set", { key: "ENG-1#4", fields: { state: "open" } }).state, "open");
+    call(ctx, "link", "set", { key: "ENG-1#4", fields: { state: "handled" } });
+    call(ctx, "link", "add", {}, pr("merged"));
+    assert.deepEqual(open(), []);
+  });
 });
 
 describe("remove", () => {

@@ -25,6 +25,7 @@ import {
   itemFinished,
   type NoteRow,
   one,
+  prOpen,
   type SourceRow,
   type StepRow,
   type Ticket,
@@ -1720,10 +1721,12 @@ function inboxTab(ctx: Ctx, rows: Need[], failed: number): string {
   return `${inboxStack(ctx, failed)}<ul class="rows needs-list plate-list">${rows.map((n) => listRow(ctx, "inbox", n, pinned.has(n.key))).join("")}</ul>`;
 }
 
-function prRows(list: Need[]): Need[] {
+function prRows(ctx: Ctx): Need[] {
   const verbs = new Set(PR_LANES.flatMap((l) => l.verbs));
-  return list
-    .filter((n) => n.dim === null && verbs.has(n.verb))
+  return all<ItemRow>(ctx.db, "SELECT * FROM item WHERE kind = 'pr' AND ignored IS NULL")
+    .filter(prOpen)
+    .map((i) => itemNeed(ctx, i))
+    .filter((n) => verbs.has(n.verb))
     .toSorted((a, b) => b.since.localeCompare(a.since) || b.key.localeCompare(a.key));
 }
 
@@ -1855,7 +1858,7 @@ export function indexBody(ctx: Ctx, live: Live, home: Home, settings: () => stri
   const rows = [...failures, ...attention(ctx, list)];
   const needing = needCounts(list);
   const recurring = tickets.filter((t) => t.recurring === 1);
-  const prs = prRows(list);
+  const prs = prRows(ctx);
   const unplaced = unplacedItems(ctx);
   const tab = HOME_TABS.some((t) => t.name === home.tab) ? home.tab : "inbox";
   const item = home.item === null ? null : (one<ItemRow>(ctx.db, "SELECT * FROM item WHERE id = ?", home.item) ?? null);
@@ -2016,7 +2019,7 @@ export function ticketPane(ctx: Ctx, id: string): string {
   const answered = new Set(items.flatMap((i) => [i.ref, i.url].filter((r) => r !== null)));
   const loose = drafts.filter((d) => d.item === null || !answered.has(d.item));
   const live = pinnedFirst(pinned, [
-    ...items.filter((i) => !itemFinished(i)).map((i) => itemNeed(ctx, i)),
+    ...items.filter((i) => !itemFinished(i) || prOpen(i)).map((i) => itemNeed(ctx, i)),
     ...waits.filter((w) => w.closed_at === null).map((w) => waitNeed(ctx, w)),
   ]);
   const openRowsHtml = [
@@ -2025,7 +2028,7 @@ export function ticketPane(ctx: Ctx, id: string): string {
   ];
   const doneRowsHtml = [
     ...items
-      .filter((i) => itemFinished(i))
+      .filter((i) => itemFinished(i) && !prOpen(i))
       .map((i) => ({
         at: i.closed_at ?? i.changed_at,
         html: needRow(ctx, { ...itemNeed(ctx, i), ticket: null }, false),

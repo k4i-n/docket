@@ -12,6 +12,7 @@ import {
   itemFinished,
   one,
   PRIORITIES,
+  prOpen,
   type StepRow,
   type Ticket,
   transaction,
@@ -160,7 +161,7 @@ const SPECS: Record<Kind, Spec> = {
   file: { verbs: ["list", "show"], states: ["present", "gone"], add: {}, set: {}, required: [] },
   link: {
     verbs: ["list", "show", "add", "set"],
-    states: ["open", "later", "done", "dropped"],
+    states: ["open", "later", "handled", "done", "dropped"],
     add: {},
     set: { state: "text", parent: "key", question: "text", until: "duration" },
     required: [],
@@ -316,6 +317,7 @@ function draftState(d: DraftRow): string {
 
 function linkState(ctx: Ctx, i: ItemRow): string {
   if (i.ignored !== null) return "dropped";
+  if (i.closed_at !== null && prOpen(i)) return "handled";
   if (itemFinished(i)) return "done";
   return i.snoozed_until !== null && i.snoozed_until > nowIso(ctx.now) ? "later" : "open";
 }
@@ -1034,8 +1036,9 @@ function setLink(ctx: Ctx, d: DidRow, fields: Values): DidRow {
     else items.attach(ctx, key, liveTicket(ctx, parent));
   }
   if (has(fields, "question")) items.ask(ctx, key, text(fields, "question") ?? "");
-  const state = text(fields, "state");
-  const now = linkState(ctx, i);
+  const handled = (s: string | null) => (s === "handled" ? "done" : s);
+  const state = handled(text(fields, "state"));
+  const now = handled(linkState(ctx, i));
   if (state !== null && state !== now && now !== "open") {
     if (now === "dropped") items.unignore(ctx, key);
     else items.reopen(ctx, key);

@@ -130,6 +130,10 @@ export function itemFinished(i: ItemRow): boolean {
   return i.needs_me === 0 && ASKING_KINDS.includes(i.kind);
 }
 
+export function prOpen(i: ItemRow): boolean {
+  return i.kind === "pr" && i.ignored === null && !FINISHED_STATES.includes(i.state ?? "");
+}
+
 export type WaitRow = {
   id: number;
   ticket_id: string;
