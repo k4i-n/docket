@@ -33,8 +33,16 @@ export type Io = {
 
 export const HELP = `docket <kind> <verb> [key | parent] [field value]... [--json]
 
+ask     what needs me now        item list
+        where a ticket stands    ticket show FR-9
+        what is next on it       step list FR-9
+        one row in full          item show FR-9#15
+        what happened lately     log list FR-9 [--since 7d]
+        where something is       item find "<words>" [FR-9]
+        done and dropped rows    <kind> list FR-9 --all
+
 kinds   ticket step gate wait draft note file link log
-verbs   list [<parent>] [field value]... [-n 50] [--offset 0]
+verbs   list [<parent>] [field value]... [-n 50] [--offset 0] [--all]   open rows, one line each
         show <key>
         add [<parent>] field value...
         set <key> field value... [rev <n>]
@@ -53,6 +61,8 @@ item    item show <key>              any kind
         item list [--new | --open | --all] [--as <session>]   the plate
         item list --sync             what a sync judges: tickets, drafts, waits, sent messages, Unplaced
 
+output  lists one line per row; --full every row and field as YAML; --json JSON
+
 fields  ticket  add id title [state]; set state id title summary owner repo worktree branch
                 priority recurring updated after into
         step    add title [after <n>] [date] [description]; set state title after date description evidence
@@ -65,7 +75,7 @@ fields  ticket  add id title [state]; set state id title summary owner repo work
         note    add title text; set title text
         file    list and show only
         link    add - (JSON lines on stdin); set state parent question until; states open later done dropped
-        log     list <ticket> | list date <day> [kind <kind>]; add <ticket> text [kind ref question]
+        log     list <ticket> | list date <day> | list --since 7d [kind <kind>]; add <ticket> text [kind ref question]
 
 setup   config show [key] | config set <key> <json>
         config source list | add slack <workspace> | add script <name> every <5m> -- <program> [args]
@@ -85,6 +95,8 @@ const OPTIONS = {
   new: { type: "boolean" },
   open: { type: "boolean" },
   all: { type: "boolean" },
+  full: { type: "boolean" },
+  since: { type: "string" },
   sync: { type: "boolean" },
   as: { type: "string" },
   port: { type: "string" },
@@ -99,6 +111,8 @@ type Values = {
   new?: boolean;
   open?: boolean;
   all?: boolean;
+  full?: boolean;
+  since?: string;
   sync?: boolean;
   as?: string;
   port?: string;
@@ -214,7 +228,10 @@ function entityCall(kind: string, rest: string[], values: Values, io: Io): Call 
   const page = {
     ...(values.n === undefined ? {} : { n: count(values.n, "-n") }),
     ...(values.offset === undefined ? {} : { offset: count(values.offset, "--offset") }),
+    ...(values.all === true ? { all: true } : {}),
+    ...(values.since === undefined ? {} : { since: values.since }),
   };
+  const full = values.full === true ? { full: true } : {};
   if (kind === "link" && verb === "add") {
     if (args.length !== 1 || args[0] !== "-") fail("docket link add - with one JSON object per line on stdin");
     return c("entity", { kind, verb, stdin: io.readStdin() });
@@ -222,18 +239,19 @@ function entityCall(kind: string, rest: string[], values: Values, io: Io): Call 
   if (verb === "list" || verb === "add") {
     const parent = args.length % 2 === 1 ? (args[0] as string) : null;
     const fields = pairs(parent === null ? args : args.slice(1), io, verb === "list");
-    return c("entity", { kind, verb, ...(parent === null ? {} : { parent }), fields, ...page });
+    return c("entity", { kind, verb, ...(parent === null ? {} : { parent }), fields, ...page, ...full });
   }
   const [key, ...fieldArgs] = args;
   if (key === undefined) fail(`docket ${kind} ${verb} <key>: a key is FR-9, FR-9#15, a link or d#2440`);
-  return c("entity", { kind, verb, key, fields: pairs(fieldArgs, io, false) });
+  return c("entity", { kind, verb, key, fields: pairs(fieldArgs, io, false), ...full });
 }
 
 function itemCall(rest: string[], values: Values): Call {
   const [verb, ...args] = rest;
+  const full = values.full === true ? { full: true } : {};
   if (verb === "show") {
     if (args.length !== 1) fail("docket item show <key>");
-    return c("entity", { kind: "item", verb, key: args[0] as string });
+    return c("entity", { kind: "item", verb, key: args[0] as string, ...full });
   }
   if (verb === "find") {
     if (args.length < 1 || args.length > 2) fail('docket item find "<words>" [<ticket>]: quote the words');
@@ -243,11 +261,12 @@ function itemCall(rest: string[], values: Values): Call {
       words: args[0] as string,
       ...(args[1] === undefined ? {} : { parent: args[1] }),
       ...(values.n === undefined ? {} : { n: count(values.n, "-n") }),
+      ...full,
     });
   }
   if (verb === "list" && values.sync === true) {
-    if (LEVELS.some((l) => values[l] === true) || values.as !== undefined) fail("item list --sync takes no other flag");
-    return c("sync_context");
+    if (LEVELS.some((l) => values[l] === true) || values.as !== undefined) fail("item list --sync takes only --full");
+    return c("sync_context", full);
   }
   if (verb === "list") {
     const levels = LEVELS.filter((l) => values[l] === true);
@@ -257,6 +276,7 @@ function itemCall(rest: string[], values: Values): Call {
       verb,
       ...(levels[0] === undefined ? {} : { level: levels[0] }),
       ...(values.as === undefined ? {} : { agent: values.as }),
+      ...full,
     });
   }
   return refuseOld("item", rest);

@@ -113,8 +113,10 @@ describe("entities", () => {
     );
     const both = await data("step", "list", "ENG-1", "state", "open", "state", "done");
     assert.equal(both.total, 2);
-    const page = await data("step", "list", "ENG-1", "-n", "1");
-    assert.equal(page.try, "docket step list ENG-1 -n 1 --offset 1");
+    const page = await data("step", "list", "ENG-1", "-n", "1", "--all");
+    assert.equal(page.try, "docket step list ENG-1 -n 1 --offset 1 --all");
+    assert.match(await ok("step", "list", "ENG-1"), /^d#\d+ {2}ENG-1#2 {2}open {2}write the migration\n\+1 closed/);
+    assert.match(await ok("step", "list", "ENG-1", "--full"), /^items:\n- did: d#/);
     assert.equal(((await data("ticket", "list")).items as unknown[]).length, 1);
   });
 
@@ -192,10 +194,12 @@ describe("item", () => {
     );
     assert.equal(((await data("item", "find", "migration", "ENG-1")).items as unknown[]).length, 1);
     assert.match(await refused("item", "find", "a", "b", "c"), /quote the words/);
-    assert.match(await ok("item", "list", "--all"), /group: todo/);
+    assert.match(await ok("item", "list", "--all"), /^To do:\n- d#\d+ {2}ENG-1#1 /m);
+    assert.match(await ok("item", "list", "--all", "--full"), /group: todo/);
     assert.match(await refused("item", "list", "--new", "--all"), /one of --new, --open, --all/);
     assert.match(await ok("item", "list", "--sync"), /^tickets:\n {2}ENG-1 /m);
-    assert.match(await refused("item", "list", "--sync", "--all"), /--sync takes no other flag/);
+    assert.match(await refused("item", "list", "--sync", "--all"), /--sync takes only --full/);
+    assert.match(await ok("item", "list", "--sync", "--full"), /^tickets:/);
   });
 });
 

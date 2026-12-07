@@ -105,9 +105,31 @@ describe("show", () => {
       (t.notes as Data[]).map((s) => s.title),
       ["plan"],
     );
-    assert.deepEqual(t.closed, ["1 steps (docket step list ENG-1)"]);
+    assert.deepEqual(t.closed, ["1 steps (docket step list ENG-1 --all)"]);
     assert.equal((t.log as Data[])[0]?.text, "read it all");
     assert.equal(t.state, "todo");
+    const full = call(ctx, "ticket", "show", { key: "ENG-1", full: true });
+    assert.deepEqual(
+      (full.steps as Data[]).map((s) => [s.key, s.state]),
+      [
+        ["ENG-1#1", "done"],
+        ["ENG-1#3", "open"],
+      ],
+    );
+    assert.equal(full.closed, null);
+  });
+
+  test("a ticket's text gives one line per child and per log line", () => {
+    const ctx = setup();
+    ticketWithSteps(ctx);
+    call(ctx, "log", "add", { parent: "ENG-1", fields: { text: "read it\nall" } });
+    const text = entity.run(ctx, { kind: "ticket", verb: "show", key: "ENG-1" }).text;
+    assert.match(
+      text,
+      /^steps:\n- d#\d+ {2}ENG-1#1 {2}open {2}read the code\n- d#\d+ {2}ENG-1#3 {2}open {2}write the migration$/m,
+    );
+    assert.match(text, /^log:\n- 2026-12-06 \d\d:\d\d {2}read it all$/m);
+    assert.doesNotMatch(text, /kind: step/);
   });
 
   test("the text form is YAML", () => {
@@ -301,10 +323,47 @@ describe("list", () => {
     );
     const either = call(ctx, "step", "list", { parent: "ENG-1", fields: { state: "done\u0000open" } });
     assert.equal(either.total, 3);
-    const paged = call(ctx, "step", "list", { parent: "ENG-1", n: 1 });
+    const open = call(ctx, "step", "list", { parent: "ENG-1" });
+    assert.deepEqual(
+      (open.items as Data[]).map((s) => s.key),
+      ["ENG-1#4", "ENG-1#3"],
+    );
+    assert.equal(open.closed, 1);
+    assert.equal(open.closed_try, "docket step list ENG-1 --all");
+    const paged = call(ctx, "step", "list", { parent: "ENG-1", n: 1, all: true });
     assert.equal(paged.more, 2);
-    assert.equal(paged.try, "docket step list ENG-1 -n 1 --offset 1");
+    assert.equal(paged.try, "docket step list ENG-1 -n 1 --offset 1 --all");
     assert.match(String(refused(() => call(ctx, "step", "list")).error), /give the ticket/);
+  });
+
+  test("the text form is one line per row, with what was left out", () => {
+    const ctx = setup();
+    ticketWithSteps(ctx);
+    call(ctx, "step", "set", { key: "ENG-1#1", fields: { state: "done" } });
+    call(ctx, "step", "set", { key: "ENG-1#3", fields: { date: "2026-12-09" } });
+    const text = entity.run(ctx, { kind: "step", verb: "list", parent: "ENG-1" }).text;
+    assert.match(
+      text,
+      /^d#\d+ {2}ENG-1#3 {2}open {2}2026-12-09 {2}write the migration\n\+1 closed: docket step list ENG-1 --all$/,
+    );
+    const full = entity.run(ctx, { kind: "step", verb: "list", parent: "ENG-1", full: true }).text;
+    assert.match(full, /^items:\n- did: d#\d+\n {2}kind: step/);
+    const none = entity.run(ctx, { kind: "step", verb: "list", parent: "ENG-1", fields: { state: "dropped" } }).text;
+    assert.equal(none, "none");
+  });
+
+  test("a parent field names the ticket, and a filter that cannot match is refused", () => {
+    const ctx = setup();
+    ticketWithSteps(ctx);
+    assert.deepEqual(
+      (call(ctx, "step", "list", { fields: { parent: "ENG-1" } }).items as Data[]).map((s) => s.key),
+      ["ENG-1#1", "ENG-1#3"],
+    );
+    const field = refused(() => call(ctx, "step", "list", { parent: "ENG-1", fields: { colour: "red" } }));
+    assert.match(String(field.error), /a step has no field colour/);
+    const state = refused(() => call(ctx, "step", "list", { parent: "ENG-1", fields: { state: "closed" } }));
+    assert.match(String(state.error), /closed is not a step state/);
+    assert.deepEqual(state.allowed, ["open", "started", "done", "dropped"]);
   });
 
   test("tickets default to open folders; files list what is in the folder", () => {
@@ -318,6 +377,10 @@ describe("list", () => {
     assert.deepEqual(
       (call(ctx, "ticket", "list", { fields: { state: "done" } }).items as Data[]).map((t) => t.key),
       ["ENG-2"],
+    );
+    assert.deepEqual(
+      (call(ctx, "ticket", "list", { all: true }).items as Data[]).map((t) => t.key),
+      ["ENG-1", "ENG-2"],
     );
     mkdirSync(join(ctx.files, "ENG-1"), { recursive: true });
     writeFileSync(join(ctx.files, "ENG-1", "plan.md"), "# plan");
@@ -336,6 +399,13 @@ describe("list", () => {
     assert.ok(lines.some((l) => l.text === "one"));
     assert.ok((call(ctx, "log", "list", { fields: { date: "2026-12-06" } }).lines as Data[]).length > 0);
     assert.match(String(refused(() => call(ctx, "log", "list")).error), /give a ticket or a day/);
+    for (let i = 0; i < 12; i++) call(ctx, "log", "add", { parent: "ENG-1", fields: { text: `entry ${i}` } });
+    const last = call(ctx, "log", "list", { parent: "ENG-1" });
+    assert.equal((last.lines as Data[]).length, 10);
+    assert.equal(last.try, `docket log list ENG-1 -n 10 --offset 10`);
+    assert.equal(call(ctx, "log", "list", { since: "1d" }).total, last.total);
+    assert.equal(call(ctx, "log", "list", { parent: "ENG-1", since: "2026-12-07" }).total, 0);
+    assert.match(String(refused(() => call(ctx, "log", "list", { since: "week" })).error), /--since takes days/);
   });
 });
 

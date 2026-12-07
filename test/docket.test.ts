@@ -821,7 +821,11 @@ describe("sync", () => {
     const sources = await ok("sources");
     assert.match(sources, /^sources:\n {2}slack \| last sync 2026-07-31 14:20 \| cursor 1763011200.0001$/m);
     assert.doesNotMatch(sources, /^(tickets|drafts not sent|waits|unplaced)/m);
-    const text = await ok("sync-context");
+    assert.match(
+      await ok("sync-context"),
+      /^sent, wording pending: 1, listed when a sent message is to judge \(--sync --full lists them\)$/m,
+    );
+    const text = await ok("sync-context", "--full");
     assert.doesNotMatch(text, /^(docket fetches itself|sources:)/m);
     assert.match(text, /^tickets:\n {2}ENG-42 Sync login sessions across devices\n {2}ENG-7 /m);
     assert.match(text, /^drafts not sent:\n {2}d#\d+ \| ENG-42 \| D24/m);

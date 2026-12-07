@@ -244,7 +244,7 @@ const COMMANDS: Record<string, Handler> = {
   note: (a) => c("note", { id: arg(a, 0, "note <id> <title>"), title: arg(a, 1, "note <id> <title>") }),
   search: (a, v) => c("search", { q: a.join(" "), n: count(v.n, 10) }),
   sources: () => c("sources"),
-  "sync-context": () => c("sync_context"),
+  "sync-context": (_a, v) => c("sync_context", v.full === true ? { full: true } : {}),
   done: (a, v, io) =>
     c("done", {
       row: rowArg(a, "done <row id>"),

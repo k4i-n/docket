@@ -39,7 +39,7 @@ export function sourceBrief(ctx: Ctx): Result {
   return { text: lines.join("\n"), json: { fetched, sources: sources.json } };
 }
 
-export function syncContext(ctx: Ctx): Result {
+export function syncContext(ctx: Ctx, full = false): Result {
   const shown = (iso: string) => nowTs(new Date(iso), ctx.config.timezone);
   const ids = dids(ctx.db);
   const dirs = ctx.config.openDirs;
@@ -88,10 +88,16 @@ export function syncContext(ctx: Ctx): Result {
       tickets.map((t) => `${t.id} ${t.title ?? ""}`),
     ),
     ...section("drafts not sent", drafts.map(draftLine)),
-    ...section(
-      "sent, wording pending",
-      pending.map((d) => `${draftLine(d)} | posted ${d.posted_at ?? "-"}${d.match_ref ? " | match proposed" : ""}`),
-    ),
+    ...(full || toJudge.length > 0
+      ? section(
+          "sent, wording pending",
+          pending.map((d) => `${draftLine(d)} | posted ${d.posted_at ?? "-"}${d.match_ref ? " | match proposed" : ""}`),
+        )
+      : pending.length === 0
+        ? []
+        : [
+            `sent, wording pending: ${pending.length}, listed when a sent message is to judge (--sync --full lists them)`,
+          ]),
     ...section(
       "waits",
       waits.map((w) => `${ids.row("wait", w.id)} ${w.ticket_id} | ${w.who} | ${w.url} | asked ${shown(w.asked_at)}`),

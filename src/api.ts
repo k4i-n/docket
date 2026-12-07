@@ -171,18 +171,23 @@ function entityCall(ctx: Ctx, a: Args, hooks: Hooks): Result {
         fields,
         ...(a.n === undefined ? {} : { n: a.n as number }),
         ...(a.offset === undefined ? {} : { offset: a.offset as number }),
+        ...(a.all === true ? { all: true } : {}),
+        ...(a.full === true ? { full: true } : {}),
+        ...(a.since === undefined ? {} : { since: str(a, "since") }),
       },
       hooks,
       opt(a, "stdin"),
     );
   }
-  if (verb === "show") return entity.itemShow(ctx, str(a, "key"));
-  if (verb === "find") return entity.itemFind(ctx, opt(a, "words") ?? "", opt(a, "parent"), (a.n as number) ?? 10);
+  const full = a.full === true;
+  if (verb === "show") return entity.itemShow(ctx, str(a, "key"), full);
+  if (verb === "find")
+    return entity.itemFind(ctx, opt(a, "words") ?? "", opt(a, "parent"), (a.n as number) ?? 10, full);
   if (verb === "list") {
     const level = opt(a, "level");
     if (level !== null && !(LEVELS as readonly string[]).includes(level))
       throw new DocketError(`level is one of ${LEVELS.join(", ")}`);
-    return entity.itemList(ctx, level as Level | null, opt(a, "agent"));
+    return entity.itemList(ctx, level as Level | null, opt(a, "agent"), full);
   }
   throw new DocketError(`item takes show, find or list, not ${verb}`, { allowed: ["show", "find", "list"] });
 }
@@ -202,6 +207,9 @@ export const ROUTES: Route[] = [
       words: { type: "string" },
       level: { type: "string" },
       agent: { type: "string" },
+      all: { type: "boolean" },
+      full: { type: "boolean" },
+      since: { type: "string" },
     },
     run: (ctx, a, hooks) => entityCall(ctx, a, hooks),
   },
@@ -667,7 +675,10 @@ export const ROUTES: Route[] = [
     name: "sync_context",
     method: "GET",
     path: "/sync/context",
-    run: (ctx) => syncContext(ctx),
+    query: {
+      full: { type: "boolean" },
+    },
+    run: (ctx, a) => syncContext(ctx, a.full === true),
   },
   {
     name: "source_status",

@@ -22,7 +22,7 @@ import { reindex, ticketFolder } from "./files.ts";
 import * as items from "./items.ts";
 import { type Level, plate } from "./plate.ts";
 import * as steps from "./steps.ts";
-import { DocketError, nowIso } from "./util.ts";
+import { cut, DocketError, nowIso, today } from "./util.ts";
 import * as waits from "./waits.ts";
 import { yaml } from "./yaml.ts";
 
@@ -39,6 +39,9 @@ export type EntityCall = {
   fields?: Values;
   n?: number;
   offset?: number;
+  all?: boolean;
+  full?: boolean;
+  since?: string;
 };
 export type Entity = Record<string, unknown>;
 
@@ -175,7 +178,9 @@ const CHILD = /^(.+)#(\d+)$/;
 const KEY_FORMS = "FR-9, FR-9#15, a link's url or owner/repo#12, or d#2440";
 const DEFAULT_PAGE = 50;
 const MAX_PAGE = 500;
-const LOG_PAGE = 20;
+const LOG_PAGE = 10;
+const LOG_FULL_PAGE = 20;
+const MAX_LINE = 160;
 
 function fail(message: string, data: Record<string, unknown> = {}): never {
   throw new DocketError(message, data);
@@ -504,6 +509,40 @@ function summary(e: Entity): Entity {
   return { did, kind, key, state, title };
 }
 
+const EXTRA: Partial<Record<Kind, string>> = { step: "date", wait: "url", draft: "channel", link: "url" };
+
+function joined(parts: unknown[]): string {
+  return parts
+    .filter((p) => p !== null && p !== undefined && p !== "")
+    .map(String)
+    .join("  ");
+}
+
+export function rowLine(e: Entity): string {
+  const field = EXTRA[e.kind as Kind];
+  const extra = field === undefined || e[field] === e.key ? null : e[field];
+  return cut(joined([e.did, e.key, e.state, extra, e.title]), MAX_LINE);
+}
+
+function logText(e: Entity): string {
+  const text = String(e.text ?? "").replace(/\s*\n\s*/g, " ");
+  return joined([e.at, e.ticket, e.kind === "log" ? null : e.kind, text, e.ref]);
+}
+
+function rowsText(name: string, rows: unknown, format: (e: Entity) => string): string[] {
+  if (!Array.isArray(rows) || rows.length === 0) return [];
+  return [`${name}:`, ...(rows as Entity[]).map((e) => `- ${format(e)}`)];
+}
+
+function pageText(data: Entity, field: string, format: (e: Entity) => string): string {
+  const rows = (data[field] as Entity[]).map(format);
+  const notes = [
+    data.more ? `+${data.more} more: ${data.try}` : null,
+    data.closed ? `+${data.closed} closed: ${data.closed_try}` : null,
+  ].filter((n): n is string => n !== null);
+  return [...(rows.length === 0 ? ["none"] : rows), ...notes].join("\n");
+}
+
 function childrenOf(ctx: Ctx, ticket: string, kind: DidKind): DidRow[] {
   const rows = all<DidRow>(
     ctx.db,
@@ -531,26 +570,42 @@ function logLine(e: EventRow): Entity {
   return { at: e.ts, ticket: e.ticket_id, kind: e.kind, source: e.source, text: e.text, ref: e.ref };
 }
 
-function ticketShow(ctx: Ctx, d: DidRow): Entity {
+function ticketShow(ctx: Ctx, d: DidRow, full: boolean): Entity {
   const t = getTicket(ctx.db, d.ticket ?? "");
   reindex(ctx.db, ctx.files);
   const out: Entity = ticketEntity(ctx, d);
   const closed: string[] = [];
   for (const [name, kind] of TICKET_PARTS) {
     const list = childrenOf(ctx, t.id, kind).map((c) => summary(rowEntity(ctx, c, false)));
-    const open = list.filter((e) => !CLOSED.includes(String(e.state)));
+    const open = full ? list : list.filter((e) => !CLOSED.includes(String(e.state)));
     const shut = list.length - open.length;
-    if (shut > 0) closed.push(`${shut} ${name} (docket ${KIND_OF[kind]} list ${t.id})`);
+    if (shut > 0) closed.push(`${shut} ${name} (docket ${KIND_OF[kind]} list ${t.id} --all)`);
     out[name] = open.length === 0 ? null : open;
   }
   out.closed = closed.length === 0 ? null : closed;
-  const log = all<EventRow>(ctx.db, "SELECT * FROM event WHERE ticket_id = ? ORDER BY id DESC LIMIT ?", t.id, 5);
+  const log = all<EventRow>(
+    ctx.db,
+    "SELECT * FROM event WHERE ticket_id = ? ORDER BY id DESC LIMIT ?",
+    t.id,
+    full ? LOG_FULL_PAGE : 5,
+  );
   out.log = log.length === 0 ? null : log.map(logLine);
   return out;
 }
 
-function show(ctx: Ctx, d: DidRow): Entity {
-  return d.kind === "ticket" ? ticketShow(ctx, d) : rowEntity(ctx, d, true);
+function ticketText(data: Entity): string {
+  const parts = new Set([...TICKET_PARTS.map(([name]) => name), "closed", "log"]);
+  const head = Object.fromEntries(Object.entries(data).filter(([k]) => !parts.has(k)));
+  return [
+    yaml(head),
+    ...TICKET_PARTS.flatMap(([name]) => rowsText(name, data[name], rowLine)),
+    ...rowsText("closed", data.closed, String),
+    ...rowsText("log", data.log, (e) => logText({ ...e, ticket: null })),
+  ].join("\n");
+}
+
+function show(ctx: Ctx, d: DidRow, full = false): Entity {
+  return d.kind === "ticket" ? ticketShow(ctx, d, full) : rowEntity(ctx, d, true);
 }
 
 function page(list: Entity[], call: EntityCall, kind: string, parent: string | null): Entity {
@@ -559,11 +614,15 @@ function page(list: Entity[], call: EntityCall, kind: string, parent: string | n
   const offset = call.offset ?? 0;
   const shown = list.slice(offset, offset + n);
   const more = list.length - offset - shown.length;
+  const all = call.all === true ? " --all" : "";
   return {
     items: shown,
     total: list.length,
     more: more > 0 ? more : null,
-    try: more > 0 ? `docket ${kind} list${parent === null ? "" : ` ${parent}`} -n ${n} --offset ${offset + n}` : null,
+    try:
+      more > 0
+        ? `docket ${kind} list${parent === null ? "" : ` ${parent}`} -n ${n} --offset ${offset + n}${all}`
+        : null,
   };
 }
 
@@ -575,53 +634,84 @@ function matches(e: Entity, filters: Values): boolean {
   });
 }
 
-function listTickets(ctx: Ctx, filters: Values): Entity[] {
-  const tickets = all<Ticket>(ctx.db, "SELECT * FROM ticket").sort(commands.byOrder);
+function checkFilters(ctx: Ctx, kind: Kind, rows: Entity[], filters: Values): void {
+  for (const [field, wanted] of Object.entries(filters)) {
+    const first = rows[0];
+    if (first !== undefined && !rows.some((e) => field in e))
+      fail(`a ${kind} has no field ${field}`, { field, allowed: Object.keys(first) });
+    const states = field === "state" && wanted !== null ? statesOf(ctx, kind) : null;
+    if (states === null || wanted === null) continue;
+    const bad = wanted.split("\u0000").find((w) => !states.includes(w));
+    if (bad !== undefined) fail(`${bad} is not a ${kind} state`, { field, allowed: states });
+  }
+}
+
+function isOpen(ctx: Ctx, kind: Kind, e: Entity): boolean {
+  if (kind === "ticket") return ctx.config.openDirs.includes(String(e.state));
+  return !CLOSED.includes(String(e.state));
+}
+
+function listTickets(ctx: Ctx): Entity[] {
   const dirs = ctx.config.taskDirs;
-  const open = new Set(ctx.config.openDirs);
-  const shown = filters.state === undefined ? tickets.filter((t) => open.has(t.dir ?? "")) : tickets;
   const order = (t: Ticket) => {
     const i = dirs.indexOf(t.dir ?? "");
     return i === -1 ? dirs.length : i;
   };
-  return shown
+  return all<Ticket>(ctx.db, "SELECT * FROM ticket")
+    .sort(commands.byOrder)
     .sort((a, b) => order(a) - order(b))
     .map((t) => ticketDidRow(ctx, t.id, "ticket"))
     .filter((d): d is DidRow => d !== undefined)
-    .map((d) => ticketEntity(ctx, d))
-    .filter((e) => matches(e, filters));
+    .map((d) => ticketEntity(ctx, d));
+}
+
+function unplacedLinks(ctx: Ctx): Entity[] {
+  return all<DidRow>(
+    ctx.db,
+    "SELECT d.* FROM did d JOIN item i ON i.id = d.row WHERE d.kind = 'item' AND d.gone_at IS NULL AND i.ticket_id IS NULL ORDER BY i.changed_at DESC",
+  ).map((d) => rowEntity(ctx, d, false));
+}
+
+function candidates(
+  ctx: Ctx,
+  kind: Exclude<Kind, "log">,
+  given: string | null,
+): { rows: Entity[]; parent: string | null } {
+  if (kind === "ticket") {
+    if (given !== null) fail("a ticket has no parent: docket ticket list [state <state>] [--all]");
+    return { rows: listTickets(ctx), parent: null };
+  }
+  if (kind === "link" && given === null) return { rows: unplacedLinks(ctx), parent: null };
+  if (given === null) fail(`give the ticket: docket ${kind} list FR-9`);
+  const ticket = liveTicket(ctx, given);
+  if (kind === "file") reindex(ctx.db, ctx.files);
+  return { rows: childrenOf(ctx, ticket, DB_KIND[kind]).map((d) => rowEntity(ctx, d, false)), parent: ticket };
 }
 
 function list(ctx: Ctx, kind: Kind, call: EntityCall): Entity {
-  const filters = call.fields ?? {};
-  if (kind === "ticket") {
-    if (call.parent) fail("a ticket has no parent: docket ticket list [state <state>]");
-    return page(listTickets(ctx, filters), call, kind, null);
-  }
-  if (kind === "log") return logList(ctx, call);
-  if (kind === "link" && !call.parent) {
-    const unplaced = all<DidRow>(
-      ctx.db,
-      "SELECT d.* FROM did d JOIN item i ON i.id = d.row WHERE d.kind = 'item' AND d.gone_at IS NULL AND i.ticket_id IS NULL ORDER BY i.changed_at DESC",
-    ).map((d) => rowEntity(ctx, d, false));
-    const shown = filters.state === undefined ? unplaced.filter((e) => e.state === "open") : unplaced;
-    return page(
-      shown.filter((e) => matches(e, filters)),
-      call,
-      kind,
-      null,
-    );
-  }
-  if (!call.parent) fail(`give the ticket: docket ${kind} list FR-9`);
-  const ticket = liveTicket(ctx, call.parent);
-  if (kind === "file") reindex(ctx.db, ctx.files);
-  const rows = childrenOf(ctx, ticket, DB_KIND[kind]).map((d) => rowEntity(ctx, d, false));
-  return page(
-    rows.filter((e) => matches(e, filters)),
-    call,
-    kind,
-    ticket,
-  );
+  const { parent: parentField, ...rest } = call.fields ?? {};
+  const byField = !call.parent && typeof parentField === "string" && !parentField.includes("\u0000");
+  const filters: Values = byField || parentField === undefined ? rest : { ...rest, parent: parentField };
+  const given = byField ? (parentField as string) : (call.parent ?? null);
+  if (kind === "log") return logList(ctx, { ...call, parent: given, fields: filters });
+  const { rows, parent } = candidates(ctx, kind, given);
+  checkFilters(ctx, kind, rows, filters);
+  const matched = rows.filter((e) => matches(e, filters));
+  const keepAll = call.all === true || filters.state !== undefined;
+  const shown = keepAll ? matched : matched.filter((e) => isOpen(ctx, kind, e));
+  const closed = matched.length - shown.length;
+  return {
+    ...page(shown, call, kind, parent),
+    closed: closed > 0 ? closed : null,
+    closed_try: closed > 0 ? `docket ${kind} list${parent === null ? "" : ` ${parent}`} --all` : null,
+  };
+}
+
+function sinceDay(ctx: Ctx, since: string): string {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(since)) return since;
+  const days = /^(\d+)d$/.exec(since);
+  if (days === null) return fail(`--since takes days like 7d or a date like 2026-12-01, not ${since}`);
+  return today(new Date(ctx.now.getTime() - Number(days[1]) * 86_400_000), ctx.config.timezone);
 }
 
 function logList(ctx: Ctx, call: EntityCall): Entity {
@@ -629,19 +719,22 @@ function logList(ctx: Ctx, call: EntityCall): Entity {
   const n = call.n ?? LOG_PAGE;
   const offset = call.offset ?? 0;
   const date = filters.date ?? null;
+  const since = call.since === undefined ? null : sinceDay(ctx, call.since);
   const unknown = Object.keys(filters).filter((f) => f !== "date" && f !== "kind");
   if (unknown.length > 0) fail(`log list filters by date or kind, not ${unknown.join(", ")}`);
-  if (!call.parent && date === null)
-    fail("give a ticket or a day: docket log list FR-9, docket log list date 2026-12-04");
+  if (!call.parent && date === null && since === null)
+    fail("give a ticket or a day: docket log list FR-9, docket log list date 2026-12-04, docket log list --since 7d");
   const ticket = call.parent ? liveTicket(ctx, call.parent) : null;
   const where = [
     ...(ticket === null ? [] : ["ticket_id = ?"]),
     ...(date === null ? [] : ["substr(ts, 1, 10) = ?"]),
+    ...(since === null ? [] : ["substr(ts, 1, 10) >= ?"]),
     ...(filters.kind === undefined ? [] : ["kind = ?"]),
   ];
   const args = [
     ...(ticket === null ? [] : [ticket]),
     ...(date === null ? [] : [date]),
+    ...(since === null ? [] : [since]),
     ...(filters.kind === undefined || filters.kind === null ? [] : [filters.kind]),
   ];
   const lines = all<EventRow>(
@@ -651,15 +744,28 @@ function logList(ctx: Ctx, call: EntityCall): Entity {
   ).map(logLine);
   const shown = lines.slice(offset, offset + n);
   const more = lines.length - offset - shown.length;
+  const query = [
+    ticket === null ? "" : ` ${ticket}`,
+    date === null ? "" : ` date ${date}`,
+    since === null ? "" : ` --since ${since}`,
+  ].join("");
   return {
     lines: shown,
     total: lines.length,
     more: more > 0 ? more : null,
-    try:
-      more > 0
-        ? `docket log list${ticket === null ? "" : ` ${ticket}`}${date === null ? "" : ` date ${date}`} -n ${n} --offset ${offset + n}`
-        : null,
+    try: more > 0 ? `docket log list${query} -n ${n} --offset ${offset + n}` : null,
   };
+}
+
+function listText(kind: Kind, data: Entity): string {
+  return kind === "log" ? pageText(data, "lines", logText) : pageText(data, "items", rowLine);
+}
+
+function rendered(call: EntityCall, data: Entity): string {
+  if (call.full === true) return yaml(data);
+  if (call.verb === "list" && isKind(call.kind)) return listText(call.kind, data);
+  if (call.verb === "show" && data.kind === "ticket") return ticketText(data);
+  return yaml(data);
 }
 
 function checkFields(kind: Kind, verb: "add" | "set", fields: Values, states: string[] | null): void {
@@ -1117,7 +1223,7 @@ function remove(ctx: Ctx, kind: Kind, d: DidRow, fields: Values, hooks: Hooks | 
 
 export function run(ctx: Ctx, call: EntityCall, hooks: Hooks | null = null, stdin: string | null = null): Result {
   const data = dispatch(ctx, call, hooks, stdin);
-  return { text: yaml(data), json: data };
+  return { text: rendered(call, data), json: data };
 }
 
 function dispatch(ctx: Ctx, call: EntityCall, hooks: Hooks | null, stdin: string | null): Entity {
@@ -1131,18 +1237,38 @@ function dispatch(ctx: Ctx, call: EntityCall, hooks: Hooks | null, stdin: string
   const key = call.key ?? "";
   const d = resolveKey(ctx, key, kind);
   checkKind(ctx, d, kind, verb, key);
-  if (verb === "show") return show(ctx, d);
+  if (verb === "show") return show(ctx, d, call.full === true);
   if (verb === "set") return set(ctx, kind, d, call.fields ?? {}, hooks);
   return remove(ctx, kind, d, call.fields ?? {}, hooks);
 }
 
-export function itemShow(ctx: Ctx, key: string): Result {
+export function itemShow(ctx: Ctx, key: string, full = false): Result {
   const d = resolveKey(ctx, key, "item");
-  const data = show(ctx, d);
-  return { text: yaml(data), json: data };
+  const data = show(ctx, d, full);
+  return { text: rendered({ kind: "item", verb: "show", full }, data), json: data };
 }
 
-export function itemList(ctx: Ctx, level: Level | null, agent: string | null): Result {
+function plateText(data: Entity): string {
+  const head = Object.fromEntries(Object.entries(data).filter(([k]) => k !== "groups" && k !== "items"));
+  const line = (e: Entity) => cut(joined([e.did, e.key, e.new === true ? "new" : null, e.note]), MAX_LINE);
+  const groups = (data.groups ?? []) as { label: string; items: Entity[] }[];
+  return [
+    yaml(head),
+    ...groups.flatMap((g) => rowsText(g.label, g.items, line)),
+    ...rowsText("items", data.items, line),
+  ].join("\n");
+}
+
+function findText(data: Entity): string {
+  const line = (e: Entity) =>
+    e.kind === "log"
+      ? joined(["log", e.ticket, e.at, e.match])
+      : cut(joined([rowLine(e), e.match === e.title || e.match === "key" ? null : `· ${e.match}`]), MAX_LINE);
+  const rows = (data.items as Entity[]).map(line);
+  return rows.length === 0 ? "none" : rows.join("\n");
+}
+
+export function itemList(ctx: Ctx, level: Level | null, agent: string | null, full = false): Result {
   const r = plate(ctx, { ...(level === null ? {} : { level }), ...(agent === null ? {} : { agent }) });
   const j = r.json as {
     at: string;
@@ -1173,16 +1299,16 @@ export function itemList(ctx: Ctx, level: Level | null, agent: string | null): R
     more: j.more === undefined || j.more === 0 ? null : j.more,
     also: j.also === undefined || j.also.length === 0 ? null : j.also,
   };
-  return { text: yaml(data), json: data };
+  return { text: full ? yaml(data) : plateText(data), json: data };
 }
 
-export function itemFind(ctx: Ctx, words: string, ticket: string | null, n: number): Result {
+export function itemFind(ctx: Ctx, words: string, ticket: string | null, n: number, full = false): Result {
   const q = words.trim();
   if (q === "") fail("give words to find");
   const scope = ticket === null ? null : liveTicket(ctx, ticket);
   const hits = findHits(ctx, q, scope).slice(0, n);
   const data: Entity = { items: hits, total: hits.length };
-  return { text: yaml(data), json: data };
+  return { text: full ? yaml(data) : findText(data), json: data };
 }
 
 function findHits(ctx: Ctx, q: string, ticket: string | null): Entity[] {
