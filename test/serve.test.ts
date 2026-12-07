@@ -165,7 +165,7 @@ describe("serve", () => {
     assert.match(html, /^<!doctype html>/);
     assert.match(
       html,
-      /<\/header>\n<main class="split" style="--list: 30%" data-needs-count="\d+" data-tab="inbox" data-ticket="ENG-42">\n<section class="pane pane-list" aria-label="List">[\s\S]*?<nav class="home-tabs" role="tablist">[\s\S]*?<div class="list-body"[^>]*><div class="stack">[\s\S]*?<\/div><ul class="rows needs-list plate-list">[\s\S]*?<\/section>\n<div class="splitter" role="separator"[^>]*aria-valuenow="30"[^>]*data-splitter><\/div>\n<section class="pane pane-ticket" aria-label="Ticket">[\s\S]*?<article class="tpane" data-ticket="ENG-42">/,
+      /<\/header>\n<main class="split" style="--list: 30%" data-needs-count="\d+" data-tab="inbox" data-ticket="ENG-42">\n<section class="pane pane-list" aria-label="List">[\s\S]*?<nav class="home-tabs" role="tablist">[\s\S]*?<div class="list-body"[^>]*><div class="stack">[\s\S]*?<\/div><ul class="rows needs-list plate-list">[\s\S]*?<\/section>\n<div class="splitter" role="separator"[^>]*aria-valuenow="30"[^>]*data-splitter><\/div>\n<section class="pane pane-ticket" aria-label="Ticket" data-keep-scroll data-key="pane-ENG-42">[\s\S]*?<article class="tpane" data-ticket="ENG-42">/,
     );
     assert.match(
       await (await fetch(`${server.url}/?tab=tickets`)).text(),

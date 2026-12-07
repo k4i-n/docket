@@ -979,7 +979,7 @@ function applyPane() {
   highlight = null;
   if (!li) return;
   li.classList.add("hl");
-  li.scrollIntoView({ block: "nearest" });
+  li.scrollIntoView({ block: "center" });
 }
 
 function openHref(href, newTab) {

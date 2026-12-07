@@ -1892,7 +1892,7 @@ export function indexBody(ctx: Ctx, live: Live, home: Home, settings: () => stri
 <main class="split" style="--list: ${ctx.config.listWidth}%" data-needs-count="${rows.length}" data-tab="${tab}"${shown}>
 <section class="pane pane-list" aria-label="List">${tabNav(tab, counts, { ticket, item: item?.id ?? null })}<div class="list-body" data-keep-scroll data-key="list-${tab}">${body[tab]?.() ?? ""}</div></section>
 <div class="splitter" role="separator" aria-orientation="vertical" aria-label="Resize the list" aria-valuemin="20" aria-valuemax="60" aria-valuenow="${ctx.config.listWidth}" tabindex="0" data-splitter></div>
-<section class="pane pane-ticket" aria-label="Ticket"><button type="button" class="pane-back" data-pane-back>${svg("left")} Back</button>${right}</section>
+<section class="pane pane-ticket" aria-label="Ticket" data-keep-scroll data-key="pane-${item === null ? esc(ticket ?? "") : `i${item.id}`}"><button type="button" class="pane-back" data-pane-back>${svg("left")} Back</button>${right}</section>
 </main>${
     home.panel === "log"
       ? drawer({ ...home, tab }, "Log", logPanel(ctx, home.day, tab))
