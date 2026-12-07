@@ -1724,7 +1724,7 @@ function inboxTab(ctx: Ctx, rows: Need[], failed: number): string {
 function prRows(ctx: Ctx): Need[] {
   const verbs = new Set(PR_LANES.flatMap((l) => l.verbs));
   return all<ItemRow>(ctx.db, "SELECT * FROM item WHERE kind = 'pr' AND ignored IS NULL")
-    .filter(prOpen)
+    .filter((i) => !itemFinished(i) || prOpen(i))
     .map((i) => itemNeed(ctx, i))
     .filter((n) => verbs.has(n.verb))
     .toSorted((a, b) => b.since.localeCompare(a.since) || b.key.localeCompare(a.key));

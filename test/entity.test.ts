@@ -299,6 +299,16 @@ describe("add", () => {
     call(ctx, "link", "add", {}, pr("merged"));
     assert.deepEqual(open(), []);
   });
+
+  test("a handled PR GitHub gave no state for is done", () => {
+    const ctx = setup();
+    ticketWithSteps(ctx);
+    const url = "https://github.com/acme/web/releases/tag/v1.0.0";
+    call(ctx, "link", "add", {}, JSON.stringify({ source: "github", kind: "pr", ref: url, url, title: url }));
+    call(ctx, "link", "set", { key: url, fields: { parent: "ENG-1" } });
+    assert.equal(call(ctx, "link", "show", { key: "ENG-1#4" }).state, "open");
+    assert.equal(call(ctx, "link", "set", { key: "ENG-1#4", fields: { state: "done" } }).state, "done");
+  });
 });
 
 describe("remove", () => {

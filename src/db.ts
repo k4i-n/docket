@@ -131,7 +131,7 @@ export function itemFinished(i: ItemRow): boolean {
 }
 
 export function prOpen(i: ItemRow): boolean {
-  return i.kind === "pr" && i.ignored === null && !FINISHED_STATES.includes(i.state ?? "");
+  return i.kind === "pr" && i.ignored === null && i.state !== null && !FINISHED_STATES.includes(i.state);
 }
 
 export type WaitRow = {

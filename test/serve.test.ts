@@ -347,6 +347,14 @@ describe("serve", () => {
       JSON.stringify({ source: "github", kind: "pr", url, title: "pr 551", state: "merged" }),
     );
     assert.doesNotMatch(listBody(await (await fetch(`${server.url}/?tab=prs&part=1`)).text()), />pr 551</);
+    const linked = "https://github.com/acme/web/pull/552";
+    await docket(
+      ["item", "put", "--stdin"],
+      JSON.stringify({ source: "github", kind: "pr", url: linked, title: "pr 552" }),
+    );
+    assert.match(listBody(await (await fetch(`${server.url}/?tab=prs&part=1`)).text()), />pr 552</);
+    await docket(["done", `item ${linked}`]);
+    assert.doesNotMatch(listBody(await (await fetch(`${server.url}/?tab=prs&part=1`)).text()), />pr 552</);
   });
 
   test("a ticket page opens Steps on what is still open and folds handled items and waits", async () => {
