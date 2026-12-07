@@ -496,8 +496,8 @@ export function buildPlate(ctx: Ctx, options: PlateOptions = {}): Plate {
     later.steps > 0 ? plural(later.steps, "dated step") : null,
   ].filter((p) => p !== null);
   const also = [
-    ...(partial || todoHidden === 0 ? [] : [`${plural(todoHidden, "To do ticket")} not listed (all: true)`]),
-    ...(partial || laterParts.length === 0 ? [] : [`later: ${laterParts.join(", ")} (all: true)`]),
+    ...(partial || todoHidden === 0 ? [] : [`${plural(todoHidden, "To do ticket")} not listed (item list --all)`]),
+    ...(partial || laterParts.length === 0 ? [] : [`later: ${laterParts.join(", ")} (item list --all)`]),
     ...(later.today > 0 ? [`${later.today} snoozed back today`] : []),
     ...sourceTrouble(ctx),
     ...awayTrouble(ctx),

@@ -375,8 +375,8 @@ describe("plate", () => {
 
     const p = buildPlate(ctx());
     assert.deepEqual(p.also, [
-      "1 To do ticket not listed (all: true)",
-      "later: 1 snoozed item, 1 wait (all: true)",
+      "1 To do ticket not listed (item list --all)",
+      "later: 1 snoozed item, 1 wait (item list --all)",
       "1 snoozed back today",
       "1 sent message to match (sources)",
     ]);
@@ -427,7 +427,7 @@ describe("plate", () => {
       rows.map((r) => `${r.id} ${r.text}`),
       ["d#3 (2/4) art club photos · 12/1", "d#2 (1/4) toothbrush and the print"],
     );
-    assert.deepEqual(buildPlate(ctx()).also, ["later: 1 dated step (all: true)"]);
+    assert.deepEqual(buildPlate(ctx()).also, ["later: 1 dated step (item list --all)"]);
     assert.deepEqual(ids("later", { all: true }), ["d#4"]);
     steps.start(ctx(), "FML-8", nthStep(db, "FML-8", 1));
     assert.deepEqual(ids("dated"), ["d#3"]);
@@ -525,7 +525,7 @@ describe("plate", () => {
         "  d#2  ENG-1  Ship it?",
         "Next 1",
         "  d#1  ENG-1  status of ENG-1",
-        "Also: 1 To do ticket not listed (all: true)",
+        "Also: 1 To do ticket not listed (item list --all)",
       ].join("\n"),
     );
   });
