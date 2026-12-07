@@ -50,7 +50,7 @@ A value is one argument: quote text with spaces. `@path` reads the value from a 
 | draft | parent: a ticket or a link. `label`, `text`, `channel`, `at` (send time: `30m`, `tomorrow 12:00`, a date and time), `link` (the PR or message it answers), `verdict` (approve, request_changes, comment), `comments` (JSON list of `{path, line, body}`), `internal` (true for text an agent uses itself, such as a PR body) | the same, `state`, `sent` (the wording actually sent) and `ref` (its permalink) with `state sent`, `match` and `match_ref` together to propose a sent message for the human to confirm | open, sent, dropped |
 | note | `title`, `text` | `title`, `text` | none |
 | file | list and show only: the files in the ticket's folder | none | present, gone |
-| link | `add -` with one JSON object per line on stdin ([format](sources.md#items-from-connectors)) | `state`, `parent` (a ticket; `null` takes it off), `question` (a yes/no question only the human answers), `until` (snooze) | open, later, done, dropped |
+| link | `add -` with one JSON object per line on stdin ([format](sources.md#items-from-connectors)) | `state`, `parent` (a ticket; `null` takes it off), `question` (a yes/no question only the human answers), `until` (snooze) | open, later, handled (a PR marked done that GitHub still has open; it stays open until merged or closed), done, dropped |
 | log | parent ticket, `text`, `kind`, `ref` (a url it links to the ticket too), `question` (with `kind answer`) | none | none |
 
 ### Items: any kind
