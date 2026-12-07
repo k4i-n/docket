@@ -15,7 +15,7 @@ Step 4 needs `docket config source list`: its first line names the sources docke
 
 ## 2. Judge the sent messages
 
-For each row under "to judge" (`d#<n> | #channel author: text | permalink`, then the whole message quoted with `> `):
+docket already matched, logged or closed every sent message it could decide by thread and wording; the rows left under "to judge" are replies in a draft's thread whose words differ from the draft. For each row (`d#<n> | #channel author: text | permalink`, then the whole message quoted with `> `):
 
 | The message | Record |
 |---|---|
