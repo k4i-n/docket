@@ -1143,7 +1143,7 @@ describe("slack", () => {
     };
     assert.match(
       await docket("fetch", "slack-acme"),
-      /^slack-acme: items: 3 new, 0 changed, 0 unchanged; closed d#\d+$/,
+      /^slack-acme: items: 3 new, 0 changed, 0 unchanged; closed d#\d+; sent: 0 logged, 1 closed$/,
     );
     assert.match(queries[0] ?? "", new RegExp(`^<@${ME}> after:\\d{4}-\\d{2}-\\d{2}$`));
     assert.match(queries[1] ?? "", new RegExp(`^from:<@${ME}> after:`));
@@ -1151,10 +1151,10 @@ describe("slack", () => {
     assert.match(needs, /slack\/message \| needs you \| #ops · ana: @khai are you on call\? \| mention/);
     assert.match(needs, /slack\/thread \| needs you \| Ken answered: yes, ship it \| answered \| ENG-42/);
     assert.match(
-      await itemsOf("--source", "slack"),
+      await itemsOf("--all", "--source", "slack"),
       /slack\/message \| #web · me: Shipped the fix, can you look\? \| sent/,
     );
-    assert.match(await docket("sync-context"), /can you look\? \| https:\S+\n {4}> Shipped the fix, can you look\?\n/);
+    assert.match(await docket("sync-context"), /^to judge, the user's sent messages: none$/m);
     assert.match(await waitsText(dbFile, new Date()), /no open waits/);
     const auth = JSON.parse(calls.find((c) => c[0] === "http")?.[3] ?? "{}");
     assert.equal(auth.Authorization, "Bearer xoxp-1");
@@ -1613,7 +1613,7 @@ describe("slack", () => {
     assert.match(needs, /Ken reacted :\+1: \| answered \| ENG-42/);
     assert.doesNotMatch(needs, /deploy\?/);
     assert.match(await itemsOf("--source", "slack"), /#ops · Ken: @Khai deploy\? \| reacted :white_check_mark:/);
-    assert.match(await itemsOf("--source", "slack"), /DM @Ana Sato · me: on it \| sent/);
+    assert.match(await itemsOf("--all", "--source", "slack"), /DM @Ana Sato · me: on it \| sent/);
     const db = new DatabaseSync(dbFile);
     const avatars = db.prepare("SELECT author, avatar FROM item WHERE source = 'slack' ORDER BY id").all();
     db.close();

@@ -4,6 +4,7 @@ import { one, type SourceRow } from "./db.ts";
 import * as items from "./items.ts";
 import { type KeySpec, lastLine, type System, storeCommands } from "./keys.ts";
 import { scriptFetcher, scripts } from "./scripts.ts";
+import { judgeSent } from "./sent.ts";
 import { type SlackTeam, saveTeam } from "./slackteam.ts";
 import * as sources from "./sources.ts";
 import { afterDuration, DocketError } from "./util.ts";
@@ -54,6 +55,10 @@ export function write(ctx: Ctx, name: string, fetched: Fetched): string {
   const asked = proposed.reduce((n, p) => n + p.asked, 0);
   if (sent > 0) parts.push(`drafts: ${sent} sent`);
   if (asked > 0) parts.push(`drafts: ${asked} sent?`);
+  const judged = judgeSent(ctx);
+  if (judged.filled > 0) parts.push(`drafts: ${judged.filled} wording filled`);
+  if (judged.proposed > 0) parts.push(`drafts: ${judged.proposed} sent?`);
+  if (judged.logged + judged.closed > 0) parts.push(`sent: ${judged.logged} logged, ${judged.closed} closed`);
   sources.synced(ctx, name, { cursor: fetched.cursor, error: null, warning: fetched.warning ?? null });
   return parts.join("; ") || "nothing new";
 }
