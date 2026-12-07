@@ -2,7 +2,7 @@
 
 A local work record for one engineer's tickets, kept in one SQLite file and read and written by coding agents through a compact CLI, `docket`.
 
-Agents that keep ticket state in markdown re-read the whole file for every edit, and a cold start costs thousands of tokens per ticket. `docket` keeps each ticket's state, steps, timeline, notes, drafts and the PRs, threads and alerts around it in one database, caps state fields at one line, and answers "what is on my plate" in one read: `docket item list` lists everything open by group. Every command reads or writes entities by exact key (`ENG-42`, `ENG-42#3`) and prints YAML.
+Agents that keep ticket state in markdown re-read the whole file for every edit, and a cold start costs thousands of tokens per ticket. `docket` keeps each ticket's state, steps, timeline, notes, drafts and the PRs, threads and alerts around it in one database, caps state fields at one line, and answers "what is on my plate" in one read: `docket item list` lists everything open by group. Every command reads or writes entities by exact key (`ENG-42`, `ENG-42#3`); lists print one line per row, open rows only unless `--all`.
 
 ![Dashboard](docs/images/dashboard.png)
 

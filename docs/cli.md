@@ -2,10 +2,10 @@
 
 ## Commands
 
-The CLI is docket's one interface for people, scripts and agents. It is a data interface: every command reads or writes entities by exact key and prints the result as YAML (`--json` for JSON). It never guesses: a key that names nothing, or something of another kind, is an error that says what to type instead.
+The CLI is docket's one interface for people, scripts and agents. It is a data interface: every command reads or writes entities by exact key. Lists print one line per row; one entity prints as YAML. `--full` prints every row and field as YAML, `--json` prints JSON. It never guesses: a key that names nothing, or something of another kind, is an error that says what to type instead.
 
 ```
-docket <kind> <verb> [key | parent] [field value]... [--json]
+docket <kind> <verb> [key | parent] [field value]... [--all] [--full] [--json]
 ```
 
 `docket help` prints the grammar and every kind's fields.
@@ -27,8 +27,8 @@ Every entity also has a d# (`d#2440`), the id the dashboard copies and the plate
 
 | Verb | Does |
 |---|---|
-| `list [<parent>] [field value]... [-n 50] [--offset 0]` | the kind's entities, in the ticket's order for steps. Fields filter: different fields must all match, a field given twice matches either value (`state open state started`). A page holds 50 by default (at most 500); `more` and `try` give the next page. `ticket list` shows the open folders unless a `state` is given; `link list` with no parent shows the open unplaced links; `log list` takes a ticket or `date YYYY-MM-DD`, and `kind` |
-| `show <key>` | one entity in full. A ticket also lists its open children by kind, the count of closed ones with the command that lists them, and its last 5 log lines |
+| `list [<parent>] [field value]... [-n 50] [--offset 0] [--all]` | the kind's open entities, one line each (`d#  key  state  title`, with a step's date, a wait's or link's url, a draft's channel), in the ticket's order for steps. Closed ones (done, dropped, sent, answered, gone, closed tickets) are counted with the command that lists them; `--all` or a `state` filter includes them. `parent <ticket>` works as the parent. Fields filter: different fields must all match, a field given twice matches either value (`state open state started`); a field the kind does not have, or a state it does not take, is an error. A page holds 50 by default (at most 500); `more` and `try` give the next page. `link list` with no parent lists the unplaced links. `log list` takes a ticket, `date YYYY-MM-DD` or `--since 7d` (or a date), and `kind`; it prints the newest 10 lines, one each |
+| `show <key>` | one entity in full. A ticket also lists its open children by kind, one line each, the count of closed ones with the command that lists them, and its last 5 log lines; `--full` lists closed children too and the last 20 log lines |
 | `add [<parent>] field value...` | creates one and prints it |
 | `set <key> field value... [rev <n>]` | changes the fields all together or not at all, and prints the result. Closing a step (`state done` or `dropped`) also prints `next`: the ticket's next open step |
 | `remove <key> [rev <n>]` | deletes one, if it can be: an empty ticket (no children and no log; otherwise set its state), a step, an unsent draft, a note, an open gate, an open wait. Sent drafts, closed gates, answered waits, links, files and log lines stay as the record |
@@ -58,11 +58,11 @@ A value is one argument: quote text with spaces. `@path` reads the value from a 
 | Command | Does |
 |---|---|
 | `docket item show <key>` | any entity by any key |
-| `docket item find "<words>" [<ticket>] [-n 10]` | an exact key first, then entities and log lines whose text holds the words, with the matching text |
+| `docket item find "<words>" [<ticket>] [-n 10]` | an exact key first, then entities and log lines whose text holds the words, one line each with the matching text |
 | `docket item list [--new \| --open \| --all] [--as <session>]` | the plate: everything open, by group |
-| `docket item list --sync` | what a sync judges: open tickets, unsent drafts, drafts sent with wording pending, open waits, the user's sent messages to judge, and the Unplaced items |
+| `docket item list --sync [--full]` | what a sync judges: open tickets, unsent drafts, open waits, the user's sent messages to judge, and the Unplaced items. Drafts sent with wording pending are listed when there is a sent message to judge, and counted otherwise; `--full` always lists them |
 
-The plate lists, in this order: **Alerts** (alerts that need you; an alert that reports recovery closes the open alerts of its source with the same subject), **Ready to ship** (my approved PRs), **Fix PR** (my PRs with changes requested, failing checks or comments), **Review**, **Reply** (messages, threads, mail and other items that need you), **Unplaced** (issues that need you and have no ticket), **Due** (unsent drafts whose send time has come, waits past their ping time), **Send later** (drafts with a send time ahead), **Decide** (open gates, proposed draft matches), **Doing** (started steps), **Dated** (steps dated today or earlier), **Next** (for each ticket in progress, and to-do tickets marked Urgent or High: its first open step that is not started or dated; with no open step, its summary; with neither, Planning), **Fix ticket** (in-progress and to-do tickets missing summary or owner). Each row is the entity's `did`, `kind`, `key`, `state` and `title`, with the plate's `note` and `new: true` when it is new or changed since the caller's last look. `also` counts what it does not list. `--new` lists only what is new since the caller's last look (the whole plate on a session's first look), `--open` only the groups that need processing, `--all` adds what `also` counts. `--as <session>` names the caller.
+The plate lists, in this order: **Alerts** (alerts that need you; an alert that reports recovery closes the open alerts of its source with the same subject), **Ready to ship** (my approved PRs), **Fix PR** (my PRs with changes requested, failing checks or comments), **Review**, **Reply** (messages, threads, mail and other items that need you), **Unplaced** (issues that need you and have no ticket), **Due** (unsent drafts whose send time has come, waits past their ping time), **Send later** (drafts with a send time ahead), **Decide** (open gates, proposed draft matches), **Doing** (started steps), **Dated** (steps dated today or earlier), **Next** (for each ticket in progress, and to-do tickets marked Urgent or High: its first open step that is not started or dated; with no open step, its summary; with neither, Planning), **Fix ticket** (in-progress and to-do tickets missing summary or owner). Each row is one line under its group: the entity's `did` and `key`, `new` when it is new or changed since the caller's last look, and the plate's note. `--full` prints each row's `did`, `kind`, `key`, `state`, `title`, `note` and `new` as YAML. `also` counts what it does not list. `--new` lists only what is new since the caller's last look (the whole plate on a session's first look), `--open` only the groups that need processing, `--all` adds what `also` counts. `--as <session>` names the caller.
 
 ### Errors
 
