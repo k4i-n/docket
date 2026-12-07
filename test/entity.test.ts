@@ -302,6 +302,10 @@ describe("remove", () => {
     assert.equal(t.try, "docket ticket set ENG-1 state done");
     call(ctx, "ticket", "add", { fields: { id: "ENG-3", title: "Empty" } });
     assert.equal(call(ctx, "ticket", "remove", { key: "ENG-3" }).state, "removed");
+    call(ctx, "ticket", "add", { fields: { id: "ENG-4", title: "Proposed" } });
+    call(ctx, "gate", "add", { parent: "ENG-4", fields: { question: "Build it?" } });
+    call(ctx, "gate", "set", { key: "ENG-4", fields: { state: "dropped" } });
+    assert.equal(call(ctx, "ticket", "remove", { key: "ENG-4" }).state, "removed");
   });
 });
 

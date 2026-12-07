@@ -1172,11 +1172,11 @@ function remove(ctx: Ctx, kind: Kind, d: DidRow, fields: Values, hooks: Hooks | 
   transaction(ctx.db, () => {
     if (kind === "ticket") {
       const id = d.ticket ?? "";
-      const held = all<{ kind: string }>(
+      const held = all<DidRow>(
         ctx.db,
-        "SELECT kind FROM did WHERE ticket = ? AND kind <> 'ticket' AND gone_at IS NULL",
+        "SELECT * FROM did WHERE ticket = ? AND kind <> 'ticket' AND gone_at IS NULL",
         id,
-      );
+      ).filter((c) => c.kind !== "gate" || gateState(ctx, c) !== "dropped");
       const events = one<{ n: number }>(ctx.db, "SELECT count(*) AS n FROM event WHERE ticket_id = ?", id)?.n ?? 0;
       if (held.length > 0 || events > 0)
         fail(`${id} holds ${held.length} entities and ${events} log lines; only an empty ticket is removed`, {
