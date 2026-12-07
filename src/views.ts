@@ -93,6 +93,7 @@ type Need = {
   ticket: string | null;
   href: string | null;
   dim: string | null;
+  group?: string;
   ok: { label: string; data: Data } | null;
   undo: Data | null;
   later: Later | null;
@@ -1165,17 +1166,16 @@ function ticketGroup(g: TicketGroup<Ticket>, row: (t: Ticket) => string, needing
   return `<details class="tgroup" data-group="${esc(g.name)}" open><summary><span class="g-label">${esc(g.name)}</span><span class="count">${g.tickets.length}</span>${need}</summary><ul class="rows ticket-list">${g.tickets.map(row).join("")}</ul></details>`;
 }
 
-function ticketList(ctx: Ctx, tab: TicketTab, on: boolean, needing: Map<string, Need[]>, grouped: boolean): string {
+function ticketList(ctx: Ctx, tab: TicketTab, needing: Map<string, Need[]>, grouped: boolean): string {
   const done = tab.name === "done";
-  const hidden = on ? "" : " hidden";
   const places = new Map(tab.tickets.map((t, i) => [t.id, i + 1]));
   const row = (t: Ticket) => ticketRow(ctx, t, done, needing.get(t.id) ?? [], places.get(t.id));
   if (tab.tickets.length === 0)
-    return `<ul class="rows ticket-list" data-tab-panel="${esc(tab.name)}"${hidden}><li class="empty">—</li></ul>`;
+    return `<ul class="rows ticket-list" data-tab-panel="${esc(tab.name)}"><li class="empty">—</li></ul>`;
   if (!grouped)
-    return `<ul class="rows ticket-list" data-tab-panel="${esc(tab.name)}"${hidden}>${tab.tickets.map(row).join("")}</ul>`;
+    return `<ul class="rows ticket-list" data-tab-panel="${esc(tab.name)}">${tab.tickets.map(row).join("")}</ul>`;
   const groups = groupTickets(ctx.config.ticketGroups, tab.tickets).map((g) => ticketGroup(g, row, needing));
-  return `<div class="ticket-groups" data-tab-panel="${esc(tab.name)}"${hidden}>${groups.join("")}</div>`;
+  return `<div class="ticket-groups" data-tab-panel="${esc(tab.name)}">${groups.join("")}</div>`;
 }
 
 function ticketTabs(ctx: Ctx, tickets: Ticket[]): TicketTab[] {
@@ -1194,7 +1194,7 @@ function ticketsSection(ctx: Ctx, groups: TicketTab[], needing: Map<string, Need
     ctx.config.ticketGroups,
     groups.filter((g) => g.name !== "done").flatMap((g) => g.tickets),
   );
-  const lists = groups.map((g, i) => ticketList(ctx, g, i === 0, needing, grouped)).join("");
+  const lists = groups.map((g) => ticketList(ctx, g, needing, grouped)).join("");
   const parts = groups
     .filter((g) => g.tickets.length > 0 || g.name === "done")
     .map((g) => ({
@@ -1683,7 +1683,10 @@ function listRow(ctx: Ctx, tab: string, n: Need, pinned: boolean, placed = true)
       : ticketLink(n.ticket);
   const { oneLine: _, ...rest } = n;
   const row = { ...rest, ticket: null, sub: [where, n.sub].filter((p) => p !== "").join(" · ") };
-  return needRow(ctx, row, pinned, "inline", "l-").replace(/^<li /, `<li${opens(tab, n)} `);
+  const group = n.group === undefined ? "" : ` data-need-group="${esc(n.group)}"`;
+  return needRow(ctx, row, pinned, "inline", "l-")
+    .replace(/^<li /, `<li${opens(tab, n)} `)
+    .replace(/^<li[^>]*? data-key="[^"]*"/, (tag) => tag + group);
 }
 
 function attention(ctx: Ctx, list: Need[]): Need[] {
@@ -1694,9 +1697,9 @@ function attention(ctx: Ctx, list: Need[]): Need[] {
     .filter((r) => NEED_GROUPS.includes(r.group))
     .map((r) => {
       const listed = byKey.get(r.key);
-      if (listed === undefined) return plateNeed(ctx, r);
+      if (listed === undefined) return { ...plateNeed(ctx, r), group: r.group };
       const { oneLine: _, ...twoLines } = listed;
-      return twoLines;
+      return { ...twoLines, group: r.group };
     });
   return pinnedFirst(pinned, rows);
 }
@@ -1712,7 +1715,10 @@ function inboxStack(ctx: Ctx, failed: number): string {
       tone: NEED_TONE[g.key] ?? "grey",
     })),
   ];
-  return stack(parts.filter((p) => p.count > 0));
+  return stack(
+    parts.filter((p) => p.count > 0),
+    "inbox",
+  );
 }
 
 function inboxTab(ctx: Ctx, rows: Need[], failed: number): string {
@@ -1855,7 +1861,7 @@ export function indexBody(ctx: Ctx, live: Live, home: Home, settings: () => stri
   );
   const list = needs(ctx, tickets);
   const failures = syncFailures(ctx, live);
-  const rows = [...failures, ...attention(ctx, list)];
+  const rows = [...failures.map((f) => ({ ...f, group: "failed" })), ...attention(ctx, list)];
   const needing = needCounts(list);
   const recurring = tickets.filter((t) => t.recurring === 1);
   const prs = prRows(ctx);

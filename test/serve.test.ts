@@ -165,7 +165,7 @@ describe("serve", () => {
     assert.match(html, /^<!doctype html>/);
     assert.match(
       html,
-      /<\/header>\n<main class="split" style="--list: 30%" data-needs-count="\d+" data-tab="inbox" data-ticket="ENG-42">\n<section class="pane pane-list" aria-label="List">[\s\S]*?<nav class="home-tabs" role="tablist">[\s\S]*?<div class="list-body"[^>]*><div class="stack">[\s\S]*?<\/div><ul class="rows needs-list plate-list">[\s\S]*?<\/section>\n<div class="splitter" role="separator"[^>]*aria-valuenow="30"[^>]*data-splitter><\/div>\n<section class="pane pane-ticket" aria-label="Ticket" data-keep-scroll data-key="pane-ENG-42">[\s\S]*?<article class="tpane" data-ticket="ENG-42">/,
+      /<\/header>\n<main class="split" style="--list: 30%" data-needs-count="\d+" data-tab="inbox" data-ticket="ENG-42">\n<section class="pane pane-list" aria-label="List">[\s\S]*?<nav class="home-tabs" role="tablist">[\s\S]*?<div class="list-body"[^>]*><div class="stack" role="tablist" data-tabs="inbox">[\s\S]*?<\/div><ul class="rows needs-list plate-list">[\s\S]*?<\/section>\n<div class="splitter" role="separator"[^>]*aria-valuenow="30"[^>]*data-splitter><\/div>\n<section class="pane pane-ticket" aria-label="Ticket" data-keep-scroll data-key="pane-ENG-42">[\s\S]*?<article class="tpane" data-ticket="ENG-42">/,
     );
     assert.match(
       await (await fetch(`${server.url}/?tab=tickets`)).text(),
@@ -394,10 +394,7 @@ describe("serve", () => {
     const closed = needRows(handled).find((r) => r.includes(">72<")) ?? "";
     assert.match(closed, /<li class="need [^"]*is-done[^"]*" data-key="item-\d+"/);
     assert.match(closed, /data-act="item-reopen"/);
-    assert.match(
-      page,
-      /<section class="timeline">[\s\S]*?data-fold="Log"[\s\S]*?<ul class="rows events">/,
-    );
+    assert.match(page, /<section class="timeline">[\s\S]*?data-fold="Log"[\s\S]*?<ul class="rows events">/);
     assert.doesNotMatch(page, /data-key="timeline-(work|all)"|data-tabs="(waits|items|timeline)"/);
   });
 
@@ -503,7 +500,7 @@ describe("serve", () => {
     assert.equal(panel("inprogress")[1], "");
     assert.match(panel("inprogress")[2] ?? "", /data-key="t-ENG-42"/);
     assert.doesNotMatch(panel("inprogress")[2] ?? "", /data-key="t-ENG-7"/);
-    assert.equal(panel("todo")[1], " hidden");
+    assert.equal(panel("todo")[1], "");
     assert.match(panel("todo")[2] ?? "", /data-key="t-ENG-7"/);
     assert.match(panel("triage")[2] ?? "", /data-key="t-ENG-9"/);
     assert.match(panel("backlog")[2] ?? "", /<li class="empty">/);
@@ -556,7 +553,7 @@ describe("serve", () => {
     assert.match(panel, /data-key="t-OPS-10"[^>]*data-place="3"/);
     assert.match(
       html,
-      /<div class="ticket-groups" data-tab-panel="todo" hidden><details class="tgroup" data-group="ENG" open>/,
+      /<div class="ticket-groups" data-tab-panel="todo"><details class="tgroup" data-group="ENG" open>/,
     );
   });
 
@@ -2392,9 +2389,14 @@ describe("today", () => {
     await docket(["start", did("ENG-42#1")]);
     const html = await home();
     const list = listBody(html);
-    assert.match(list, /^<div class="stack">[\s\S]*?<\/div><ul class="rows needs-list plate-list">/);
+    assert.match(
+      list,
+      /^<div class="stack" role="tablist" data-tabs="inbox">[\s\S]*?<\/div><ul class="rows needs-list plate-list">/,
+    );
     const alert = verbRows(html, "Alert");
     assert.match(alert, /API 5xx/);
+    const group = /data-need-group="([a-z]+)"/.exec(alert)?.[1];
+    assert.match(list, new RegExp(`<button type="button" role="tab" class="stack-part [^"]*" data-tab="${group}"`));
     assert.match(alert, /data-act="item-done"/);
     assert.match(alert, /data-act="pin" data-row="item-\d+"/);
     assert.match(

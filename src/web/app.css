@@ -2526,7 +2526,8 @@ kbd {
   color: var(--text);
 }
 
-.ws-hidden {
+.ws-hidden,
+.filter-out {
   display: none;
 }
 .ws-filter {

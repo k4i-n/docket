@@ -796,7 +796,8 @@ setInterval(tick, 1000);
 function currentTab(bar) {
   const buttons = [...bar.querySelectorAll("[data-tab]")].filter((b) => !b.disabled);
   const saved = stored(`docket.tab.${bar.dataset.tabs}`, null);
-  return buttons.some((b) => b.dataset.tab === saved) ? saved : buttons[0]?.dataset.tab;
+  if (buttons.some((b) => b.dataset.tab === saved)) return saved;
+  return bar.classList.contains("stack") ? null : buttons[0]?.dataset.tab;
 }
 
 function applyTab(shown = new Set()) {
@@ -804,19 +805,21 @@ function applyTab(shown = new Set()) {
     const buttons = [...bar.querySelectorAll("[data-tab]")];
     const current = currentTab(bar);
     for (const b of buttons) {
-      const on = b.dataset.tab === current;
+      const on = current !== null && b.dataset.tab === current;
       b.classList.toggle("on", on);
       b.setAttribute("aria-selected", String(on));
     }
     for (const el of bar.closest("section")?.querySelectorAll("[data-tab-panel]") ?? []) {
       const key = el.dataset.key;
-      const out = !el.dataset.tabPanel.split(" ").includes(current);
+      const out = current !== null && !el.dataset.tabPanel.split(" ").includes(current);
       if (!out) stay(key);
       else if (shown.has(key) && !leaving.has(key)) leave(key);
       const stays = out && leaving.has(key);
       el.hidden = out && !stays;
       el.classList.toggle("leaving", stays);
     }
+    for (const li of bar.closest("section")?.querySelectorAll("li[data-need-group]") ?? [])
+      li.classList.toggle("filter-out", current !== null && li.dataset.needGroup !== current);
   }
 }
 
@@ -1170,7 +1173,9 @@ document.addEventListener("click", async (e) => {
     e.preventDefault();
     const fold = b.closest("section.is-folded")?.querySelector("button[data-fold]");
     if (fold) saveFold(fold, false);
-    store(`docket.tab.${b.closest("[data-tabs]")?.dataset.tabs}`, b.dataset.tab);
+    const bar = b.closest("[data-tabs]");
+    const again = bar?.classList.contains("stack") && currentTab(bar) === b.dataset.tab;
+    store(`docket.tab.${bar?.dataset.tabs}`, again ? "" : b.dataset.tab);
     applyTab();
     return;
   }
