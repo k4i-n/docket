@@ -2060,6 +2060,7 @@ main.single > .tpane {
 }
 .grid.settings > .col {
   gap: 0;
+  container: settings / inline-size;
 }
 section.set-sec {
   background: none;
@@ -2106,6 +2107,17 @@ section.set-sec:first-child {
   min-width: 0;
   min-height: 32px;
   flex-wrap: wrap;
+}
+@container settings (max-width: 700px) {
+  .set-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+  }
+  .set-label {
+    width: auto;
+    line-height: inherit;
+  }
 }
 .seg {
   display: inline-flex;
@@ -2321,26 +2333,50 @@ textarea.text {
   container-type: inline-size;
 }
 .src-actions {
-  display: flex;
-  justify-content: flex-end;
+  display: grid;
+  grid-template-columns: 104px 70px 80px 70px;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   white-space: nowrap;
 }
-@container (max-width: 720px) {
+.src-actions > button {
+  min-width: 0;
+  padding: 0 8px;
+}
+@container (max-width: 520px) {
   .src-grid > .src-actions {
-    grid-row: 2;
+    grid-row: 3;
     grid-column: 1 / -1;
+    justify-self: end;
     margin: 4px 0 2px;
+  }
+}
+@container (max-width: 400px) {
+  .src-grid > .src-actions {
+    display: flex;
     flex-wrap: wrap;
-    justify-content: flex-start;
+    justify-self: start;
+    grid-column: 2 / -1;
+    margin-left: 15px;
+  }
+  .src-actions > span:empty {
+    display: none;
   }
 }
 .src-status {
   display: inline-flex;
   align-items: center;
   gap: 7px;
+  min-width: 0;
   font-weight: 500;
+  white-space: nowrap;
+}
+.src-status > .dot {
+  flex: none;
+}
+.src-status > .src-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .src-status.tone-red {
   color: var(--red);
@@ -2355,6 +2391,7 @@ textarea.text {
 }
 .src-field {
   display: inline-flex;
+  justify-content: flex-end;
   align-items: center;
   gap: 8px;
   font-size: 12px;
@@ -2362,7 +2399,7 @@ textarea.text {
 }
 .src-every {
   flex: none;
-  width: 64px;
+  width: 56px;
 }
 .slider {
   flex: 1;

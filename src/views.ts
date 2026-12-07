@@ -2254,7 +2254,7 @@ function sourceLabel(name: string): string {
 
 function fetchStatus(ctx: Ctx, f: Fetching): string {
   const status = (tone: string, text: string) =>
-    `<span class="src-status tone-${tone}"><span class="dot"></span>${esc(text)}</span>`;
+    `<span class="src-status tone-${tone}" title="${esc(text)}"><span class="dot"></span><span class="src-text">${esc(text)}</span></span>`;
   if (f.error !== null) return status("red", f.error);
   if (f.last !== null) {
     const stale = ctx.now.getTime() - new Date(f.last).getTime() > STALE_MS;
@@ -2277,12 +2277,13 @@ function sourceSwitch(ctx: Ctx, f: Fetching): string {
 
 function sourceActions(f: Fetching): string {
   const removable = f.argv !== null || f.name.startsWith("slack-");
+  const slot = "<span></span>";
   const remove = removable
     ? button("Remove", { act: "source-remove", name: f.name, confirm: `Remove ${sourceLabel(f.name)}?` })
-    : "";
+    : slot;
   const fix = fixKey(f);
-  const fixButton = fix === null ? "" : revealButton(fix.key, fix.label);
-  return `<div class="src-actions">${everyField(f)}${fixButton}${button("Fetch now", { act: "source-fetch", name: f.name }, { disabled: !f.on })}${remove}</div>`;
+  const fixButton = fix === null ? slot : revealButton(fix.key, fix.label);
+  return `<div class="src-actions">${everyField(f) || slot}${fixButton}${button("Fetch now", { act: "source-fetch", name: f.name }, { disabled: !f.on })}${remove}</div>`;
 }
 
 function sourceDetail(f: Fetching): string {

@@ -433,7 +433,7 @@ describe("github", () => {
     assert.doesNotMatch(settings, /data-config-input="github/);
     assert.match(
       settings,
-      /GitHub<\/span><div class="set-control src-grid"><button[^>]*role="switch"[^>]*><span class="knob"><\/span><\/button><span class="src-status tone-green"><span class="dot"><\/span>Synced just now<\/span><div class="src-actions"><button[^>]*data-act="source-fetch" data-name="github">Fetch now<\/button><\/div><span class="src-how">gh, signed in<\/span><\/div>/,
+      /GitHub<\/span><div class="set-control src-grid"><button[^>]*role="switch"[^>]*><span class="knob"><\/span><\/button><span class="src-status tone-green" title="Synced just now"><span class="dot"><\/span><span class="src-text">Synced just now<\/span><\/span><div class="src-actions"><span><\/span><span><\/span><button[^>]*data-act="source-fetch" data-name="github">Fetch now<\/button><span><\/span><\/div><span class="src-how">gh, signed in<\/span><\/div>/,
     );
     const empty = await fetch(`${server.url}/api/v1/config/githubReviewQuery`, {
       method: "PUT",
@@ -652,7 +652,7 @@ describe("github", () => {
       settings,
       /gh is not installed[\s\S]*?<div class="md code-block"><pre><code>brew install gh<\/code><\/pre><\/div>/,
     );
-    assert.match(settings, /<span class="src-status tone-red"><span class="dot"><\/span>gh is not installed<\/span>/);
+    assert.match(settings, /<span class="src-status tone-red" title="gh is not installed"><span class="dot"><\/span><span class="src-text">gh is not installed<\/span><\/span>/);
   });
 
   test("the timer fetches only sources that are on, once their interval passed", async () => {
@@ -1012,7 +1012,7 @@ describe("linear", () => {
     );
     assert.match(
       settings,
-      /<div class="src-actions"><button type="button" data-reveal="setup-key-linear" aria-expanded="false">Set up<\/button><button type="button" class="" data-act="source-fetch" data-name="linear" disabled>Fetch now/,
+      /<div class="src-actions"><span><\/span><button type="button" data-reveal="setup-key-linear" aria-expanded="false">Set up<\/button><button type="button" class="" data-act="source-fetch" data-name="linear" disabled>Fetch now/,
     );
     assert.match(settings, /data-act="source-fetch" data-name="linear" disabled>Fetch now/);
     await docket("config", "fetch", '{"github":true,"linear":true}');
@@ -2428,7 +2428,7 @@ describe("script sources", () => {
     );
     assert.match(
       settings,
-      /<div class="src-actions"><label class="src-field">Every<input class="text src-every" data-source="echo" data-field="every" value="1m"[^>]*><\/label><button[^>]*data-act="source-fetch" data-name="echo">Fetch now/,
+      /<div class="src-actions"><label class="src-field">Every<input class="text src-every" data-source="echo" data-field="every" value="1m"[^>]*><\/label><span><\/span><button[^>]*data-act="source-fetch" data-name="echo">Fetch now/,
     );
     const cursor = (await docket("sources")).match(/echo \| last sync .* \| cursor (\S+)/)?.[1] ?? "";
     await docket("fetch", "echo");
