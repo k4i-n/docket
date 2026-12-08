@@ -1344,6 +1344,41 @@ describe("slack", () => {
     assert.doesNotMatch(await docket("fetch", "slack-acme"), /items: 1 new/);
   });
 
+  test("a Slack thread on an open ticket with no wait is followed, so its replies come from Slack", async () => {
+    await docket("config", "fetch", '{"github":false,"slack-acme":true}');
+    answers.security = (args) =>
+      args.includes("slack-acme") ? { code: 0, stdout: "xoxp-1\n", stderr: "" } : { code: 44, stdout: "", stderr: "" };
+    const root = ts(7200);
+    const reply = ts(600, "000200");
+    await fetch(`${server.url}/api/v1/items`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${server.token}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        items: [{ source: "slack", kind: "thread", url: permalink(root), title: "ENG-42 Sync sessions", ticket: "ENG-42" }],
+      }),
+    });
+    const ok = (body: unknown) => ({ status: 200, body: JSON.stringify({ ok: true, ...(body as object) }) });
+    httpAnswer = (url) => {
+      const u = new URL(url);
+      if (u.pathname === "/api/auth.test") return ok({ user_id: ME, ...WORKSPACE });
+      if (u.pathname === "/api/search.messages") return ok({ messages: { matches: [] } });
+      if (u.pathname === "/api/users.info") return ok({ user: { id: "U3", profile: { display_name: "Ken" } } });
+      if (u.pathname === "/api/conversations.replies")
+        return ok({
+          messages: [
+            { ts: root, text: "sessions drop", user: "U2" },
+            { ts: ts(900, "000300"), text: "my note", user: ME },
+            { ts: reply, text: "fixed on staging", user: "U3" },
+          ],
+        });
+      return { status: 404, body: "" };
+    };
+    assert.match(await docket("fetch", "slack-acme"), /items: 1 new/);
+    const needs = await itemsOf("--needs-me", "--source", "slack");
+    assert.match(needs, /slack\/message \| needs you \| Ken: fixed on staging \| reply \| ENG-42/);
+    assert.doesNotMatch(needs, /my note/);
+  });
+
   test("a sync checks only the waits of its own workspace and keeps the workspace's team id", async () => {
     await docket("config", "fetch", '{"github":false,"slack-acme":true}');
     answers.security = (args) =>

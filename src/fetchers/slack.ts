@@ -591,6 +591,17 @@ async function fetchSlack(sys: System, ctx: Ctx, cursor: string | null, spec: Ke
     `https://${host}/`,
     THREADS,
   );
+  const openDirs = ctx.config.openDirs;
+  const linked = all<ItemRow>(
+    ctx.db,
+    `SELECT * FROM item WHERE source = 'slack' AND kind = 'thread' AND closed_at IS NULL AND ignored IS NULL
+       AND instr(url, ?) = 1 AND NOT EXISTS (SELECT 1 FROM wait WHERE wait.url = item.url)
+       AND ticket_id IN (SELECT id FROM ticket WHERE dir IN (${openDirs.map(() => "?").join(", ")}))
+     ORDER BY first_seen DESC LIMIT ?`,
+    `https://${host}/`,
+    ...openDirs,
+    THREADS,
+  );
   const threads = threadsOf(
     [
       ...recent.filter(kept).map((m) => ({ url: m.permalink, channel: m.channel, after: since })),
@@ -599,6 +610,7 @@ async function fetchSlack(sys: System, ctx: Ctx, cursor: string | null, spec: Ke
         const at = messageOf(i.url ?? "");
         return at === null ? [] : [{ url: i.url ?? "", after: at.ts }];
       }),
+      ...linked.map((i) => ({ url: i.url ?? "", after: since })),
     ],
     2 * THREADS,
   );
