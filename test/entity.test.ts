@@ -55,20 +55,21 @@ describe("keys", () => {
   test("a ticket id, a child key and a d# name the same entities", () => {
     const ctx = setup();
     ticketWithSteps(ctx);
-    const step = call(ctx, "step", "show", { key: "ENG-1#3" });
+    const step = call(ctx, "step", "show", { key: "ENG-1#2" });
     assert.equal(step.kind, "step");
     assert.equal(step.title, "write the migration");
     assert.equal(step.place, "2 of 2");
-    assert.deepEqual(call(ctx, "step", "show", { key: String(step.did) }).key, "ENG-1#3");
+    assert.deepEqual(call(ctx, "step", "show", { key: String(step.did) }).key, "ENG-1#2");
+    assert.equal(call(ctx, "note", "show", { key: "ENG-1#1" }).title, "plan");
     assert.equal(call(ctx, "ticket", "show", { key: "eng-1" }).key, "ENG-1");
   });
 
   test("a key of another kind is refused with the command to type", () => {
     const ctx = setup();
     ticketWithSteps(ctx);
-    const e = refused(() => call(ctx, "step", "show", { key: "ENG-1#2" }));
-    assert.equal(e.error, "ENG-1#2 is a note");
-    assert.equal(e.try, "docket note show ENG-1#2");
+    const e = refused(() => call(ctx, "draft", "show", { key: "ENG-1#1" }));
+    assert.equal(e.error, "ENG-1#1 is a note");
+    assert.equal(e.try, "docket note show ENG-1#1");
   });
 
   test("an unknown key says what a key looks like; a renamed key says where it went", () => {
@@ -77,15 +78,19 @@ describe("keys", () => {
     assert.match(String(refused(() => call(ctx, "step", "show", { key: "ENG-1#9" })).error), /no ENG-1#9/);
     assert.match(String(refused(() => call(ctx, "ticket", "show", { key: "step 3" })).error), /a key is FR-9/);
     call(ctx, "ticket", "set", { key: "ENG-1", fields: { id: "ENG-7" } });
-    const old = refused(() => call(ctx, "step", "show", { key: "ENG-1#3" }));
-    assert.match(String(old.error), /^ENG-1#3 is now ENG-7#3/);
+    const old = refused(() => call(ctx, "step", "show", { key: "ENG-1#2" }));
+    assert.equal(old.error, "ENG-1#2: ENG-1 is now ENG-7, and its steps are numbered there");
+    assert.equal(old.try, "docket step list ENG-7");
     assert.equal(refused(() => call(ctx, "ticket", "show", { key: "ENG-1" })).error, "ENG-1 is now ENG-7");
   });
 
-  test("item show takes any key", () => {
+  test("item show takes any key; a number that is a step and another kind asks which", () => {
     const ctx = setup();
     ticketWithSteps(ctx);
-    assert.equal((entity.itemShow(ctx, "ENG-1#2").json as Data).kind, "note");
+    assert.equal((entity.itemShow(ctx, "ENG-1#2").json as Data).kind, "step");
+    const both = refused(() => entity.itemShow(ctx, "ENG-1#1"));
+    assert.equal(both.error, "ENG-1#1 is step 1 and note #1 on ENG-1");
+    assert.equal(both.try, "docket step show ENG-1#1  or  docket note show ENG-1#1");
     assert.equal((entity.itemShow(ctx, "ENG-1").json as Data).kind, "ticket");
   });
 });
@@ -99,7 +104,7 @@ describe("show", () => {
     const t = call(ctx, "ticket", "show", { key: "ENG-1" });
     assert.deepEqual(
       (t.steps as Data[]).map((s) => s.key),
-      ["ENG-1#3"],
+      ["ENG-1#2"],
     );
     assert.deepEqual(
       (t.notes as Data[]).map((s) => s.title),
@@ -113,7 +118,7 @@ describe("show", () => {
       (full.steps as Data[]).map((s) => [s.key, s.state]),
       [
         ["ENG-1#1", "done"],
-        ["ENG-1#3", "open"],
+        ["ENG-1#2", "open"],
       ],
     );
     assert.equal(full.closed, null);
@@ -126,7 +131,7 @@ describe("show", () => {
     const text = entity.run(ctx, { kind: "ticket", verb: "show", key: "ENG-1" }).text;
     assert.match(
       text,
-      /^steps:\n- d#\d+ {2}ENG-1#1 {2}open {2}read the code\n- d#\d+ {2}ENG-1#3 {2}open {2}write the migration$/m,
+      /^steps:\n- d#\d+ {2}ENG-1#1 {2}open {2}read the code\n- d#\d+ {2}ENG-1#2 {2}open {2}write the migration$/m,
     );
     assert.match(text, /^log:\n- 2026-12-06 \d\d:\d\d {2}read it all$/m);
     assert.doesNotMatch(text, /kind: step/);
@@ -135,8 +140,8 @@ describe("show", () => {
   test("the text form is YAML", () => {
     const ctx = setup();
     ticketWithSteps(ctx);
-    const text = entity.run(ctx, { kind: "note", verb: "show", key: "ENG-1#2" }).text;
-    assert.match(text, /^did: d#\d+\nkind: note\nkey: ENG-1#2\nparent: ENG-1\ntitle: plan\n/);
+    const text = entity.run(ctx, { kind: "note", verb: "show", key: "ENG-1#1" }).text;
+    assert.match(text, /^did: d#\d+\nkind: note\nkey: ENG-1#1\nparent: ENG-1\ntitle: plan\n/);
     assert.match(text, /text: \|-\n {2}first\n {2}second/);
   });
 });
@@ -148,28 +153,28 @@ describe("set", () => {
     const r = call(ctx, "step", "set", { key: "ENG-1#1", fields: { state: "done", evidence: "read" } });
     assert.equal(r.state, "done");
     assert.equal(r.evidence, "read");
-    assert.deepEqual((r.next as Data).key, "ENG-1#3");
+    assert.deepEqual((r.next as Data).key, "ENG-1#2");
   });
 
   test("several fields change together or not at all", () => {
     const ctx = setup();
     ticketWithSteps(ctx);
-    const e = refused(() => call(ctx, "step", "set", { key: "ENG-1#1", fields: { title: "renamed", after: "2" } }));
-    assert.match(String(e.error), /ENG-1#2 is not a step/);
+    const e = refused(() => call(ctx, "step", "set", { key: "ENG-1#1", fields: { title: "renamed", after: "5" } }));
+    assert.match(String(e.error), /no open or done step 5 on ENG-1/);
     assert.equal(call(ctx, "step", "show", { key: "ENG-1#1" }).title, "read the code");
   });
 
   test("a stale rev is refused; the current rev is accepted and bumped", () => {
     const ctx = setup();
     ticketWithSteps(ctx);
-    const rev = Number(call(ctx, "note", "show", { key: "ENG-1#2" }).rev);
+    const rev = Number(call(ctx, "note", "show", { key: "ENG-1#1" }).rev);
     assert.match(
       String(
-        refused(() => call(ctx, "note", "set", { key: "ENG-1#2", fields: { text: "x", rev: String(rev + 5) } })).error,
+        refused(() => call(ctx, "note", "set", { key: "ENG-1#1", fields: { text: "x", rev: String(rev + 5) } })).error,
       ),
       /is stale/,
     );
-    const r = call(ctx, "note", "set", { key: "ENG-1#2", fields: { text: "x", rev: String(rev) } });
+    const r = call(ctx, "note", "set", { key: "ENG-1#1", fields: { text: "x", rev: String(rev) } });
     assert.equal(r.text, "x");
     assert.ok(Number(r.rev) > rev);
   });
@@ -218,7 +223,7 @@ describe("set", () => {
 });
 
 describe("add", () => {
-  test("every kind on a ticket takes the next number of its one sequence", () => {
+  test("every kind but a step takes the ticket's next number; steps number apart", () => {
     const ctx = setup();
     ticketWithSteps(ctx);
     const w = call(ctx, "wait", "add", {
@@ -226,8 +231,8 @@ describe("add", () => {
       fields: { who: "Ana", url: "https://acme.slack.com/archives/C1/p1" },
     });
     const d = call(ctx, "draft", "add", { parent: "ENG-1", fields: { label: "ask ana", text: "Can we?" } });
-    assert.equal(w.key, "ENG-1#4");
-    assert.equal(d.key, "ENG-1#5");
+    assert.equal(w.key, "ENG-1#2");
+    assert.equal(d.key, "ENG-1#3");
     assert.equal(d.text, "Can we?");
   });
 
@@ -268,9 +273,9 @@ describe("add", () => {
       ["acme/web#7"],
     );
     const placed = call(ctx, "link", "set", { key: "https://github.com/acme/web/pull/7", fields: { parent: "ENG-1" } });
-    assert.equal(placed.key, "ENG-1#4");
+    assert.equal(placed.key, "ENG-1#2");
     assert.equal(placed.parent, "ENG-1");
-    assert.equal(call(ctx, "link", "show", { key: "acme/web#7" }).key, "ENG-1#4");
+    assert.equal(call(ctx, "link", "show", { key: "acme/web#7" }).key, "ENG-1#2");
   });
 
   test("a handled PR stays open until GitHub merges or closes it", () => {
@@ -288,14 +293,14 @@ describe("add", () => {
     call(ctx, "link", "add", {}, pr("approved"));
     call(ctx, "link", "set", { key: "acme/web#8", fields: { parent: "ENG-1", state: "done" } });
     const open = () => (call(ctx, "link", "list", { parent: "ENG-1" }).items as Data[]).map((i) => [i.key, i.state]);
-    assert.deepEqual(open(), [["ENG-1#4", "handled"]]);
+    assert.deepEqual(open(), [["ENG-1#2", "handled"]]);
     assert.deepEqual(
       (call(ctx, "link", "list", { parent: "ENG-1", fields: { state: "handled" } }).items as Data[]).length,
       1,
     );
-    assert.equal(call(ctx, "link", "set", { key: "ENG-1#4", fields: { state: "done" } }).state, "handled");
-    assert.equal(call(ctx, "link", "set", { key: "ENG-1#4", fields: { state: "open" } }).state, "open");
-    call(ctx, "link", "set", { key: "ENG-1#4", fields: { state: "handled" } });
+    assert.equal(call(ctx, "link", "set", { key: "ENG-1#2", fields: { state: "done" } }).state, "handled");
+    assert.equal(call(ctx, "link", "set", { key: "ENG-1#2", fields: { state: "open" } }).state, "open");
+    call(ctx, "link", "set", { key: "ENG-1#2", fields: { state: "handled" } });
     call(ctx, "link", "add", {}, pr("merged"));
     assert.deepEqual(open(), []);
   });
@@ -306,18 +311,27 @@ describe("add", () => {
     const url = "https://github.com/acme/web/releases/tag/v1.0.0";
     call(ctx, "link", "add", {}, JSON.stringify({ source: "github", kind: "pr", ref: url, url, title: url }));
     call(ctx, "link", "set", { key: url, fields: { parent: "ENG-1" } });
-    assert.equal(call(ctx, "link", "show", { key: "ENG-1#4" }).state, "open");
-    assert.equal(call(ctx, "link", "set", { key: "ENG-1#4", fields: { state: "done" } }).state, "done");
+    assert.equal(call(ctx, "link", "show", { key: "ENG-1#2" }).state, "open");
+    assert.equal(call(ctx, "link", "set", { key: "ENG-1#2", fields: { state: "done" } }).state, "done");
   });
 });
 
 describe("remove", () => {
-  test("a step, a note and an unsent draft are removed; their numbers stay used", () => {
+  test("a removed note's number stays used; a removed step closes the gap in the steps", () => {
     const ctx = setup();
     ticketWithSteps(ctx);
-    assert.equal(call(ctx, "note", "remove", { key: "ENG-1#2" }).state, "removed");
-    assert.match(String(refused(() => call(ctx, "note", "show", { key: "ENG-1#2" })).error), /ENG-1#2/);
-    assert.equal(call(ctx, "step", "add", { parent: "ENG-1", fields: { title: "ship" } }).key, "ENG-1#4");
+    assert.equal(call(ctx, "note", "remove", { key: "ENG-1#1" }).state, "removed");
+    assert.match(String(refused(() => call(ctx, "note", "show", { key: "ENG-1#1" })).error), /ENG-1#1/);
+    assert.equal(call(ctx, "note", "add", { parent: "ENG-1", fields: { title: "plan 2", text: "x" } }).key, "ENG-1#2");
+    assert.equal(call(ctx, "step", "add", { parent: "ENG-1", fields: { title: "ship" } }).key, "ENG-1#3");
+    assert.equal(call(ctx, "step", "remove", { key: "ENG-1#1" }).state, "removed");
+    assert.deepEqual(
+      (call(ctx, "step", "list", { parent: "ENG-1" }).items as Data[]).map((s) => [s.key, s.title]),
+      [
+        ["ENG-1#1", "write the migration"],
+        ["ENG-1#2", "ship"],
+      ],
+    );
   });
 
   test("a sent draft, a closed wait and a ticket that holds anything stay", () => {
@@ -353,8 +367,12 @@ describe("list", () => {
     call(ctx, "step", "add", { parent: "ENG-1", fields: { title: "first now", after: "0" } });
     const all = call(ctx, "step", "list", { parent: "ENG-1" });
     assert.deepEqual(
-      (all.items as Data[]).map((s) => s.key),
-      ["ENG-1#4", "ENG-1#1", "ENG-1#3"],
+      (all.items as Data[]).map((s) => [s.key, s.title]),
+      [
+        ["ENG-1#1", "first now"],
+        ["ENG-1#2", "read the code"],
+        ["ENG-1#3", "write the migration"],
+      ],
     );
     call(ctx, "step", "set", { key: "ENG-1#1", fields: { state: "done" } });
     const done = call(ctx, "step", "list", { parent: "ENG-1", fields: { state: "done" } });
@@ -367,7 +385,7 @@ describe("list", () => {
     const open = call(ctx, "step", "list", { parent: "ENG-1" });
     assert.deepEqual(
       (open.items as Data[]).map((s) => s.key),
-      ["ENG-1#4", "ENG-1#3"],
+      ["ENG-1#2", "ENG-1#3"],
     );
     assert.equal(open.closed, 1);
     assert.equal(open.closed_try, "docket step list ENG-1 --all");
@@ -381,11 +399,11 @@ describe("list", () => {
     const ctx = setup();
     ticketWithSteps(ctx);
     call(ctx, "step", "set", { key: "ENG-1#1", fields: { state: "done" } });
-    call(ctx, "step", "set", { key: "ENG-1#3", fields: { date: "2026-12-09" } });
+    call(ctx, "step", "set", { key: "ENG-1#2", fields: { date: "2026-12-09" } });
     const text = entity.run(ctx, { kind: "step", verb: "list", parent: "ENG-1" }).text;
     assert.match(
       text,
-      /^d#\d+ {2}ENG-1#3 {2}open {2}2026-12-09 {2}write the migration\n\+1 closed: docket step list ENG-1 --all$/,
+      /^d#\d+ {2}ENG-1#2 {2}open {2}2026-12-09 {2}write the migration\n\+1 closed: docket step list ENG-1 --all$/,
     );
     const full = entity.run(ctx, { kind: "step", verb: "list", parent: "ENG-1", full: true }).text;
     assert.match(full, /^items:\n- did: d#\d+\n {2}kind: step/);
@@ -398,7 +416,7 @@ describe("list", () => {
     ticketWithSteps(ctx);
     assert.deepEqual(
       (call(ctx, "step", "list", { fields: { parent: "ENG-1" } }).items as Data[]).map((s) => s.key),
-      ["ENG-1#1", "ENG-1#3"],
+      ["ENG-1#1", "ENG-1#2"],
     );
     const field = refused(() => call(ctx, "step", "list", { parent: "ENG-1", fields: { colour: "red" } }));
     assert.match(String(field.error), /a step has no field colour/);
@@ -428,7 +446,7 @@ describe("list", () => {
     const files = call(ctx, "file", "list", { parent: "ENG-1" }).items as Data[];
     assert.deepEqual(
       files.map((f) => [f.key, f.title, f.state]),
-      [["ENG-1#4", "plan.md", "present"]],
+      [["ENG-1#2", "plan.md", "present"]],
     );
   });
 
@@ -454,13 +472,13 @@ describe("item", () => {
   test("find puts the exact key first, then matches by words", () => {
     const ctx = setup();
     ticketWithSteps(ctx);
-    const exact = (entity.itemFind(ctx, "ENG-1#3", null, 10).json as Data).items as Data[];
-    assert.equal(exact[0]?.key, "ENG-1#3");
+    const exact = (entity.itemFind(ctx, "ENG-1#2", null, 10).json as Data).items as Data[];
+    assert.equal(exact[0]?.key, "ENG-1#2");
     assert.equal(exact[0]?.match, "key");
     const words = (entity.itemFind(ctx, "migration", null, 10).json as Data).items as Data[];
     assert.deepEqual(
       words.map((w) => w.key),
-      ["ENG-1#3"],
+      ["ENG-1#2"],
     );
     assert.equal(((entity.itemFind(ctx, "migration", "ENG-1", 10).json as Data).items as Data[]).length, 1);
   });

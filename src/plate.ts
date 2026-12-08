@@ -17,7 +17,7 @@ import {
 import { type Dids, dids } from "./did.ts";
 import { folds, itemLabel, queued, UNPLACED, UNPLACED_HINT, unplacedItems } from "./items.ts";
 import { handledOn } from "./reflect.ts";
-import { firstLine, places } from "./steps.ts";
+import { firstLine, stepTotal } from "./steps.ts";
 import { cut, DocketError, nowIso, nowTs, shiftDate, startOfDayIso, today } from "./util.ts";
 
 export type GroupKey =
@@ -373,11 +373,11 @@ export function buildPlate(ctx: Ctx, options: PlateOptions = {}): Plate {
     });
   }
 
-  const placeCache = new Map<string, ReturnType<typeof places>>();
+  const totals = new Map<string, number>();
   const placed = (s: StepRow): string => {
-    const known = placeCache.get(s.ticket_id) ?? places(ctx.db, s.ticket_id);
-    placeCache.set(s.ticket_id, known);
-    return `(${known.at.get(s.n) ?? "-"}/${known.total}) ${s.title}`;
+    const total = totals.get(s.ticket_id) ?? stepTotal(ctx.db, s.ticket_id);
+    totals.set(s.ticket_id, total);
+    return `(${s.n ?? "-"}/${total}) ${s.title}`;
   };
 
   for (const s of all<StepRow>(
@@ -386,7 +386,7 @@ export function buildPlate(ctx: Ctx, options: PlateOptions = {}): Plate {
   )) {
     if (!open.has(s.ticket_id)) continue;
     rows.push({
-      key: `step-${s.ticket_id}-${s.n}`,
+      key: `step-${s.id}`,
       id: d.row("step", s.id),
       group: "doing",
       kind: "step",
@@ -408,7 +408,7 @@ export function buildPlate(ctx: Ctx, options: PlateOptions = {}): Plate {
     if (!due && !options.all) continue;
     const when = s.on_date === day ? "" : ` · ${shortDate(s.on_date ?? "")}`;
     rows.push({
-      key: `step-${s.ticket_id}-${s.n}`,
+      key: `step-${s.id}`,
       id: d.row("step", s.id),
       group: due ? "dated" : "later",
       kind: "step",

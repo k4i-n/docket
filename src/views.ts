@@ -45,7 +45,7 @@ import { buildPlate, NEED_GROUPS, nextUp, GROUPS as PLATE_GROUPS, type PlateRow 
 import type { RecurringRule } from "./recurring.ts";
 import { neighbours } from "./reflect.ts";
 import { teamOf, workspaceOf, workspacesByTeam } from "./slackteam.ts";
-import { firstLine, isDoing, listSteps, places, progress } from "./steps.ts";
+import { firstLine, isDoing, listSteps, progress } from "./steps.ts";
 import { parseTable } from "./table.ts";
 import { cut, githubName, githubRef, isDate, nowIso, nowTs, sinceDate, startOfDayIso, today } from "./util.ts";
 
@@ -1257,7 +1257,7 @@ function plateNeed(ctx: Ctx, r: PlateRow): Need {
           Number(r.id.slice(2)),
         )
       : undefined;
-  const step = s === undefined ? null : { ticket: s.ticket_id, n: s.n, did: r.id };
+  const step = s === undefined ? null : { ticket: s.ticket_id, n: r.id, did: r.id };
   return {
     key: r.key,
     rank: 0,
@@ -1461,7 +1461,7 @@ function issueItem(ctx: Ctx, t: Ticket, n: NoteRow): string[] {
 }
 
 function stepMenu(ticket: string, s: StepRow, did: string): string[] {
-  const step = { ticket, n: s.n, did };
+  const step = { ticket, n: did, did };
   if (s.dropped_at !== null) return [menuItem("undo", "Bring back", { act: "row-reopen", row: did })];
   const state =
     s.done_at !== null
@@ -1483,15 +1483,15 @@ function stepStamp(s: StepRow): Stamp {
   return ["", s.created_at];
 }
 
-function stepRow(ctx: Ctx, ticket: string, s: StepRow, place: number | undefined): string {
-  const step = { ticket, n: s.n };
+function stepRow(ctx: Ctx, ticket: string, s: StepRow): string {
   const did = dids(ctx.db).row("step", s.id);
+  const step = { ticket, n: did };
   const about = firstLine(s.description);
   const doing = isDoing(s) ? pill("doing", "blue") : "";
   const on = s.on_date === null || s.done_at !== null ? "" : pill(`on ${s.on_date}`, "teal");
   const evidence = s.evidence ? linker(ctx)(s.evidence, "↗", "e-ref") : "";
   const row: Need = {
-    key: `s-${s.n}`,
+    key: `s-${s.id}`,
     rank: 0,
     since: s.created_at,
     stamp: stepStamp(s),
@@ -1503,7 +1503,7 @@ function stepRow(ctx: Ctx, ticket: string, s: StepRow, place: number | undefined
     ]),
     verb: "",
     tone: "grey",
-    lead: `<span class="check" data-n="${place ?? "–"}"></span>`,
+    lead: `<span class="check" data-n="${s.n ?? "–"}"></span>`,
     state: s.dropped_at !== null ? "dropped" : s.done_at !== null ? "done" : isDoing(s) ? "doing" : "",
     title: `<span class="need-title">${line(ctx, s.title)}</span>${doing}${on}${evidence}`,
     sub: about === null ? "" : line(ctx, about),
@@ -1946,7 +1946,6 @@ export function ticketPane(ctx: Ctx, id: string): string {
   const t = getTicket(ctx.db, id);
   const recurring = t.recurring === 1;
   const steps = listSteps(ctx.db, id, true);
-  const place = places(ctx.db, id);
   const items = all<ItemRow>(ctx.db, "SELECT * FROM item WHERE ticket_id = ? ORDER BY needs_me DESC, id DESC", id);
   const waits = all<WaitRow>(
     ctx.db,
@@ -2015,7 +2014,7 @@ export function ticketPane(ctx: Ctx, id: string): string {
     steps.length === 0
       ? empty()
       : `${progressView(p.done, p.total, true, t.dir === "done")}<ol class="rows steps">${steps
-          .map((s) => stepRow(ctx, t.id, s, place.at.get(s.n)))
+          .map((s) => stepRow(ctx, t.id, s))
           .join("")}${openRows(openSteps)}</ol>`;
   const stepsBlock =
     recurring && steps.length === 0

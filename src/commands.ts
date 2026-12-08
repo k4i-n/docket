@@ -13,7 +13,7 @@ import {
   type ItemRow,
   NEXT_GONE,
   type NoteRow,
-  nextNumberOf,
+  numberSteps,
   one,
   PRIORITIES,
   SETTABLE_FIELDS,
@@ -28,7 +28,7 @@ import * as files from "./files.ts";
 import { span } from "./horizon.ts";
 import { itemByGithubRef, itemLabel, itemName, prBodyTitle } from "./items.ts";
 import { fileTitle } from "./parse.ts";
-import { listSteps, places, progress, stepLine } from "./steps.ts";
+import { listSteps, progress, stepLine } from "./steps.ts";
 import { cut, DocketError, nowIso, nowTs, pastTime, sendTime, today } from "./util.ts";
 
 export type Ctx = { db: DatabaseSync; config: Config; now: Date; files: string };
@@ -234,7 +234,6 @@ export function ticket(ctx: Ctx, id: string, options: TicketOptions = {}): Resul
     options.all === true || lastDone === undefined
       ? []
       : [`  ${doneSteps.length} done, last ${today(new Date(lastDone), ctx.config.timezone)} (--all lists them)`];
-  const place = places(ctx.db, t.id);
   const steps = progress(ctx.db, t.id);
   const d = dids(ctx.db);
   const notes = all<{ title: string }>(
@@ -262,7 +261,7 @@ export function ticket(ctx: Ctx, id: string, options: TicketOptions = {}): Resul
     `steps: ${steps.done}/${steps.total}`,
     ...doneFold,
     ...shownSteps.flatMap((s) => [
-      `  ${stepLine(s, place.at.get(s.n) ?? null, d.row("step", s.id))}`,
+      `  ${stepLine(s, s.n, d.row("step", s.id))}`,
       ...(s.description === null ? [] : s.description.split("\n").map((l) => `      ${l}`)),
     ]),
     `open rows: ${rows.length}`,
@@ -1249,10 +1248,11 @@ export function mergeTicket(ctx: Ctx, id: string, into: string): Result {
     ctx,
     "UPDATE step SET ticket_id = ?, n = n + ?, pos = pos + ? WHERE ticket_id = ?",
     into,
-    nextNumberOf(ctx.db, into) - 1,
+    offset("step", "n"),
     offset("step", "pos"),
     id,
   );
+  numberSteps(ctx.db, into);
   exec(
     ctx,
     `UPDATE note SET ticket_id = ?1, position = position + ?2,

@@ -49,7 +49,7 @@ verbs   list [<parent>] [field value]... [-n 50] [--offset 0] [--all]   open row
         remove <key> [rev <n>]
 
 keys    FR-9          a ticket
-        FR-9#15       anything on FR-9: one number sequence per ticket, never reused
+        FR-9#4        step 4 of FR-9 (steps number 1..N in order), or #4 of any other kind on FR-9
         owner/repo#12 or a url   a link
         d#2440        any entity, as the plate shows it
 

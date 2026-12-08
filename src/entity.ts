@@ -10,6 +10,7 @@ import {
   getTicket,
   type ItemRow,
   itemFinished,
+  numberSteps,
   one,
   PRIORITIES,
   prOpen,
@@ -236,6 +237,39 @@ function child(ctx: Ctx, ticket: string, n: number, given: string): DidRow {
   return fail(`no ${given}: ${ticket} lists what it holds`, { try: `docket ticket show ${ticket}` });
 }
 
+function stepAt(ctx: Ctx, ticket: string, n: number): DidRow | undefined {
+  return one<DidRow>(
+    ctx.db,
+    `SELECT did.* FROM step JOIN did ON did.kind = 'step' AND did.row = step.id AND did.gone_at IS NULL
+     WHERE step.ticket_id = ? AND step.n = ?`,
+    ticket,
+    n,
+  );
+}
+
+function numbered(
+  ctx: Ctx,
+  ticket: string | null,
+  owner: string,
+  n: number,
+  given: string,
+  kind: Kind | "item",
+): DidRow {
+  const moved = ticket === null ? movedTo(ctx, owner) : null;
+  if (kind === "step" && moved !== null)
+    fail(`${given}: ${owner} is now ${moved}, and its steps are numbered there`, { try: `docket step list ${moved}` });
+  const step = ticket === null ? undefined : stepAt(ctx, ticket, n);
+  if (kind === "step" && ticket !== null)
+    return step ?? fail(`no ${given}: ${ticket} lists its steps`, { try: `docket ticket show ${ticket}` });
+  if (kind !== "item" || step === undefined) return child(ctx, owner, n, given);
+  const other = one<DidRow>(ctx.db, "SELECT * FROM did WHERE ticket = ? AND n = ? AND gone_at IS NULL", ticket, n);
+  if (other === undefined) return step;
+  const also = KIND_OF[other.kind];
+  return fail(`${given} is step ${n} and ${also} #${n} on ${ticket}`, {
+    try: `docket step show ${given}  or  docket ${also} show ${given}`,
+  });
+}
+
 function linkDid(ctx: Ctx, given: string): DidRow | undefined {
   const i =
     items.itemByRef(ctx.db, given) ??
@@ -264,7 +298,7 @@ export function resolveKey(ctx: Ctx, raw: string, kind: Kind | "item"): DidRow {
     const ticket = ticketIdOf(ctx, childKey[1] as string);
     const moved = ticket === null ? movedTo(ctx, childKey[1] as string) : null;
     if (ticket !== null || moved !== null)
-      return child(ctx, ticket ?? (childKey[1] as string), Number(childKey[2]), key);
+      return numbered(ctx, ticket, ticket ?? (childKey[1] as string), Number(childKey[2]), key, kind);
   }
   const link = linkDid(ctx, key);
   if (link !== undefined) return link;
@@ -293,6 +327,10 @@ function itemRow(ctx: Ctx, d: DidRow): ItemRow {
 
 export function keyOf(ctx: Ctx, d: DidRow): string {
   if (d.kind === "ticket") return d.ticket ?? didText(d.id);
+  if (d.kind === "step") {
+    const n = one<{ n: number | null }>(ctx.db, "SELECT n FROM step WHERE id = ?", d.row)?.n ?? null;
+    return d.ticket === null || n === null ? didText(d.id) : `${d.ticket}#${n}`;
+  }
   if (d.ticket !== null && d.n !== null) return `${d.ticket}#${d.n}`;
   if (d.kind === "item") return itemRow(ctx, d).ref;
   return didText(d.id);
@@ -344,9 +382,7 @@ function identity(ctx: Ctx, d: DidRow, state: string | null, title: string | nul
 }
 
 function stepPlace(ctx: Ctx, s: StepRow): string | null {
-  const p = steps.places(ctx.db, s.ticket_id);
-  const place = p.at.get(s.n);
-  return place === undefined ? null : `${place} of ${p.total}`;
+  return s.n === null ? null : `${s.n} of ${steps.stepTotal(ctx.db, s.ticket_id)}`;
 }
 
 function filled(value: string | null): string | null {
@@ -546,15 +582,19 @@ function pageText(data: Entity, field: string, format: (e: Entity) => string): s
 }
 
 function childrenOf(ctx: Ctx, ticket: string, kind: DidKind): DidRow[] {
-  const rows = all<DidRow>(
+  if (kind === "step")
+    return all<DidRow>(
+      ctx.db,
+      `SELECT did.* FROM step JOIN did ON did.kind = 'step' AND did.row = step.id AND did.gone_at IS NULL
+       WHERE step.ticket_id = ? ORDER BY step.pos, step.id`,
+      ticket,
+    );
+  return all<DidRow>(
     ctx.db,
     "SELECT * FROM did WHERE ticket = ? AND kind = ? AND gone_at IS NULL AND n IS NOT NULL ORDER BY n",
     ticket,
     kind,
   );
-  if (kind !== "step") return rows;
-  const pos = new Map(steps.listSteps(ctx.db, ticket, true).map((s, i) => [s.id, i]));
-  return rows.sort((a, b) => (pos.get(a.row ?? 0) ?? 0) - (pos.get(b.row ?? 0) ?? 0));
 }
 
 const CLOSED = ["done", "dropped", "sent", "answered", "gone", "yes", "no", "closed"];
@@ -825,11 +865,17 @@ function has(fields: Values, name: string): boolean {
 
 function stepAfter(ctx: Ctx, ticket: string, value: string | null): number | null {
   if (value === null) return null;
-  const n = Number(value);
-  if (n === 0) return 0;
-  const target = one<DidRow>(ctx.db, "SELECT * FROM did WHERE ticket = ? AND n = ? AND gone_at IS NULL", ticket, n);
-  if (target === undefined || target.kind !== "step") fail(`after ${value}: ${ticket}#${value} is not a step`);
-  return n;
+  if (value.trim() === "0") return 0;
+  const step = isDid(value)
+    ? one<StepRow>(
+        ctx.db,
+        "SELECT step.* FROM did JOIN step ON step.id = did.row WHERE did.id = ? AND did.kind = 'step' AND did.gone_at IS NULL",
+        Number(value.trim().slice(2)),
+      )
+    : one<StepRow>(ctx.db, "SELECT * FROM step WHERE ticket_id = ? AND n = ?", ticket, Number(value));
+  if (step === undefined || step.ticket_id !== ticket || step.n === null)
+    fail(`after ${value}: no open or done step ${value} on ${ticket}`);
+  return step.n;
 }
 
 function setTicket(ctx: Ctx, d: DidRow, fields: Values, hooks: Hooks | null): DidRow {
@@ -882,7 +928,7 @@ function ticketPlace(ctx: Ctx, id: string, after: string | null): number {
 
 function setStep(ctx: Ctx, d: DidRow, fields: Values): void {
   const s = one<StepRow>(ctx.db, "SELECT * FROM step WHERE id = ?", d.row) as StepRow;
-  const n = String(s.n);
+  const n = didText(d.id);
   const edits = ["title", "after", "date", "description"].filter((f) => has(fields, f));
   if (edits.length > 0)
     steps.edit(
@@ -901,15 +947,15 @@ function setStep(ctx: Ctx, d: DidRow, fields: Values): void {
   if (state === now) return;
   if (state === "done") steps.done(ctx, s.ticket_id, n, text(fields, "evidence"));
   if (state === "dropped") steps.drop(ctx, s.ticket_id, n);
-  if (state === "open" || state === "started") reopenStep(ctx, s);
+  if (state === "open" || state === "started") reopenStep(ctx, s, n);
   if (state === "started") steps.start(ctx, s.ticket_id, n);
 }
 
-function reopenStep(ctx: Ctx, s: StepRow): void {
+function reopenStep(ctx: Ctx, s: StepRow, did: string): void {
   for (let i = 0; i < 2; i++) {
     const now = one<StepRow>(ctx.db, "SELECT * FROM step WHERE id = ?", s.id) as StepRow;
     if (stepState(now) === "open") return;
-    steps.reopen(ctx, s.ticket_id, String(s.n));
+    steps.reopen(ctx, s.ticket_id, did);
   }
 }
 
@@ -1191,6 +1237,7 @@ function remove(ctx: Ctx, kind: Kind, d: DidRow, fields: Values, hooks: Hooks | 
     }
     if (kind === "step") {
       ctx.db.prepare("DELETE FROM step WHERE id = ?").run(d.row);
+      numberSteps(ctx.db, d.ticket ?? "");
       return;
     }
     if (kind === "gate") {

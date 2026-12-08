@@ -12,7 +12,7 @@ import {
   sameChannel,
 } from "./config.ts";
 import { getTicket, NEXT_GONE, one, SETTABLE_FIELDS, transaction, type WaitRow } from "./db.ts";
-import { resolveDids } from "./did.ts";
+import { isDid, resolveDids } from "./did.ts";
 import * as entity from "./entity.ts";
 import type { Resolved } from "./fetchers/slack.ts";
 import * as items from "./items.ts";
@@ -104,6 +104,13 @@ function stepRef(a: Args, key: string): number | null {
   if (value === undefined) return null;
   if (!Number.isInteger(value)) throw new DocketError(`${key} takes a step's d#, or 0 for the top`);
   return value as number;
+}
+
+function stepKey(a: Args, key: string): string | null {
+  const value = a[key];
+  if (value === undefined) return null;
+  if (typeof value === "string" && isDid(value)) return value;
+  return String(stepRef(a, key));
 }
 
 function count(a: Args, key: string, fallback: number): number {
@@ -814,11 +821,10 @@ export const ROUTES: Route[] = [
       on: { type: "string" },
     },
     run: (ctx, a) => {
-      const n = stepRef(a, "n");
+      const n = stepKey(a, "n");
       const on = opt(a, "on");
       const description = opt(a, "description");
-      if (n !== null)
-        return steps.edit(ctx, str(a, "id"), String(n), opt(a, "title"), stepRef(a, "after"), on, description);
+      if (n !== null) return steps.edit(ctx, str(a, "id"), n, opt(a, "title"), stepRef(a, "after"), on, description);
       const title = opt(a, "title");
       if (title === null) throw new DocketError("give title to add a step, or n to change one");
       return steps.add(ctx, str(a, "id"), title, stepRef(a, "after"), on, description);

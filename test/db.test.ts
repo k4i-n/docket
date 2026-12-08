@@ -28,6 +28,13 @@ const keys = (db: DatabaseSync, ticket: string) =>
     ticket,
   ).map((r) => `${r.kind} ${r.n}`);
 
+const stepKeys = (db: DatabaseSync, ticket: string) =>
+  all<{ n: number | null; title: string }>(
+    db,
+    "SELECT n, title FROM step WHERE ticket_id = ? ORDER BY pos, id",
+    ticket,
+  ).map((r) => `${r.n ?? "-"} ${r.title}`);
+
 describe("transaction", () => {
   test("a failing inner transaction rolls back only its own writes", () => {
     const db = openDb(":memory:");
@@ -60,8 +67,8 @@ describe("transaction", () => {
   });
 });
 
-describe("one number sequence per ticket", () => {
-  test("every kind on a ticket takes the next number; a number is never reused", () => {
+describe("numbers on a ticket", () => {
+  test("steps are numbered 1..N in their order; every other kind takes the ticket's next number, never reused", () => {
     const { db, ctx, dir } = setup();
     commands.ticketNew(ctx, "ENG-1", "Sessions", "todo");
     steps.add(ctx, "ENG-1", "read the code");
@@ -70,14 +77,20 @@ describe("one number sequence per ticket", () => {
     commands.draft(ctx, "ENG-1", "ask product", "Can we?", null, null);
     commands.note(ctx, "ENG-1", "plan", "body", "detail");
     steps.add(ctx, "ENG-1", "write the migration");
-    assert.deepEqual(keys(db, "ENG-1"), ["step 1", "gate 2", "wait 3", "draft 4", "note 5", "step 6"]);
+    assert.deepEqual(keys(db, "ENG-1"), ["gate 1", "wait 2", "draft 3", "note 4"]);
+    assert.deepEqual(stepKeys(db, "ENG-1"), ["1 read the code", "2 write the migration"]);
     commands.noteRemove(ctx, "ENG-1", "plan");
-    steps.add(ctx, "ENG-1", "ship it");
-    assert.deepEqual(keys(db, "ENG-1").at(-1), "step 7");
-    assert.deepEqual(
-      all<{ n: number }>(db, "SELECT n FROM step ORDER BY id").map((r) => r.n),
-      [1, 6, 7],
-    );
+    commands.note(ctx, "ENG-1", "plan 2", "body", "detail");
+    assert.deepEqual(keys(db, "ENG-1").at(-1), "note 5");
+    steps.add(ctx, "ENG-1", "ship it", 1);
+    assert.deepEqual(stepKeys(db, "ENG-1"), ["1 read the code", "2 ship it", "3 write the migration"]);
+    const shipIt = steps.stepDid(db, steps.getStep(ctx, "ENG-1", 2));
+    steps.drop(ctx, "ENG-1", "2");
+    assert.deepEqual(stepKeys(db, "ENG-1"), ["1 read the code", "- ship it", "2 write the migration"]);
+    steps.reopen(ctx, "ENG-1", shipIt);
+    assert.deepEqual(stepKeys(db, "ENG-1"), ["1 read the code", "2 ship it", "3 write the migration"]);
+    steps.edit(ctx, "ENG-1", "3", null, 0);
+    assert.deepEqual(stepKeys(db, "ENG-1"), ["1 write the migration", "2 read the code", "3 ship it"]);
     rmSync(dir, { recursive: true, force: true });
   });
 
@@ -118,14 +131,16 @@ describe("one number sequence per ticket", () => {
     steps.add(ctx, "ENG-2", "b");
     steps.add(ctx, "ENG-2", "c");
     commands.rename(ctx, "ENG-1", "ENG-9");
-    assert.deepEqual(keys(db, "ENG-9"), ["step 1", "note 2"]);
+    assert.deepEqual(keys(db, "ENG-9"), ["note 1"]);
+    assert.deepEqual(stepKeys(db, "ENG-9"), ["1 a"]);
     commands.mergeTicket(ctx, "ENG-9", "ENG-2");
-    assert.deepEqual(keys(db, "ENG-2"), ["step 1", "step 2", "step 3", "note 4"]);
+    assert.deepEqual(keys(db, "ENG-2"), ["note 1"]);
+    assert.deepEqual(stepKeys(db, "ENG-2"), ["1 b", "2 c", "3 a"]);
     assert.deepEqual(
       all<{ ticket: string; n: number }>(db, "SELECT ticket, n FROM did_key ORDER BY ticket, n").map(
         (r) => `${r.ticket}#${r.n}`,
       ),
-      ["ENG-1#1", "ENG-1#2", "ENG-9#1", "ENG-9#2"],
+      ["ENG-1#1", "ENG-9#1"],
     );
     rmSync(dir, { recursive: true, force: true });
   });
@@ -147,7 +162,38 @@ describe("one number sequence per ticket", () => {
     const file = db.location() as string;
     db.close();
     const again = openDb(file);
-    assert.deepEqual(keys(again, "ENG-1"), ["step 1", "step 2", "note 3"]);
+    assert.deepEqual(keys(again, "ENG-1"), ["note 3"]);
+    assert.deepEqual(stepKeys(again, "ENG-1"), ["1 read the code", "2 ship it"]);
+    again.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("v47 steps take their places, keep their old shared numbers as moved keys, and leave them unused", () => {
+    const { db, ctx, dir } = setup();
+    commands.ticketNew(ctx, "ENG-1", "Sessions", "todo");
+    for (const title of ["a", "b", "c"]) steps.add(ctx, "ENG-1", title);
+    commands.note(ctx, "ENG-1", "plan", "body", "detail");
+    steps.drop(ctx, "ENG-1", "2");
+    db.exec(`DROP TRIGGER did_step_ai; DROP TRIGGER did_step_move;
+      UPDATE step SET n = NULL;
+      UPDATE step SET n = CASE title WHEN 'a' THEN 2 WHEN 'b' THEN 3 ELSE 5 END;
+      UPDATE did SET n = (SELECT n FROM step WHERE id = did.row) WHERE kind = 'step';
+      UPDATE did SET n = 4 WHERE kind = 'note';
+      UPDATE meta SET value = '47' WHERE key = 'schema_version';`);
+    const file = db.location() as string;
+    db.close();
+    const again = openDb(file);
+    assert.deepEqual(stepKeys(again, "ENG-1"), ["1 a", "- b", "2 c"]);
+    assert.deepEqual(keys(again, "ENG-1"), ["note 4"]);
+    assert.deepEqual(
+      all<{ n: number }>(again, "SELECT n FROM did_key WHERE ticket = 'ENG-1' ORDER BY n").map((r) => r.n),
+      [1, 2, 3, 5],
+    );
+    const ctx2 = { ...ctx, db: again };
+    commands.note(ctx2, "ENG-1", "more", "body", "detail");
+    assert.deepEqual(keys(again, "ENG-1").at(-1), "note 6");
+    steps.add(ctx2, "ENG-1", "d");
+    assert.deepEqual(stepKeys(again, "ENG-1"), ["1 a", "- b", "2 c", "3 d"]);
     again.close();
     rmSync(dir, { recursive: true, force: true });
   });

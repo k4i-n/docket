@@ -65,7 +65,7 @@ describe("row ids", () => {
     assert.equal(parseRow(ctx(), PR).kind, "item");
     assert.equal(parseRow(ctx(), "acme/web#7").kind, "item");
     assert.equal(parseRow(ctx(), "d#3").kind, "wait");
-    assert.deepEqual(parseRow(ctx(), "d#4"), { kind: "step", ticket: "ENG-1", n: first() });
+    assert.deepEqual(parseRow(ctx(), "d#4"), { kind: "step", ticket: "ENG-1", n: "d#4" });
     assert.equal(parseRow(ctx(), "d#5").kind, "draft");
     assert.equal(parseRow(ctx(), "d#6").kind, "draft");
     assert.deepEqual(parseRow(ctx(), "d#7"), { kind: "gate", ticket: "ENG-1" });
@@ -137,11 +137,11 @@ describe("row ids", () => {
   test("a renamed ticket keeps its d#; a merged one names where it went", () => {
     commands.rename(ctx(), "ENG-1", "ENG-9");
     assert.deepEqual(parseRow(ctx(), "d#1"), { kind: "ticket", ticket: "ENG-9" });
-    assert.deepEqual(parseRow(ctx(), "d#4"), { kind: "step", ticket: "ENG-9", n: Number(nthStep(db, "ENG-9", 1)) });
+    assert.deepEqual(parseRow(ctx(), "d#4"), { kind: "step", ticket: "ENG-9", n: "d#4" });
     commands.ticketNew(ctx(), "ENG-2", "Other", "todo");
     commands.mergeTicket(ctx(), "ENG-9", "ENG-2");
     assert.throws(() => parseRow(ctx(), "d#1"), /d#1 was ENG-9, now ENG-2/);
-    assert.deepEqual(parseRow(ctx(), "d#4"), { kind: "step", ticket: "ENG-2", n: Number(nthStep(db, "ENG-2", 1)) });
+    assert.deepEqual(parseRow(ctx(), "d#4"), { kind: "step", ticket: "ENG-2", n: "d#4" });
   });
 });
 

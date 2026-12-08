@@ -345,7 +345,7 @@ describe("delete and merge", () => {
       sql<{ n: number; title: string }>("SELECT n, title FROM step WHERE ticket_id = 'ENG-42' ORDER BY n").map(
         (s) => `${s.n} ${s.title}`,
       ),
-      ["3 write the migration", "8 read the code", "11 ship it"],
+      ["1 write the migration", "2 read the code", "3 ship it"],
     );
     for (const [table, n] of [
       ["item", 2],
@@ -1152,7 +1152,7 @@ describe("db", () => {
     db.close();
     assert.throws(
       () => serve({ dbPath: dbFile, port: 0, now: () => now, env: {}, fetchers: [] }),
-      /has schema v1, this docket needs v47: move the file aside and re-import/,
+      /has schema v1, this docket needs v48: move the file aside and re-import/,
     );
     server = await serve({ dbPath: join(dir, "other.db"), port: 0, now: () => now, env: {}, fetchers: [] });
   });

@@ -438,7 +438,7 @@ describe("serve", () => {
   test("settings show the database and save config through the same checks as the CLI", async () => {
     const html = drawerBody(await (await fetch(`${server.url}/settings`)).text());
     assert.ok(html.includes(dbFile));
-    assert.match(html, /Schema<\/span><div class="set-control">v47/);
+    assert.match(html, /Schema<\/span><div class="set-control">v48/);
     const titles = [...html.matchAll(/<h2><button type="button" class="fold" data-fold="([^"]+)"/g)].map((m) => m[1]);
     assert.deepEqual(titles, ["Sources", "Agent", "Away", "Database", "Behavior", "Keyboard"]);
     assert.equal(html.match(/<div class="col">/g)?.length, 1);
@@ -658,7 +658,7 @@ describe("serve", () => {
     assert.match(
       page,
       new RegExp(
-        `<button type="button" class="ic ic-ok" title="Done · e" aria-label="Done" data-act="step-done" data-ticket="ENG-7" data-n="${stepN("ENG-7", 1)}"`,
+        `<button type="button" class="ic ic-ok" title="Done · e" aria-label="Done" data-act="step-done" data-ticket="ENG-7" data-n="${stepDid}"`,
       ),
     );
     assert.doesNotMatch(page, /<span>Not done<\/span>/);
@@ -680,7 +680,7 @@ describe("serve", () => {
     assert.match(
       await (await fetch(`${server.url}/t/ENG-7?part=1`)).text(),
       new RegExp(
-        `class="ic ic-undo" title="Undo · u" aria-label="Undo" data-act="step-undo" data-ticket="ENG-7" data-n="${stepN("ENG-7", 1)}"`,
+        `class="ic ic-undo" title="Undo · u" aria-label="Undo" data-act="step-undo" data-ticket="ENG-7" data-n="${stepDid}"`,
       ),
     );
   });
@@ -2798,21 +2798,33 @@ describe("home panes", () => {
 });
 
 describe("row actions on the dashboard", () => {
-  test("a dropped step keeps its number, shows under All and comes back from its menu", async () => {
+  test("a dropped step leaves the numbers, shows under All and comes back from its menu", async () => {
     await docket(["step", "add", "ENG-42", "write the migration"]);
     await docket(["step", "add", "ENG-42", "ship it"]);
+    const [one, two] = query<{ id: number }>("SELECT id FROM step WHERE ticket_id = 'ENG-42' ORDER BY id").map(
+      (r) => r.id,
+    );
     const first = did("ENG-42#1");
     assert.equal((await call("POST", "/rows/drop", { row: first })).status, 200);
     const page = await (await fetch(`${server.url}/t/ENG-42?part=1`)).text();
     const dropped =
-      new RegExp(`<li class="need tone-grey dropped" data-key="s-${stepN("ENG-42", 1)}"[^>]*>[\\s\\S]*?</li>`).exec(
-        page,
-      )?.[0] ?? "";
+      new RegExp(`<li class="need tone-grey dropped" data-key="s-${one}"[^>]*>[\\s\\S]*?</li>`).exec(page)?.[0] ?? "";
     assert.match(dropped, /data-tab-panel="all" hidden/);
+    assert.match(dropped, /data-n="–"/);
     assert.match(dropped, new RegExp(`data-act="row-reopen" data-row="${first}"`));
-    assert.match(page, new RegExp(`<li class="need tone-grey" data-key="s-${stepN("ENG-42", 2)}"`));
+    assert.match(page, new RegExp(`<li class="need tone-grey" data-key="s-${two}"[^>]*>[\\s\\S]*?data-n="1"`));
     const back = await call("POST", "/rows/reopen", { row: first });
     assert.equal(((await back.json()) as { line: string }).line, `${first}  ENG-42  write the migration · open`);
+    assert.equal((await call("POST", `/tickets/ENG-42/steps/${encodeURIComponent(first)}/done`, {})).status, 200);
+    assert.deepEqual(
+      query<{ n: number; done: number }>(
+        "SELECT n, done_at IS NOT NULL AS done FROM step WHERE ticket_id = 'ENG-42' ORDER BY pos, id",
+      ).map((r) => [r.n, r.done]),
+      [
+        [1, 1],
+        [2, 0],
+      ],
+    );
   });
 });
 

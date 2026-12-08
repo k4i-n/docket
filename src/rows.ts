@@ -25,7 +25,7 @@ export type Row =
   | { kind: "item"; item: ItemRow }
   | { kind: "wait"; wait: WaitRow }
   | { kind: "gate"; ticket: string }
-  | { kind: "step"; ticket: string; n: number }
+  | { kind: "step"; ticket: string; n: string | number }
   | { kind: "draft"; draft: DraftRow }
   | { kind: "ticket"; ticket: string };
 
@@ -61,7 +61,7 @@ function fromDid(ctx: Ctx, d: DidRow): Row {
     return { kind: "draft", draft: one<DraftRow>(ctx.db, "SELECT * FROM draft WHERE id = ?", id) as DraftRow };
   if (d.kind === "step") {
     const s = one<StepRow>(ctx.db, "SELECT * FROM step WHERE id = ?", id) as StepRow;
-    return { kind: "step", ticket: s.ticket_id, n: s.n };
+    return { kind: "step", ticket: s.ticket_id, n: didText(d.id) };
   }
   throw new DocketError(`${didText(d.id)} is a ${d.kind}; row actions take ${ACTION_KINDS}`);
 }
@@ -326,8 +326,7 @@ function facts(parts: (string | null)[]): string[] {
 function rowDetail(ctx: Ctx, row: Row): { lines: string[]; json: unknown } {
   if (row.kind === "step") {
     const s = steps.getStep(ctx, row.ticket, row.n);
-    const place = steps.places(ctx.db, s.ticket_id);
-    const where = `step ${place.at.get(s.n) ?? "-"} of ${place.total}`;
+    const where = `step ${s.n ?? "-"} of ${steps.stepTotal(ctx.db, s.ticket_id)}`;
     const lines = [
       ...facts([where, at(ctx, s.started_at, "started"), at(ctx, s.done_at, "done"), at(ctx, s.dropped_at, "dropped")]),
       ...(s.evidence === null ? [] : [`evidence: ${s.evidence}`]),

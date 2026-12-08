@@ -75,7 +75,7 @@ export function dids(db: DatabaseSync): Dids {
 
 type Args = Record<string, unknown>;
 const TICKET_ARGS = ["id", "ticket", "into"];
-const STEP_ARGS = ["n", "after"];
+const STEP_ARGS = ["after"];
 const DRAFT_ARGS = ["label", "draft"];
 
 export function goneError(db: DatabaseSync, d: DidRow): DocketError {
@@ -98,8 +98,8 @@ function sameOwner(a: string, b: string): boolean {
   return plain(a) === plain(b);
 }
 
-function stepOf(db: DatabaseSync, d: DidRow): { ticket_id: string; n: number } {
-  const s = one<{ ticket_id: string; n: number }>(db, "SELECT ticket_id, n FROM step WHERE id = ?", d.row ?? 0);
+function stepOf(db: DatabaseSync, d: DidRow): { ticket_id: string; n: number | null } {
+  const s = one<{ ticket_id: string; n: number | null }>(db, "SELECT ticket_id, n FROM step WHERE id = ?", d.row ?? 0);
   if (s === undefined) throw new DocketError(`${didText(d.id)} is gone: its step was deleted`);
   return s;
 }
@@ -122,11 +122,7 @@ function rowTicket(db: DatabaseSync, d: DidRow): string | null {
 
 function ticketOf(db: DatabaseSync, d: DidRow, path: string, args: Args): string {
   if (d.kind === "ticket") return d.ticket ?? "";
-  if (d.kind === "step" && (path.includes("{n}") || args.n !== undefined)) {
-    const s = stepOf(db, d);
-    if (isDid(String(args.n ?? ""))) args.n = s.n;
-    return s.ticket_id;
-  }
+  if (d.kind === "step" && (path.includes("{n}") || args.n !== undefined)) return stepOf(db, d).ticket_id;
   if (d.kind === "draft" && (path.includes("{label}") || args.label !== undefined)) {
     const dr = draftOf(db, d);
     if (isDid(String(args.label ?? ""))) args.label = dr.label;
@@ -144,6 +140,7 @@ function stepNumber(db: DatabaseSync, given: string, ticket: unknown): number {
   const s = stepOf(db, d);
   if (typeof ticket === "string" && ticket !== s.ticket_id)
     throw new DocketError(`${didText(d.id)} is a step on ${s.ticket_id}, not on ${ticket}`);
+  if (s.n === null) throw new DocketError(`${didText(d.id)} is a dropped step: bring it back first`);
   return s.n;
 }
 

@@ -91,16 +91,16 @@ describe("entities", () => {
     const file = join(dir, "plan.md");
     writeFileSync(file, "first\nsecond\n");
     await ok("note", "add", "ENG-1", "title", "plan", "text", `@${file}`);
-    assert.equal((await data("note", "show", "ENG-1#3")).text, "first\nsecond\n");
+    assert.equal((await data("note", "show", "ENG-1#1")).text, "first\nsecond\n");
     stdin = "from stdin";
-    await ok("note", "set", "ENG-1#3", "text", "-");
-    assert.equal((await data("note", "show", "ENG-1#3")).text, "from stdin");
+    await ok("note", "set", "ENG-1#1", "text", "-");
+    assert.equal((await data("note", "show", "ENG-1#1")).text, "from stdin");
     await ok("ticket", "set", "ENG-1", "owner", "@@ana");
     assert.equal((await data("ticket", "show", "ENG-1")).owner, "@ana");
     await ok("ticket", "set", "ENG-1", "owner", "null");
     assert.equal((await data("ticket", "show", "ENG-1")).owner, null);
-    assert.match(await refused("note", "set", "ENG-1#3", "text", "@/no/such/file"), /no file \/no\/such\/file/);
-    assert.match(await refused("note", "set", "ENG-1#3", "title", "-", "text", "-"), /stdin is read once/);
+    assert.match(await refused("note", "set", "ENG-1#1", "text", "@/no/such/file"), /no file \/no\/such\/file/);
+    assert.match(await refused("note", "set", "ENG-1#1", "title", "-", "text", "-"), /stdin is read once/);
   });
 
   test("list takes a parent and filters; a field given twice matches either value", async () => {
@@ -131,7 +131,7 @@ describe("entities", () => {
     });
     await ok("link", "add", "-");
     await ok("link", "set", "acme/web#7", "parent", "ENG-1");
-    assert.equal((await data("link", "show", "acme/web#7")).key, "ENG-1#3");
+    assert.equal((await data("link", "show", "acme/web#7")).key, "ENG-1#1");
     assert.match(await refused("link", "add"), /link add -/);
   });
 });
