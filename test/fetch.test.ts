@@ -1663,7 +1663,9 @@ describe("slack", () => {
     const needs = await itemsOf("--needs-me", "--source", "slack");
     assert.match(needs, /DM · Ana Sato: @Khai see the doc & #releases for @oncall, @here \| reacted :eyes:/);
     assert.match(needs, /group DM @ana, @ken · Ken: lunch\? \| mention/);
-    assert.match(needs, /Ken reacted :\+1: \| answered \| ENG-42/);
+    assert.doesNotMatch(needs, /reacted :\+1:/);
+    assert.match(await itemsOf("--source", "slack"), /Ken reacted :\+1: \| answered \| ENG-42/);
+    assert.match(await docket("ticket", "ENG-42"), /Ken reacted :\+1:/);
     assert.doesNotMatch(needs, /deploy\?/);
     assert.match(await itemsOf("--source", "slack"), /#ops · Ken: @Khai deploy\? \| reacted :white_check_mark:/);
     assert.match(await itemsOf("--all", "--source", "slack"), /DM @Ana Sato · me: on it \| sent/);

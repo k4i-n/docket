@@ -744,11 +744,12 @@ async function fetchSlack(sys: System, ctx: Ctx, cursor: string | null, spec: Ke
     let body: string | undefined;
     let author = w.who;
     let state = "answered";
+    let reacted = false;
     if (reply !== undefined) {
       body = await full(dir, reply);
       author = await nameOf(dir, reply, w.who);
       title = `${author} answered: ${(body ?? "").replaceAll("\n", " ")}`;
-    } else if (w.reopened_at === null) {
+    } else if (w.reopened_at === null && aside === undefined) {
       const asked = messageOf(w.url);
       const got = asked === null ? null : await dir.reactions(asked.channel, asked.ts);
       const mine = got !== null && got.user === me;
@@ -757,6 +758,7 @@ async function fetchSlack(sys: System, ctx: Ctx, cursor: string | null, spec: Ke
       if (theirs !== undefined && by !== undefined) {
         author = await dir.user(by);
         title = `${author} reacted :${theirs.name}:`;
+        reacted = true;
       }
     }
     if (title === null && aside !== undefined) {
@@ -777,7 +779,7 @@ async function fetchSlack(sys: System, ctx: Ctx, cursor: string | null, spec: Ke
       author,
       ticket: w.ticket_id,
       state,
-      needs_me: true,
+      needs_me: !reacted,
     });
   }
   const notes = [
