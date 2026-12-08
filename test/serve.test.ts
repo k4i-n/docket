@@ -1301,6 +1301,15 @@ describe("serve", () => {
     assert.match(log, /<li class="event" data-key="ev-\d+" data-open="\/\?tab=tickets&amp;t=ENG-7">/);
   });
 
+  test("a ticket's log and file rows carry an anchor, so a refresh keeps the row being read in place", async () => {
+    await docket(["log", "ENG-7", "looked at the export"]);
+    mkdirSync(join(dir, "files", "ENG-7"), { recursive: true });
+    writeFileSync(join(dir, "files", "ENG-7", "plan.md"), "p");
+    const pane = await (await fetch(`${server.url}/t/ENG-7?part=1`)).text();
+    assert.match(pane, /<li class="event" data-anchor="ev-\d+">/);
+    assert.match(pane, /<li class="file" data-anchor="f-plan\.md">/);
+  });
+
   test("the Log opens with the performance chart: the cleared share boxed with the totals, a bar and a point per day with work", async () => {
     await docket(["step", "add", "ENG-42", "write the migration"]);
     await docket(["done", did("ENG-42#1")]);

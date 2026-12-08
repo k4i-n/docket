@@ -352,6 +352,54 @@ function afterRender(first, shown) {
   tick();
 }
 
+function anchorIn(box, top) {
+  let below = null;
+  let above = null;
+  for (const e of box.querySelectorAll("li[data-key], li[data-anchor]")) {
+    const r = e.getBoundingClientRect();
+    if (r.height === 0 || r.bottom <= top) continue;
+    if (r.top >= top) {
+      if (!below || r.top < below.top || (r.top === below.top && r.height < below.height))
+        below = { e, top: r.top, height: r.height };
+    } else if (!above || r.top > above.top) above = { e, top: r.top, height: r.height };
+  }
+  const found = below ?? above;
+  if (!found) return null;
+  const by = found.e.dataset.anchor !== undefined ? "data-anchor" : "data-key";
+  return { by, id: found.e.getAttribute(by), offset: found.top - top };
+}
+
+function scrollBoxes() {
+  const boxes = [...app.querySelectorAll("[data-keep-scroll][data-key]")].map((e) => ({
+    key: e.dataset.key,
+    top: e.getBoundingClientRect().top,
+    scroll: e.scrollTop,
+    anchor: anchorIn(e, e.getBoundingClientRect().top),
+  }));
+  const page = document.scrollingElement;
+  const pageAnchor = page.scrollHeight > page.clientHeight ? anchorIn(app, 0) : null;
+  return { boxes, page: pageAnchor };
+}
+
+function holdAnchor(box, anchor, top) {
+  if (!anchor) return;
+  const e = box.querySelector(`[${anchor.by}="${CSS.escape(anchor.id)}"]`);
+  if (!e) return;
+  return e.getBoundingClientRect().top - top - anchor.offset;
+}
+
+function keepScroll(saved) {
+  for (const s of saved.boxes) {
+    const box = app.querySelector(`[data-keep-scroll][data-key="${CSS.escape(s.key)}"]`);
+    if (!box) continue;
+    box.scrollTop = s.scroll;
+    const shift = holdAnchor(box, s.anchor, box.getBoundingClientRect().top);
+    if (shift) box.scrollTop += shift;
+  }
+  const shift = holdAnchor(app, saved.page, 0);
+  if (shift) document.scrollingElement.scrollTop += shift;
+}
+
 let busy = false;
 let again = false;
 let dragging = null;
@@ -379,9 +427,7 @@ async function refresh() {
     const revealed = new Set(
       [...app.querySelectorAll('[data-reveal][aria-expanded="true"]')].map((b) => b.dataset.reveal),
     );
-    const scroll = new Map(
-      [...app.querySelectorAll("[data-keep-scroll][data-key]")].map((e) => [e.dataset.key, e.scrollTop]),
-    );
+    const scroll = scrollBoxes();
     const box = app.querySelector("[data-search-box]");
     const query = box?.value ?? "";
     const everywhere = app.querySelector("[data-search-all]")?.checked;
@@ -400,7 +446,7 @@ async function refresh() {
       if (open.has(d.dataset.key)) d.open = open.get(d.dataset.key);
     for (const li of app.querySelectorAll("li[data-fold-key]")) if (folds.has(li.dataset.foldKey)) setFolded(li, true);
     for (const b of app.querySelectorAll("[data-reveal]")) if (revealed.has(b.dataset.reveal)) setRevealed(b, true);
-    for (const e of app.querySelectorAll("[data-keep-scroll][data-key]")) e.scrollTop = scroll.get(e.dataset.key) ?? 0;
+    keepScroll(scroll);
     const newSwitch = app.querySelector("[data-search-all]");
     if (newSwitch && everywhere !== undefined) newSwitch.checked = everywhere;
     const newBox = app.querySelector("[data-search-box]");
@@ -415,7 +461,9 @@ async function refresh() {
     }
     if (focusKey && !boxFocused)
       app.querySelector(`[data-key="${CSS.escape(focusKey)}"] button`)?.focus({ preventScroll: true });
+    const jumping = highlight !== null;
     afterRender(false, shown);
+    if (!jumping) keepScroll(scroll);
     closePairOnNewPhone();
   } finally {
     busy = false;

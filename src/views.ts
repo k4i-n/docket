@@ -1290,7 +1290,7 @@ function eventRow(ctx: Ctx, e: EventRow, showTicket: boolean, max: number | null
   const hover = text === whole ? "" : ` title="${esc(whole)}"`;
   const open =
     tab === "" || e.ticket_id === null
-      ? ""
+      ? ` data-anchor="ev-${e.id}"`
       : ` data-key="ev-${e.id}" data-open="${esc(homeHref(tab, { ticket: e.ticket_id }))}"`;
   return `<li class="event"${hover}${open}><span class="dot tone-${tone}"></span><span class="ts">${esc(e.ts.length > 10 && e.ts.startsWith(today(ctx.now, ctx.config.timezone)) ? e.ts.slice(11) : e.ts.slice(5))}</span>${showTicket ? ticketLink(e.ticket_id) : ""}<span class="e-text">${line(ctx, text)}</span>${e.ref ? link(e.ref, "↗", "e-ref") : ""}${copyButton(whole)}</li>`;
 }
@@ -1558,7 +1558,7 @@ function readmeFirst(a: FileEntry, b: FileEntry): number {
 
 function fileRow(ctx: Ctx, id: string, f: FileEntry): string {
   const full = join(ticketFolder(ctx.files, id), f.path);
-  return `<li class="file"><a class="f-path" href="${esc(fileHref(id, f.path))}">${esc(baseName(f.path))}</a><span class="f-size">${sizeText(f.size)}</span><span class="ts" title="${esc(f.modified)}">${ago(ctx, f.modified)}</span>${copyButton(full, null)}</li>`;
+  return `<li class="file" data-anchor="f-${esc(f.path)}"><a class="f-path" href="${esc(fileHref(id, f.path))}">${esc(baseName(f.path))}</a><span class="f-size">${sizeText(f.size)}</span><span class="ts" title="${esc(f.modified)}">${ago(ctx, f.modified)}</span>${copyButton(full, null)}</li>`;
 }
 
 function folderRow(ctx: Ctx, id: string, d: Folder): string {
