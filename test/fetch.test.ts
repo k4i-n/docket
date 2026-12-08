@@ -1294,6 +1294,56 @@ describe("slack", () => {
     assert.match(await itemsOf("--source", "slack"), /slack\/thread \| Ken answered: yes, ship it \| replied/);
   });
 
+  test("a reply in the thread of an open mention comes in on the mention's ticket, once", async () => {
+    await docket("config", "fetch", '{"github":false,"slack-acme":true}');
+    answers.security = (args) =>
+      args.includes("slack-acme") ? { code: 0, stdout: "xoxp-1\n", stderr: "" } : { code: 44, stdout: "", stderr: "" };
+    const mention = ts(3600);
+    const reply = ts(1800, "000200");
+    await fetch(`${server.url}/api/v1/items`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${server.token}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        items: [
+          {
+            source: "slack",
+            kind: "message",
+            url: permalink(mention),
+            title: "#ops · ana: @khai can you check?",
+            ticket: "ENG-42",
+            needs_me: true,
+            state: "mention",
+          },
+        ],
+      }),
+    });
+    const asked: string[] = [];
+    const ok = (body: unknown) => ({ status: 200, body: JSON.stringify({ ok: true, ...(body as object) }) });
+    httpAnswer = (url) => {
+      const u = new URL(url);
+      if (u.pathname === "/api/auth.test") return ok({ user_id: ME, ...WORKSPACE });
+      if (u.pathname === "/api/search.messages") return ok({ messages: { matches: [] } });
+      if (u.pathname === "/api/users.info") return ok({ user: { id: "U3", profile: { display_name: "Ken" } } });
+      if (u.pathname === "/api/conversations.replies") {
+        asked.push(`${u.searchParams.get("ts")} ${u.searchParams.get("oldest")}`);
+        return ok({
+          messages: [
+            { ts: mention, text: "can you check?", user: "U2" },
+            { ts: reply, text: "it is the cache", user: "U3" },
+          ],
+        });
+      }
+      return { status: 404, body: "" };
+    };
+    assert.match(await docket("fetch", "slack-acme"), /items: 1 new/);
+    assert.deepEqual(asked, [`${mention} ${mention}`]);
+    assert.match(
+      await itemsOf("--needs-me", "--source", "slack"),
+      /slack\/message \| needs you \| Ken: it is the cache \| reply \| ENG-42/,
+    );
+    assert.doesNotMatch(await docket("fetch", "slack-acme"), /items: 1 new/);
+  });
+
   test("a sync checks only the waits of its own workspace and keeps the workspace's team id", async () => {
     await docket("config", "fetch", '{"github":false,"slack-acme":true}');
     answers.security = (args) =>

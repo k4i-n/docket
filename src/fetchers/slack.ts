@@ -1,6 +1,6 @@
 import type { Ctx } from "../commands.ts";
 import { SLACK_CHANNEL_KEYS, type SlackChannel, type SlackChannelKey, slackSources } from "../config.ts";
-import { all, type ItemRow, type WaitRow } from "../db.ts";
+import { all, type ItemRow, one, type WaitRow } from "../db.ts";
 import type { Fetched, Fetcher } from "../fetch.ts";
 import { findWay, HttpError, type KeySpec, keyedCall, type System, type Way } from "../keys.ts";
 import { workspaceOf } from "../slackteam.ts";
@@ -418,21 +418,36 @@ function spot(m: Match): string {
   return where === null ? m.permalink : `${where.channel}/${where.ts}`;
 }
 
-async function threadReplies(dir: Directory, me: string, since: string, sent: Match[]): Promise<Match[]> {
-  const threads = new Map<string, { where: Channel; ts: string; origin: string }>();
-  for (const m of sent) {
-    const thread = threadOf(m.permalink);
-    if (thread === null || threads.size >= THREADS) continue;
-    const where = m.channel ?? { id: thread.channel };
-    if (inDm(where)) continue;
-    threads.set(`${thread.channel}/${thread.ts}`, { where, ts: thread.ts, origin: new URL(m.permalink).origin });
+type Thread = { where: Channel; ts: string; origin: string; after: string };
+
+function threadsOf(found: { url: string; channel?: Channel; after: string }[], limit: number): Thread[] {
+  const threads = new Map<string, Thread>();
+  for (const f of found) {
+    const thread = threadOf(f.url);
+    if (thread === null) continue;
+    const where = f.channel ?? { id: thread.channel };
+    const key = `${thread.channel}/${thread.ts}`;
+    if (inDm(where) || (threads.size >= limit && !threads.has(key))) continue;
+    const after = threads.get(key)?.after ?? f.after;
+    const earliest = Number(f.after) < Number(after) ? f.after : after;
+    threads.set(key, { where, ts: thread.ts, origin: new URL(f.url).origin, after: earliest });
   }
+  return [...threads.values()];
+}
+
+async function threadReplies(
+  dir: Directory,
+  me: string,
+  threads: Thread[],
+  known: (message: string) => boolean,
+): Promise<Match[]> {
   const found: Match[] = [];
-  for (const t of threads.values()) {
-    for (const m of await dir.replies(t.where.id, t.ts, since)) {
-      if (m.ts === t.ts || m.user === me || Number(m.ts) <= Number(since)) continue;
-      const link = `${t.origin}/archives/${t.where.id}/p${m.ts.replace(".", "")}?thread_ts=${t.ts}&cid=${t.where.id}`;
-      found.push({ ...m, channel: t.where, permalink: link });
+  for (const t of threads) {
+    for (const m of await dir.replies(t.where.id, t.ts, t.after)) {
+      if (m.ts === t.ts || m.user === me || Number(m.ts) <= Number(t.after)) continue;
+      const message = `${t.origin}/archives/${t.where.id}/p${m.ts.replace(".", "")}`;
+      if (known(message)) continue;
+      found.push({ ...m, channel: t.where, permalink: `${message}?thread_ts=${t.ts}&cid=${t.where.id}` });
     }
   }
   return found;
@@ -569,7 +584,27 @@ async function fetchSlack(sys: System, ctx: Ctx, cursor: string | null, spec: Ke
     pinged.push(...found.map((m): [Match, string] => [m, `mention @${g.handle}`]));
   }
   const myName = auth.user ?? me;
-  const inThreads = await threadReplies(dir, me, since, recent.filter(kept));
+  const following = all<ItemRow>(
+    ctx.db,
+    `SELECT * FROM item WHERE source = 'slack' AND kind = 'message' AND needs_me = 1 AND closed_at IS NULL
+       AND ignored IS NULL AND instr(url, ?) = 1 ORDER BY first_seen DESC LIMIT ?`,
+    `https://${host}/`,
+    THREADS,
+  );
+  const threads = threadsOf(
+    [
+      ...recent.filter(kept).map((m) => ({ url: m.permalink, channel: m.channel, after: since })),
+      ...pinged.map(([m]) => ({ url: m.permalink, channel: m.channel, after: m.ts })),
+      ...following.flatMap((i) => {
+        const at = messageOf(i.url ?? "");
+        return at === null ? [] : [{ url: i.url ?? "", after: at.ts }];
+      }),
+    ],
+    2 * THREADS,
+  );
+  const known = (message: string) =>
+    one(ctx.db, "SELECT 1 FROM item WHERE instr(url, ?) = 1 LIMIT 1", message) !== undefined;
+  const inThreads = await threadReplies(dir, me, threads, known);
   let newest = Number(since);
   for (const m of [...pinged.map(([m]) => m), ...sent, ...dms, ...alerts, ...watched, ...inThreads])
     newest = Math.max(newest, Number(m.ts));
