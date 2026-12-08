@@ -50,12 +50,12 @@ groups:
   items:
   - did: d#3
     kind: gate
-    key: ENG-42#2
+    key: ENG-42#1
     state: open
     title: "Merge #101 after the release?"
 ```
 
-Every ticket numbers what it holds in one sequence: the first step is `ENG-42#1`, the gate `ENG-42#2`, the dated step `ENG-42#3`. A key names one thing for good and is never reused. `docket step set ENG-42#1 state done` closes the step and prints the next one; `docket help` lists every kind and field.
+Steps are numbered 1 to N in their order: the first step is `ENG-42#1`, the dated step `ENG-42#2`. The numbers close up when a step is dropped, removed or moved, so the number the dashboard shows is the key. Everything else on a ticket takes the next number of its own sequence and keeps it: the gate is `ENG-42#1` too, read with `docket gate show ENG-42#1`. A `d#` names anything for good. `docket step set ENG-42#1 state done` closes the step and prints the next one; `docket help` lists every kind and field.
 
 ## Dashboard
 
