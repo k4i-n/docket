@@ -1366,7 +1366,9 @@ describe("slack", () => {
       method: "POST",
       headers: { authorization: `Bearer ${server.token}`, "content-type": "application/json" },
       body: JSON.stringify({
-        items: [{ source: "slack", kind: "thread", url: permalink(root), title: "ENG-42 Sync sessions", ticket: "ENG-42" }],
+        items: [
+          { source: "slack", kind: "thread", url: permalink(root), title: "ENG-42 Sync sessions", ticket: "ENG-42" },
+        ],
       }),
     });
     const ok = (body: unknown) => ({ status: 200, body: JSON.stringify({ ok: true, ...(body as object) }) });
