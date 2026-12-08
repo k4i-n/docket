@@ -964,6 +964,16 @@ describe("linear", () => {
         issue,
       },
       { url: "https://linear.app/acme/issue/ENG-42#comment-10", body: "looks good", user: { name: "Yui" }, issue },
+      {
+        url: "https://linear.app/acme/issue/ENG-42#comment-11",
+        body: "copied from Slack",
+        user: { name: "Yui" },
+        issue,
+        parent: {
+          url: "https://linear.app/acme/issue/ENG-42#comment-9",
+          body: `This comment thread is synced to a corresponding [thread in Slack](${thread}). All replies are displayed in both locations.`,
+        },
+      },
     ];
     httpAnswer = () => ({
       status: 200,
@@ -973,6 +983,8 @@ describe("linear", () => {
     const needs = await itemsOf("--needs-me");
     assert.doesNotMatch(needs, /synced to a corresponding/);
     assert.match(needs, /ENG-42 Yui commented: looks good/);
+    assert.doesNotMatch(needs, /copied from Slack/);
+    assert.match(await itemsOf("--all", "--source", "linear"), /Yui commented: copied from Slack/);
     assert.match(await itemsOf("--ticket", "ENG-42"), /slack\/thread \| .*ENG-42 Sync sessions/);
     assert.match(await itemsOf("--ticket", "ENG-42", "--json"), new RegExp(thread.replaceAll("/", "\\/")));
   });

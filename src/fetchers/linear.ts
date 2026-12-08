@@ -9,6 +9,7 @@ const FIRST_LOOK_MS = 2 * 86_400_000;
 const CLOSED_STATES = ["completed", "canceled"];
 const MAX_BODY = 4000;
 const OTHERS_COMMENT = "comment on someone else's issue";
+const SLACK_COPY = "copy of a Slack message";
 
 export const LINEAR_KEY: KeySpec = {
   source: "linear",
@@ -30,7 +31,7 @@ const QUERY = `query($since: DateTimeOrDuration!, $comments: CommentFilter!) {
     }
   }
   comments(filter: $comments, first: 50) {
-    nodes { url body createdAt user { name } issue { identifier title url assignee { isMe } } parent { url } }
+    nodes { url body createdAt user { name } issue { identifier title url assignee { isMe } } parent { url body } }
   }
 }`;
 
@@ -57,7 +58,7 @@ type Comment = {
   createdAt?: string;
   user?: { name: string } | null;
   issue?: Issue | null;
-  parent?: { url: string } | null;
+  parent?: { url: string; body?: string } | null;
 };
 type Answer = {
   data?: { issues: { nodes: Issue[] }; notifications: { nodes: Note[] }; comments: { nodes: Comment[] } } | null;
@@ -186,7 +187,9 @@ async function fetchLinear(sys: System, ctx: Ctx, cursor: string | null): Promis
       continue;
     }
     const who = c.user?.name ?? "someone";
+    const copied = SLACK_SYNC.test(c.parent?.body ?? "");
     const theirs = c.issue.assignee?.isMe !== true;
+    const handled = copied ? SLACK_COPY : theirs ? OTHERS_COMMENT : null;
     out.push({
       source: "linear",
       kind: "message",
@@ -196,8 +199,8 @@ async function fetchLinear(sys: System, ctx: Ctx, cursor: string | null): Promis
       body: body(c.body),
       author: who,
       state: "comment",
-      needs_me: !theirs,
-      ...(theirs ? { handled: OTHERS_COMMENT } : {}),
+      needs_me: handled === null,
+      ...(handled === null ? {} : { handled }),
     });
   }
   const tracker = answer.data.issues.nodes
