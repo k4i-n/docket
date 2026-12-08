@@ -24,7 +24,7 @@ function setup(): { db: DatabaseSync; ctx: commands.Ctx; dir: string } {
 const keys = (db: DatabaseSync, ticket: string) =>
   all<{ kind: string; n: number }>(
     db,
-    "SELECT kind, n FROM did WHERE ticket = ? AND n IS NOT NULL ORDER BY n",
+    "SELECT kind, n FROM did WHERE ticket = ? AND n IS NOT NULL ORDER BY n, id",
     ticket,
   ).map((r) => `${r.kind} ${r.n}`);
 
@@ -68,7 +68,7 @@ describe("transaction", () => {
 });
 
 describe("numbers on a ticket", () => {
-  test("steps are numbered 1..N in their order; every other kind takes the ticket's next number, never reused", () => {
+  test("steps are numbered 1..N in their order; every other kind counts on its own, never reused", () => {
     const { db, ctx, dir } = setup();
     commands.ticketNew(ctx, "ENG-1", "Sessions", "todo");
     steps.add(ctx, "ENG-1", "read the code");
@@ -77,11 +77,11 @@ describe("numbers on a ticket", () => {
     commands.draft(ctx, "ENG-1", "ask product", "Can we?", null, null);
     commands.note(ctx, "ENG-1", "plan", "body", "detail");
     steps.add(ctx, "ENG-1", "write the migration");
-    assert.deepEqual(keys(db, "ENG-1"), ["gate 1", "wait 2", "draft 3", "note 4"]);
+    assert.deepEqual(keys(db, "ENG-1"), ["gate 1", "wait 1", "draft 1", "note 1"]);
     assert.deepEqual(stepKeys(db, "ENG-1"), ["1 read the code", "2 write the migration"]);
     commands.noteRemove(ctx, "ENG-1", "plan");
     commands.note(ctx, "ENG-1", "plan 2", "body", "detail");
-    assert.deepEqual(keys(db, "ENG-1").at(-1), "note 5");
+    assert.deepEqual(keys(db, "ENG-1").at(-1), "note 2");
     steps.add(ctx, "ENG-1", "ship it", 1);
     assert.deepEqual(stepKeys(db, "ENG-1"), ["1 read the code", "2 ship it", "3 write the migration"]);
     const shipIt = steps.stepDid(db, steps.getStep(ctx, "ENG-1", 2));
@@ -94,7 +94,7 @@ describe("numbers on a ticket", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  test("an attached item and a file take the ticket's next number; detached, an item has none", () => {
+  test("an attached item and a file take their kind's next number; detached, an item has none", () => {
     const { db, ctx, dir } = setup();
     commands.ticketNew(ctx, "ENG-1", "Sessions", "todo");
     items.put(
@@ -112,9 +112,9 @@ describe("numbers on a ticket", () => {
     writeFileSync(join(dir, "files", "ENG-1", "plan.md"), "# plan");
     writeFileSync(join(dir, "files", "ENG-1", "shot.png"), "png");
     reindex(db, join(dir, "files"));
-    assert.deepEqual(keys(db, "ENG-1"), ["item 1", "file 2", "file 3"]);
+    assert.deepEqual(keys(db, "ENG-1"), ["item 1", "file 1", "file 2"]);
     items.detach(ctx, "acme/web#7");
-    assert.deepEqual(keys(db, "ENG-1"), ["file 2", "file 3"]);
+    assert.deepEqual(keys(db, "ENG-1"), ["file 1", "file 2"]);
     assert.deepEqual(
       all<{ ticket: string; n: number }>(db, "SELECT ticket, n FROM did_key").map((r) => ({ ...r })),
       [{ ticket: "ENG-1", n: 1 }],
@@ -145,7 +145,7 @@ describe("numbers on a ticket", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  test("an older database keeps its step numbers and numbers everything else after them, in creation order", () => {
+  test("an older database keeps its step numbers and numbers every other kind on its own, in creation order", () => {
     const { db, ctx, dir } = setup();
     commands.ticketNew(ctx, "ENG-1", "Sessions", "todo");
     steps.add(ctx, "ENG-1", "read the code");
@@ -162,13 +162,13 @@ describe("numbers on a ticket", () => {
     const file = db.location() as string;
     db.close();
     const again = openDb(file);
-    assert.deepEqual(keys(again, "ENG-1"), ["note 3"]);
+    assert.deepEqual(keys(again, "ENG-1"), ["note 1"]);
     assert.deepEqual(stepKeys(again, "ENG-1"), ["1 read the code", "2 ship it"]);
     again.close();
     rmSync(dir, { recursive: true, force: true });
   });
 
-  test("v47 steps take their places, keep their old shared numbers as moved keys, and leave them unused", () => {
+  test("a v47 database: steps take their places and every other kind counts on its own", () => {
     const { db, ctx, dir } = setup();
     commands.ticketNew(ctx, "ENG-1", "Sessions", "todo");
     for (const title of ["a", "b", "c"]) steps.add(ctx, "ENG-1", title);
@@ -184,14 +184,11 @@ describe("numbers on a ticket", () => {
     db.close();
     const again = openDb(file);
     assert.deepEqual(stepKeys(again, "ENG-1"), ["1 a", "- b", "2 c"]);
-    assert.deepEqual(keys(again, "ENG-1"), ["note 4"]);
-    assert.deepEqual(
-      all<{ n: number }>(again, "SELECT n FROM did_key WHERE ticket = 'ENG-1' ORDER BY n").map((r) => r.n),
-      [1, 2, 3, 5],
-    );
+    assert.deepEqual(keys(again, "ENG-1"), ["note 1"]);
+    assert.deepEqual(all(again, "SELECT * FROM did_key"), []);
     const ctx2 = { ...ctx, db: again };
     commands.note(ctx2, "ENG-1", "more", "body", "detail");
-    assert.deepEqual(keys(again, "ENG-1").at(-1), "note 6");
+    assert.deepEqual(keys(again, "ENG-1").at(-1), "note 2");
     steps.add(ctx2, "ENG-1", "d");
     assert.deepEqual(stepKeys(again, "ENG-1"), ["1 a", "- b", "2 c", "3 d"]);
     again.close();

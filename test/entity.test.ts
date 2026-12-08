@@ -67,9 +67,11 @@ describe("keys", () => {
   test("a key of another kind is refused with the command to type", () => {
     const ctx = setup();
     ticketWithSteps(ctx);
-    const e = refused(() => call(ctx, "draft", "show", { key: "ENG-1#1" }));
-    assert.equal(e.error, "ENG-1#1 is a note");
-    assert.equal(e.try, "docket note show ENG-1#1");
+    const e = refused(() => call(ctx, "draft", "show", { key: "ENG-1#2" }));
+    assert.equal(e.error, "ENG-1#2 is a step");
+    assert.equal(e.try, "docket step show ENG-1#2");
+    const both = refused(() => call(ctx, "draft", "show", { key: "ENG-1#1" }));
+    assert.equal(both.error, "ENG-1#1 names a step and a note on ENG-1");
   });
 
   test("an unknown key says what a key looks like; a renamed key says where it went", () => {
@@ -84,12 +86,12 @@ describe("keys", () => {
     assert.equal(refused(() => call(ctx, "ticket", "show", { key: "ENG-1" })).error, "ENG-1 is now ENG-7");
   });
 
-  test("item show takes any key; a number that is a step and another kind asks which", () => {
+  test("item show takes any key; a number that names two kinds asks which", () => {
     const ctx = setup();
     ticketWithSteps(ctx);
     assert.equal((entity.itemShow(ctx, "ENG-1#2").json as Data).kind, "step");
     const both = refused(() => entity.itemShow(ctx, "ENG-1#1"));
-    assert.equal(both.error, "ENG-1#1 is step 1 and note #1 on ENG-1");
+    assert.equal(both.error, "ENG-1#1 names a step and a note on ENG-1");
     assert.equal(both.try, "docket step show ENG-1#1  or  docket note show ENG-1#1");
     assert.equal((entity.itemShow(ctx, "ENG-1").json as Data).kind, "ticket");
   });
@@ -223,7 +225,7 @@ describe("set", () => {
 });
 
 describe("add", () => {
-  test("every kind but a step takes the ticket's next number; steps number apart", () => {
+  test("every kind counts on its own", () => {
     const ctx = setup();
     ticketWithSteps(ctx);
     const w = call(ctx, "wait", "add", {
@@ -231,8 +233,8 @@ describe("add", () => {
       fields: { who: "Ana", url: "https://acme.slack.com/archives/C1/p1" },
     });
     const d = call(ctx, "draft", "add", { parent: "ENG-1", fields: { label: "ask ana", text: "Can we?" } });
-    assert.equal(w.key, "ENG-1#2");
-    assert.equal(d.key, "ENG-1#3");
+    assert.equal(w.key, "ENG-1#1");
+    assert.equal(d.key, "ENG-1#1");
     assert.equal(d.text, "Can we?");
   });
 
@@ -273,9 +275,9 @@ describe("add", () => {
       ["acme/web#7"],
     );
     const placed = call(ctx, "link", "set", { key: "https://github.com/acme/web/pull/7", fields: { parent: "ENG-1" } });
-    assert.equal(placed.key, "ENG-1#2");
+    assert.equal(placed.key, "ENG-1#1");
     assert.equal(placed.parent, "ENG-1");
-    assert.equal(call(ctx, "link", "show", { key: "acme/web#7" }).key, "ENG-1#2");
+    assert.equal(call(ctx, "link", "show", { key: "acme/web#7" }).key, "ENG-1#1");
   });
 
   test("a handled PR stays open until GitHub merges or closes it", () => {
@@ -293,14 +295,14 @@ describe("add", () => {
     call(ctx, "link", "add", {}, pr("approved"));
     call(ctx, "link", "set", { key: "acme/web#8", fields: { parent: "ENG-1", state: "done" } });
     const open = () => (call(ctx, "link", "list", { parent: "ENG-1" }).items as Data[]).map((i) => [i.key, i.state]);
-    assert.deepEqual(open(), [["ENG-1#2", "handled"]]);
+    assert.deepEqual(open(), [["ENG-1#1", "handled"]]);
     assert.deepEqual(
       (call(ctx, "link", "list", { parent: "ENG-1", fields: { state: "handled" } }).items as Data[]).length,
       1,
     );
-    assert.equal(call(ctx, "link", "set", { key: "ENG-1#2", fields: { state: "done" } }).state, "handled");
-    assert.equal(call(ctx, "link", "set", { key: "ENG-1#2", fields: { state: "open" } }).state, "open");
-    call(ctx, "link", "set", { key: "ENG-1#2", fields: { state: "handled" } });
+    assert.equal(call(ctx, "link", "set", { key: "ENG-1#1", fields: { state: "done" } }).state, "handled");
+    assert.equal(call(ctx, "link", "set", { key: "ENG-1#1", fields: { state: "open" } }).state, "open");
+    call(ctx, "link", "set", { key: "ENG-1#1", fields: { state: "handled" } });
     call(ctx, "link", "add", {}, pr("merged"));
     assert.deepEqual(open(), []);
   });
@@ -311,8 +313,8 @@ describe("add", () => {
     const url = "https://github.com/acme/web/releases/tag/v1.0.0";
     call(ctx, "link", "add", {}, JSON.stringify({ source: "github", kind: "pr", ref: url, url, title: url }));
     call(ctx, "link", "set", { key: url, fields: { parent: "ENG-1" } });
-    assert.equal(call(ctx, "link", "show", { key: "ENG-1#2" }).state, "open");
-    assert.equal(call(ctx, "link", "set", { key: "ENG-1#2", fields: { state: "done" } }).state, "done");
+    assert.equal(call(ctx, "link", "show", { key: "ENG-1#1" }).state, "open");
+    assert.equal(call(ctx, "link", "set", { key: "ENG-1#1", fields: { state: "done" } }).state, "done");
   });
 });
 
@@ -446,7 +448,7 @@ describe("list", () => {
     const files = call(ctx, "file", "list", { parent: "ENG-1" }).items as Data[];
     assert.deepEqual(
       files.map((f) => [f.key, f.title, f.state]),
-      [["ENG-1#2", "plan.md", "present"]],
+      [["ENG-1#1", "plan.md", "present"]],
     );
   });
 

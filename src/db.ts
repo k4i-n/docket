@@ -4,7 +4,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { DEFAULTS, REVIEW_ASK, WORKSPACE } from "./config.ts";
 import { DocketError, nowIso, nowTs } from "./util.ts";
 
-export const SCHEMA_VERSION = "48";
+export const SCHEMA_VERSION = "49";
 
 export type Ticket = {
   id: string;
@@ -288,18 +288,23 @@ export const NEXT_ITEM_ID = "(SELECT coalesce(max(seq), 0) + 1 FROM sqlite_seque
 
 const NUMBERED_TABLES = ["item", "wait", "draft", "note", "file"] as const;
 
-const nextNumber = (ticket: string) =>
-  `(SELECT coalesce(max(n), 0) + 1 FROM (SELECT n FROM did WHERE ticket = ${ticket}
-    UNION ALL SELECT n FROM did_key WHERE ticket = ${ticket}))`;
+const nextNumber = (ticket: string, kind: string) =>
+  `(SELECT coalesce(max(n), 0) + 1 FROM (SELECT n FROM did WHERE ticket = ${ticket} AND kind = '${kind}'
+    UNION ALL SELECT n FROM did_key WHERE ticket = ${ticket} AND kind = '${kind}'))`;
+
+const DID_KEY = `CREATE TABLE IF NOT EXISTS did_key(ticket TEXT NOT NULL, kind TEXT NOT NULL, n INTEGER NOT NULL,
+  did INTEGER NOT NULL, PRIMARY KEY(ticket, kind, n));`;
+const DID_NUMBER =
+  "CREATE UNIQUE INDEX IF NOT EXISTS did_number ON did(ticket, kind, n) WHERE n IS NOT NULL AND gone_at IS NULL;";
 
 const numberedTriggers = (t: string) => `
 CREATE TRIGGER IF NOT EXISTS did_${t}_ai AFTER INSERT ON ${t} BEGIN
   INSERT INTO did(kind, row, ticket, n)
-  VALUES ('${t}', new.id, new.ticket_id, CASE WHEN new.ticket_id IS NULL THEN NULL ELSE ${nextNumber("new.ticket_id")} END);
+  VALUES ('${t}', new.id, new.ticket_id, CASE WHEN new.ticket_id IS NULL THEN NULL ELSE ${nextNumber("new.ticket_id", t)} END);
 END;
 CREATE TRIGGER IF NOT EXISTS did_${t}_move AFTER UPDATE OF ticket_id ON ${t} WHEN new.ticket_id IS NOT old.ticket_id BEGIN
   UPDATE did SET ticket = new.ticket_id,
-    n = CASE WHEN new.ticket_id IS NULL THEN NULL ELSE ${nextNumber("new.ticket_id")} END
+    n = CASE WHEN new.ticket_id IS NULL THEN NULL ELSE ${nextNumber("new.ticket_id", t)} END
   WHERE kind = '${t}' AND row = new.id AND gone_at IS NULL AND ticket IS NOT new.ticket_id;
 END;`;
 
@@ -323,10 +328,10 @@ ${STEP_TRIGGERS}
 ${[...NUMBERED_TABLES, "step"].map(rowTriggers).join("\n")}
 CREATE TRIGGER IF NOT EXISTS did_ticket_ai AFTER INSERT ON ticket BEGIN
   INSERT INTO did(kind, ticket) VALUES ('ticket', new.id);
-  INSERT INTO did(kind, ticket, n, label) SELECT 'gate', new.id, ${nextNumber("new.id")}, new.gate WHERE ${LIVE_GATE};
+  INSERT INTO did(kind, ticket, n, label) SELECT 'gate', new.id, ${nextNumber("new.id", "gate")}, new.gate WHERE ${LIVE_GATE};
 END;
 CREATE TRIGGER IF NOT EXISTS did_gate_au AFTER UPDATE OF gate ON ticket WHEN ${LIVE_GATE} AND new.gate IS NOT old.gate BEGIN
-  INSERT INTO did(kind, ticket, n, label) VALUES ('gate', new.id, ${nextNumber("new.id")}, new.gate);
+  INSERT INTO did(kind, ticket, n, label) VALUES ('gate', new.id, ${nextNumber("new.id", "gate")}, new.gate);
 END;
 CREATE TRIGGER IF NOT EXISTS did_ticket_au AFTER UPDATE OF id ON ticket WHEN new.id IS NOT old.id BEGIN
   UPDATE did SET ticket = new.id WHERE ticket = old.id AND gone_at IS NULL;
@@ -339,14 +344,13 @@ CREATE TRIGGER IF NOT EXISTS did_ticket_rev AFTER UPDATE ON ticket BEGIN
 END;
 CREATE TRIGGER IF NOT EXISTS did_key_keep AFTER UPDATE OF ticket, n ON did
 WHEN old.n IS NOT NULL AND (old.ticket IS NOT new.ticket OR old.n IS NOT new.n) BEGIN
-  INSERT OR REPLACE INTO did_key(ticket, n, did) VALUES (old.ticket, old.n, old.id);
+  INSERT OR REPLACE INTO did_key(ticket, kind, n, did) VALUES (old.ticket, old.kind, old.n, old.id);
 END;`;
 
 const IDENTITY = `ALTER TABLE did ADD COLUMN n INTEGER;
 ALTER TABLE did ADD COLUMN rev INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE did ADD COLUMN label TEXT;
-CREATE TABLE IF NOT EXISTS did_key(ticket TEXT NOT NULL, n INTEGER NOT NULL, did INTEGER NOT NULL,
-  PRIMARY KEY(ticket, n));
+${DID_KEY}
 DELETE FROM did_key;
 ${DID_ROW_TABLES.map(
   (t) =>
@@ -356,12 +360,10 @@ UPDATE did SET label = (SELECT gate FROM ticket WHERE id = did.ticket)
 WHERE kind = 'gate' AND gone_at IS NULL AND id IN (SELECT max(id) FROM did WHERE kind = 'gate' GROUP BY ticket)
   AND EXISTS (SELECT 1 FROM ticket WHERE id = did.ticket AND trim(coalesce(gate, '')) NOT IN ('', '-'));
 INSERT INTO did(kind, row, ticket) SELECT 'file', id, ticket_id FROM file ORDER BY id;
-WITH base AS (SELECT ticket_id AS t, max(n) AS m FROM step GROUP BY ticket_id),
-ranked AS (SELECT id, ticket, row_number() OVER (PARTITION BY ticket ORDER BY id) AS r FROM did
+WITH ranked AS (SELECT id, row_number() OVER (PARTITION BY ticket, kind ORDER BY id) AS r FROM did
   WHERE ticket IS NOT NULL AND kind NOT IN ('ticket', 'step'))
-UPDATE did SET n = (SELECT coalesce(b.m, 0) + r.r FROM ranked r LEFT JOIN base b ON b.t = r.ticket WHERE r.id = did.id)
-WHERE id IN (SELECT id FROM ranked);
-CREATE UNIQUE INDEX IF NOT EXISTS did_number ON did(ticket, n) WHERE n IS NOT NULL AND gone_at IS NULL;
+UPDATE did SET n = (SELECT r FROM ranked WHERE ranked.id = did.id) WHERE id IN (SELECT id FROM ranked);
+${DID_NUMBER}
 ${IDENTITY_TRIGGERS}`;
 
 const RANKED = `SELECT id, row_number() OVER (ORDER BY pos, id) AS r FROM step WHERE ticket_id = ?1 AND dropped_at IS NULL`;
@@ -386,8 +388,22 @@ ALTER TABLE step_next RENAME TO step;
 ${identity ? `${STEP_TRIGGERS}\n${rowTriggers("step")}` : didRowTriggers("step")}`;
 }
 
-export function nextNumberOf(db: DatabaseSync, ticket: string): number {
-  return one<{ n: number }>(db, `SELECT ${nextNumber("?1")} AS n`, ticket)?.n ?? 1;
+function kindNumbers(db: DatabaseSync): string {
+  if (!hasColumn(db, "did", "n")) return "";
+  const replaced = [
+    ...NUMBERED_TABLES.flatMap((t) => [`did_${t}_ai`, `did_${t}_move`]),
+    "did_ticket_ai",
+    "did_gate_au",
+    "did_key_keep",
+  ];
+  return `${replaced.map((name) => `DROP TRIGGER IF EXISTS ${name};`).join("\n")}
+DROP INDEX IF EXISTS did_number;
+DROP TABLE IF EXISTS did_key;
+${DID_KEY}
+WITH ranked AS (SELECT id, row_number() OVER (PARTITION BY ticket, kind ORDER BY id) AS r FROM did WHERE n IS NOT NULL)
+UPDATE did SET n = (SELECT r FROM ranked WHERE ranked.id = did.id) WHERE n IS NOT NULL;
+${DID_NUMBER}
+${IDENTITY_TRIGGERS}`;
 }
 
 function ensureIdentity(db: DatabaseSync): void {
@@ -603,6 +619,7 @@ INSERT INTO did(kind, row) SELECT 'answer', id FROM event e WHERE kind = 'answer
   AND NOT EXISTS (SELECT 1 FROM did WHERE kind = 'answer' AND row = e.id) ORDER BY id;`,
   },
   "47": { to: "48", sql: stepPlaces },
+  "48": { to: "49", sql: kindNumbers },
 };
 
 function hasColumn(db: DatabaseSync, table: string, column: string): boolean {

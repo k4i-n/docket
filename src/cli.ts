@@ -49,7 +49,7 @@ verbs   list [<parent>] [field value]... [-n 50] [--offset 0] [--all]   open row
         remove <key> [rev <n>]
 
 keys    FR-9          a ticket
-        FR-9#4        step 4 of FR-9 (steps number 1..N in order), or #4 of any other kind on FR-9
+        FR-9#4        #4 of the command's kind on FR-9; each kind counts on its own, steps 1..N in order
         owner/repo#12 or a url   a link
         d#2440        any entity, as the plate shows it
 

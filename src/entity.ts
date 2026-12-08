@@ -1,5 +1,6 @@
 import { statSync } from "node:fs";
 import { join } from "node:path";
+import type { SQLInputValue } from "node:sqlite";
 import type { Hooks } from "./api.ts";
 import type { Ctx, Result } from "./commands.ts";
 import * as commands from "./commands.ts";
@@ -223,17 +224,40 @@ function openGate(ctx: Ctx, ticket: string): DidRow | null {
   return ticketDidRow(ctx, ticket, "gate") ?? null;
 }
 
-function child(ctx: Ctx, ticket: string, n: number, given: string): DidRow {
-  const live = one<DidRow>(ctx.db, "SELECT * FROM did WHERE ticket = ? AND n = ? AND gone_at IS NULL", ticket, n);
+function liveAt(ctx: Ctx, ticket: string, n: number): DidRow[] {
+  const step = stepAt(ctx, ticket, n);
+  const others = all<DidRow>(
+    ctx.db,
+    "SELECT * FROM did WHERE ticket = ? AND n = ? AND gone_at IS NULL ORDER BY id",
+    ticket,
+    n,
+  );
+  return step === undefined ? others : [step, ...others];
+}
+
+function which(found: DidRow[], given: string, ticket: string): never {
+  const kinds = found.map((d) => KIND_OF[d.kind]);
+  if (kinds.length === 1) fail(`${given} is a ${kinds[0]}`, { try: `docket ${kinds[0]} show ${given}` });
+  return fail(`${given} names a ${kinds.join(" and a ")} on ${ticket}`, {
+    try: kinds.map((k) => `docket ${k} show ${given}`).join("  or  "),
+  });
+}
+
+function child(ctx: Ctx, ticket: string, n: number, given: string, kind: DidKind | null): DidRow {
+  const of = kind === null ? "" : " AND kind = ?";
+  const at: SQLInputValue[] = kind === null ? [ticket, n] : [ticket, n, kind];
+  const live = one<DidRow>(ctx.db, `SELECT * FROM did WHERE ticket = ? AND n = ?${of} AND gone_at IS NULL`, ...at);
   if (live !== undefined) return live;
-  const moved = one<{ did: number }>(ctx.db, "SELECT did FROM did_key WHERE ticket = ? AND n = ?", ticket, n);
+  const moved = one<{ did: number }>(ctx.db, `SELECT did FROM did_key WHERE ticket = ? AND n = ?${of}`, ...at);
   const now = moved === undefined ? undefined : didRow(ctx.db, moved.did);
   if (now !== undefined && now.gone_at === null) {
     const to = keyOf(ctx, now);
     fail(`${given} is now ${to} (${didText(now.id)})`, { try: `docket ${KIND_OF[now.kind]} show ${to}` });
   }
-  const gone = one<DidRow>(ctx.db, "SELECT * FROM did WHERE ticket = ? AND n = ? ORDER BY id DESC LIMIT 1", ticket, n);
+  const gone = one<DidRow>(ctx.db, `SELECT * FROM did WHERE ticket = ? AND n = ?${of} ORDER BY id DESC LIMIT 1`, ...at);
   if (gone !== undefined) fail(`${given} is gone: its ${KIND_OF[gone.kind]} was removed (${didText(gone.id)})`);
+  const elsewhere = liveAt(ctx, ticket, n);
+  if (elsewhere.length > 0) which(elsewhere, given, ticket);
   return fail(`no ${given}: ${ticket} lists what it holds`, { try: `docket ticket show ${ticket}` });
 }
 
@@ -258,16 +282,18 @@ function numbered(
   const moved = ticket === null ? movedTo(ctx, owner) : null;
   if (kind === "step" && moved !== null)
     fail(`${given}: ${owner} is now ${moved}, and its steps are numbered there`, { try: `docket step list ${moved}` });
-  const step = ticket === null ? undefined : stepAt(ctx, ticket, n);
-  if (kind === "step" && ticket !== null)
-    return step ?? fail(`no ${given}: ${ticket} lists its steps`, { try: `docket ticket show ${ticket}` });
-  if (kind !== "item" || step === undefined) return child(ctx, owner, n, given);
-  const other = one<DidRow>(ctx.db, "SELECT * FROM did WHERE ticket = ? AND n = ? AND gone_at IS NULL", ticket, n);
-  if (other === undefined) return step;
-  const also = KIND_OF[other.kind];
-  return fail(`${given} is step ${n} and ${also} #${n} on ${ticket}`, {
-    try: `docket step show ${given}  or  docket ${also} show ${given}`,
-  });
+  if (kind === "step" && ticket !== null) {
+    const step = stepAt(ctx, ticket, n);
+    if (step !== undefined) return step;
+    const elsewhere = liveAt(ctx, ticket, n);
+    if (elsewhere.length > 0) which(elsewhere, given, ticket);
+    return fail(`no ${given}: ${ticket} lists its steps`, { try: `docket ticket show ${ticket}` });
+  }
+  if (kind !== "item" && kind !== "log") return child(ctx, owner, n, given, DB_KIND[kind]);
+  const found = ticket === null ? [] : liveAt(ctx, ticket, n);
+  if (found.length === 1) return found[0] as DidRow;
+  if (found.length > 1) which(found, given, ticket ?? owner);
+  return child(ctx, owner, n, given, null);
 }
 
 function linkDid(ctx: Ctx, given: string): DidRow | undefined {
