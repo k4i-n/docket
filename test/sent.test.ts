@@ -84,6 +84,14 @@ describe("judgeSent", () => {
     assert.match(syncContext(ctx).text, /new thread tomorrow\. \| https:\S+\n {4}> Thanks, I will send the numbers/);
   });
 
+  test("setting a message to judge done takes it off the list", () => {
+    const ctx = setup();
+    draft(ctx, "cap", "Yes, we can cap exports at 10 a minute per account.", "sent");
+    const url = sent(ctx, "1796518980000100", "Thanks, I will send the numbers in a new thread tomorrow.");
+    entity.run(ctx, { kind: "link", verb: "set", key: url, fields: { state: "done" } });
+    assert.match(syncContext(ctx).text, /to judge, the user's sent messages: none/);
+  });
+
   test("an unsent draft gets a proposed match, never a send", () => {
     const ctx = setup();
     draft(ctx, "cap", "Yes, we can cap exports at 10 a minute per account.", "open");

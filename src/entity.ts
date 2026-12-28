@@ -1116,7 +1116,7 @@ function setLink(ctx: Ctx, d: DidRow, fields: Values): DidRow {
     if (now === "dropped") items.unignore(ctx, key);
     else items.reopen(ctx, key);
   }
-  if (state === "done" && now !== "done") items.close(ctx, [key]);
+  if (state === "done") items.close(ctx, [key]);
   if (state === "dropped" && now !== "dropped") items.ignore(ctx, key);
   if (state === "later" || has(fields, "until")) items.snooze(ctx, key, text(fields, "until") ?? "1d");
   return didRow(ctx.db, d.id) as DidRow;
