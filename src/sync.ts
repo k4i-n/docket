@@ -7,6 +7,7 @@ import { cut, nowTs } from "./util.ts";
 
 const MAX_ROWS = 40;
 const MAX_LINE = 160;
+const MAX_BODY = 1500;
 
 function section(title: string, lines: string[], whole = false): string[] {
   if (lines.length === 0) return [`${title}: none`];
@@ -66,6 +67,10 @@ export function syncContext(ctx: Ctx, full = false): Result {
     ctx.db,
     "SELECT * FROM item WHERE state = 'sent' AND closed_at IS NULL ORDER BY first_seen, id",
   );
+  const fetched = all<ItemRow>(
+    ctx.db,
+    "SELECT * FROM item WHERE judge = 1 AND ignored IS NULL ORDER BY first_seen, id",
+  );
   const comments = (d: DraftRow) => {
     const n = one<{ n: number }>(ctx.db, "SELECT count(*) AS n FROM draft_comment WHERE draft_id = ?", d.id)?.n ?? 0;
     return n === 0 ? [] : [`${n} comment${n === 1 ? "" : "s"}`];
@@ -109,6 +114,14 @@ export function syncContext(ctx: Ctx, full = false): Result {
       ),
       true,
     ),
+    ...section(
+      "to judge, fetched items, each against its ticket",
+      fetched.map(
+        (i) =>
+          `${cut(`${ids.row("item", i.id)} | ${i.ticket_id ?? "unplaced"} | ${i.title ?? ""}`, MAX_LINE)}${quoted(i.body === null ? null : cut(i.body, MAX_BODY))}`,
+      ),
+      true,
+    ),
     ...(kinds.length === 0 ? section("unplaced", []) : [`unplaced, each: ${UNPLACED_HINT}`]),
     ...kinds.flatMap((k) =>
       section(
@@ -121,6 +134,7 @@ export function syncContext(ctx: Ctx, full = false): Result {
     text: lines.join("\n"),
     json: {
       to_judge: toJudge,
+      fetched_to_judge: fetched,
       tickets,
       drafts,
       pending,
