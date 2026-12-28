@@ -114,13 +114,20 @@ function context(pr: Pr): string {
   return [pr.headRefName ?? "", (pr.body ?? "").slice(0, MAX_BODY)].join("\n");
 }
 
+function decision(pr: Pr): string | null {
+  if (pr.reviewDecision) return pr.reviewDecision;
+  const states = (pr.latestReviews?.nodes ?? []).map((r) => r.state);
+  return ["CHANGES_REQUESTED", "APPROVED"].find((s) => states.includes(s)) ?? null;
+}
+
 export function prState(pr: Pr): { state: string; needsMe: boolean } {
   if (pr.merged) return { state: "merged", needsMe: false };
   if (pr.state === "CLOSED") return { state: "closed", needsMe: false };
-  if (pr.reviewDecision === "CHANGES_REQUESTED") return { state: "changes requested", needsMe: true };
+  const decided = decision(pr);
+  if (decided === "CHANGES_REQUESTED") return { state: "changes requested", needsMe: true };
   const checks = pr.commits?.nodes[0]?.commit.statusCheckRollup?.state;
   if (checks === "FAILURE" || checks === "ERROR") return { state: "checks failing", needsMe: true };
-  if (pr.reviewDecision === "APPROVED") return { state: "approved", needsMe: true };
+  if (decided === "APPROVED") return { state: "approved", needsMe: true };
   if (pr.isDraft) return { state: "draft", needsMe: false };
   if (pr.latestReviews?.nodes.some((r) => r.state === "COMMENTED")) return { state: "commented", needsMe: false };
   return { state: "in review", needsMe: false };

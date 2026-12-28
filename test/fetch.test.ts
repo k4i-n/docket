@@ -246,6 +246,22 @@ describe("github", () => {
     assert.match(query, /latestReviews\(first: 20\) \{ nodes \{ state author \{ login \} \} \}/);
   });
 
+  test("a repo with no required reviews takes the status from the latest reviews", async () => {
+    const reviews = (...states: string[]) => ({ latestReviews: { nodes: states.map((state) => ({ state })) } });
+    answers.gh = graphql(
+      [],
+      [
+        PR("https://github.com/acme/web/pull/301", { reviewDecision: "", ...reviews("COMMENTED", "APPROVED") }),
+        PR("https://github.com/acme/web/pull/302", { ...reviews("APPROVED", "CHANGES_REQUESTED") }),
+        PR("https://github.com/acme/web/pull/303", { reviewDecision: "REVIEW_REQUIRED", ...reviews("APPROVED") }),
+      ],
+    );
+    await docket("fetch", "github");
+    const items = await itemsOf("--all", "--source", "github");
+    const state = (n: number) => new RegExp(`title of ${n} \\| ([a-z ]+?) \\|`).exec(items)?.[1];
+    assert.deepEqual([301, 302, 303].map(state), ["approved", "changes requested", "in review"]);
+  });
+
   test("a stored PR that search no longer returns is looked up by URL, so a missed merge does not stay in review", async () => {
     const url = "https://github.com/acme/web/pull/601";
     answers.gh = graphql([], [PR(url)]);
