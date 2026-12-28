@@ -4,7 +4,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { DEFAULTS, REVIEW_ASK, WORKSPACE } from "./config.ts";
 import { DocketError, nowIso, nowTs } from "./util.ts";
 
-export const SCHEMA_VERSION = "49";
+export const SCHEMA_VERSION = "50";
 
 export type Ticket = {
   id: string;
@@ -116,6 +116,7 @@ export type ItemRow = {
   paged_at: string | null;
   reminded_at: string | null;
   auto: string | null;
+  judge: number;
 };
 export const FINISHED_STATES = ["merged", "closed", "done"];
 const ASKING_KINDS = ["message", "thread", "review_request", "mail", "alert"];
@@ -452,7 +453,7 @@ CREATE TABLE item(id INTEGER PRIMARY KEY, source TEXT NOT NULL, ref TEXT NOT NUL
   first_seen TEXT NOT NULL, changed_at TEXT NOT NULL, closed_at TEXT, snoozed_until TEXT, ignored TEXT,
   detached INTEGER NOT NULL DEFAULT 0, judged_at TEXT, away_ping INTEGER, away_why TEXT, body TEXT, detail TEXT,
   ask TEXT, ask_answer TEXT, ask_at TEXT, avatar TEXT, review_ask INTEGER NOT NULL DEFAULT 0, away_reason TEXT,
-  away_now TEXT, away_link TEXT, paged_at TEXT, reminded_at TEXT, auto TEXT);
+  away_now TEXT, away_link TEXT, paged_at TEXT, reminded_at TEXT, auto TEXT, judge INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX item_ticket ON item(ticket_id);
 ${ITEM_FOLD}
 ${ITEM_REPLY}
@@ -620,6 +621,11 @@ INSERT INTO did(kind, row) SELECT 'answer', id FROM event e WHERE kind = 'answer
   },
   "47": { to: "48", sql: stepPlaces },
   "48": { to: "49", sql: kindNumbers },
+  "49": {
+    to: "50",
+    sql: (db) =>
+      hasColumn(db, "item", "judge") ? "" : "ALTER TABLE item ADD COLUMN judge INTEGER NOT NULL DEFAULT 0;",
+  },
 };
 
 function hasColumn(db: DatabaseSync, table: string, column: string): boolean {

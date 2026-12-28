@@ -46,6 +46,7 @@ export type ItemInput = {
   body: string | null;
   detail: string | null;
   handled: string | null;
+  judge: boolean;
 };
 
 export type Upsert = "new" | "changed" | "unchanged";
@@ -78,6 +79,7 @@ const INPUT_KEYS = [
   "body",
   "detail",
   "handled",
+  "judge",
 ];
 
 function rowDidText(db: DatabaseSync, kind: "item" | "draft", row: number): string {
@@ -411,8 +413,8 @@ function writeItem(ctx: Ctx, given: ItemInput, withEvents: boolean): Upsert {
     if (withEvents && ticketId !== null && ignored === null) event(ctx, ticketId, `New ${describe(input)}`, ref);
     const made = db
       .prepare(
-        `INSERT INTO item(id, source, ref, kind, title, url, state, author, avatar, ticket_id, needs_me, first_seen, changed_at, closed_at, ignored, body, detail, ask, review_ask, auto)
-       VALUES (${NEXT_ITEM_ID}, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO item(id, source, ref, kind, title, url, state, author, avatar, ticket_id, needs_me, first_seen, changed_at, closed_at, ignored, body, detail, ask, review_ask, auto, judge)
+       VALUES (${NEXT_ITEM_ID}, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         input.source,
@@ -434,10 +436,13 @@ function writeItem(ctx: Ctx, given: ItemInput, withEvents: boolean): Upsert {
         reviewAsk ? REVIEW_ASK : null,
         reviewAsk ? 1 : 0,
         input.handled ?? (input.kind === "alert" && input.needs_me === false ? ALERT_ONLY : null),
+        input.judge && ignored === null && input.handled === null ? 1 : 0,
       );
     keepReply(ctx, Number(made.lastInsertRowid), input, at);
     return "new";
   }
+  const reworded =
+    (input.title !== null && input.title !== existing.title) || (input.body !== null && input.body !== existing.body);
   const next = {
     kind: input.kind,
     title: input.title ?? existing.title,
@@ -463,6 +468,7 @@ function writeItem(ctx: Ctx, given: ItemInput, withEvents: boolean): Upsert {
     detached: input.ticket_id === null ? existing.detached : 0,
     needs_me: input.needs_me === null ? existing.needs_me : input.needs_me ? 1 : 0,
     auto: input.handled ?? (input.needs_me === true ? null : existing.auto),
+    judge: input.judge && reworded ? 1 : existing.judge,
   };
   const fields = Object.keys(next) as (keyof typeof next)[];
   if (fields.every((f) => next[f] === existing[f])) return "unchanged";
@@ -553,6 +559,11 @@ export function parseItems(ctx: Ctx, input: string): ItemInput[] {
     if (o.needs_me !== undefined && typeof o.needs_me !== "boolean") {
       throw new DocketError(`line ${line}: needs_me must be true or false`);
     }
+    if (o.judge !== undefined && typeof o.judge !== "boolean")
+      throw new DocketError(`line ${line}: judge must be true or false`);
+    if (o.judge === true && o.needs_me !== undefined) {
+      throw new DocketError(`line ${line}: judge is for an item whose need the source cannot tell: leave needs_me out`);
+    }
     const title = text(line, "title", o.title);
     parsed.push({
       source,
@@ -569,6 +580,7 @@ export function parseItems(ctx: Ctx, input: string): ItemInput[] {
       body: text(line, "body", o.body),
       detail: detailText(line, o.detail),
       handled: text(line, "handled", o.handled),
+      judge: o.judge === true,
     });
   }
   if (parsed.length === 0) throw new DocketError("no items on stdin (one JSON object per line)");
@@ -582,6 +594,15 @@ export function put(ctx: Ctx, input: string): Result {
     for (const item of parsed) counts[upsertItem(ctx, item, true)]++;
   });
   return { text: `items: ${counts.new} new, ${counts.changed} changed, ${counts.unchanged} unchanged`, json: counts };
+}
+
+export function judged(ctx: Ctx, key: string, needsMe: boolean): void {
+  const i = findItem(ctx.db, key);
+  ctx.db
+    .prepare(
+      "UPDATE item SET needs_me = ?, judge = 0, closed_at = CASE WHEN ? THEN NULL ELSE closed_at END, changed_at = ? WHERE id = ?",
+    )
+    .run(needsMe ? 1 : 0, needsMe ? 1 : 0, nowIso(ctx.now), i.id);
 }
 
 export function close(ctx: Ctx, keys: string[]): Result {
@@ -799,6 +820,7 @@ export function link(ctx: Ctx, id: string, url: string, options: LinkOptions): R
       avatar: null,
       ticket_id: id,
       needs_me: null,
+      judge: false,
       context: null,
       body: null,
       detail: null,
