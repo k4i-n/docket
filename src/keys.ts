@@ -7,7 +7,10 @@ export type Run = (
   args: string[],
   options?: { input?: string; timeoutMs?: number; env?: NodeJS.ProcessEnv; cwd?: string },
 ) => Promise<Ran>;
-export type Http = (url: string, init: RequestInit) => Promise<{ status: number; text: () => Promise<string> }>;
+export type Http = (
+  url: string,
+  init: RequestInit,
+) => Promise<{ status: number; text: () => Promise<string>; arrayBuffer: () => Promise<ArrayBuffer> }>;
 export type System = { platform: NodeJS.Platform; env: NodeJS.ProcessEnv; run: Run; http: Http };
 
 export type KeySpec = { source: string; host: string; header: string; allow: string[] };
@@ -100,6 +103,22 @@ export class HttpError extends DocketError {
   }
 }
 
+function keyHeader(spec: KeySpec, key: string): Record<string, string> {
+  const [name, template] = spec.header.split(/:\s*/, 2) as [string, string];
+  return { [name]: template.replace("{key}", key) };
+}
+
+export async function keyedDownload(sys: System, key: string, spec: KeySpec, url: string): Promise<Buffer> {
+  const r = await sys.http(url, {
+    method: "GET",
+    headers: keyHeader(spec, key),
+    redirect: "manual",
+    signal: AbortSignal.timeout(RUN_TIMEOUT_MS),
+  });
+  if (r.status !== 200) throw new HttpError(new URL(url).host, r.status);
+  return Buffer.from(await r.arrayBuffer());
+}
+
 export async function keyedCall(
   sys: System,
   way: Way,
@@ -124,8 +143,7 @@ export async function keyedCall(
         : new DocketError(lastLine(r.stderr) || "sealcall failed");
     return r.stdout;
   }
-  const [name, template] = spec.header.split(/:\s*/, 2) as [string, string];
-  const headers: Record<string, string> = { [name]: template.replace("{key}", way.key) };
+  const headers = keyHeader(spec, way.key);
   if (data !== undefined) headers["content-type"] = "application/json";
   const init: RequestInit = { method, headers };
   if (data !== undefined) init.body = data;

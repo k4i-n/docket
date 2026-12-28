@@ -20,6 +20,7 @@ function fake(platform: NodeJS.Platform = "darwin", env: NodeJS.ProcessEnv = {})
       return {
         status: 200,
         text: async () => `{"ok":true,"echo":"${(init.headers as Record<string, string>).Authorization}"}`,
+        arrayBuffer: async () => new ArrayBuffer(0),
       };
     },
   };
