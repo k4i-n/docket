@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -34,7 +34,8 @@ function fake(platform: NodeJS.Platform = "darwin", env: NodeJS.ProcessEnv = {})
     http: async (url, init) => {
       calls.push(["http", String(init.method), url, JSON.stringify(init.headers)]);
       const r = httpAnswer(url, String(init.body ?? ""));
-      return { status: r.status, text: async () => r.body };
+      const bytes = new TextEncoder().encode(r.body);
+      return { status: r.status, text: async () => r.body, arrayBuffer: async () => bytes.buffer };
     },
   };
 }
@@ -244,6 +245,22 @@ describe("github", () => {
     const query = (calls.find((c) => c[1] === "api") ?? []).join(" ");
     assert.match(query, /isDraft/);
     assert.match(query, /latestReviews\(first: 20\) \{ nodes \{ state author \{ login \} \} \}/);
+  });
+
+  test("a repo with no required reviews takes the status from the latest reviews", async () => {
+    const reviews = (...states: string[]) => ({ latestReviews: { nodes: states.map((state) => ({ state })) } });
+    answers.gh = graphql(
+      [],
+      [
+        PR("https://github.com/acme/web/pull/301", { reviewDecision: "", ...reviews("COMMENTED", "APPROVED") }),
+        PR("https://github.com/acme/web/pull/302", { ...reviews("APPROVED", "CHANGES_REQUESTED") }),
+        PR("https://github.com/acme/web/pull/303", { reviewDecision: "REVIEW_REQUIRED", ...reviews("APPROVED") }),
+      ],
+    );
+    await docket("fetch", "github");
+    const items = await itemsOf("--all", "--source", "github");
+    const state = (n: number) => new RegExp(`title of ${n} \\| ([a-z ]+?) \\|`).exec(items)?.[1];
+    assert.deepEqual([301, 302, 303].map(state), ["approved", "changes requested", "in review"]);
   });
 
   test("a stored PR that search no longer returns is looked up by URL, so a missed merge does not stay in review", async () => {
@@ -1175,7 +1192,7 @@ describe("slack", () => {
     assert.equal(auth.Authorization, "Bearer xoxp-1");
     assert.match(
       await docket("sources"),
-      /slack-acme \| last sync .* \| cursor \d{10}\.\d{6} \| warning: missing reactions:read: names, DMs, group mentions or reactions are left out/,
+      /slack-acme \| last sync .* \| cursor \d{10}\.\d{6} \| warning: missing reactions:read: names, DMs, group mentions, reactions or files are left out/,
     );
   });
 
@@ -1990,7 +2007,7 @@ describe("slack", () => {
     assert.doesNotMatch(needs, /on it/);
   });
 
-  test("a bot message with no text is named by its block or attachment text, else (no text)", async () => {
+  test("a bot message with no text is named by its block or attachment text, else its files", async () => {
     await docket("config", "fetch", '{"github":false,"slack-acme":true}');
     await docket("config", "slackAlertChannels", '["#tech_platform"]');
     answers.security = (args) =>
@@ -2033,7 +2050,7 @@ describe("slack", () => {
     const list = await itemsOf("--source", "slack");
     assert.match(list, /#tech_platform · Linear: ENG-9 moved to \*Done\* by Ana \|/);
     assert.match(list, /#tech_platform · Linear: ENG-10 created \|/);
-    assert.match(list, /#tech_platform · Linear: \(no text\) \|/);
+    assert.match(list, /#tech_platform · Linear: a\.png \|/);
   });
 
   test("my later reply in a mention's thread takes it off my list, in this fetch or a later one", async () => {
@@ -2297,12 +2314,87 @@ describe("slack", () => {
     assert.match(await itemsOf("--needs-me", "--source", "slack"), /DM · U2: @U9 ping \| mention/);
     assert.match(
       await docket("sources"),
-      /warning: missing im:read, reactions:read, usergroups:read, users:read: names, DMs, group mentions or reactions are left out/,
+      /warning: missing im:read, reactions:read, usergroups:read, users:read: names, DMs, group mentions, reactions or files are left out/,
     );
     const page = await (await fetch(`${server.url}/settings?part=1`)).text();
     assert.match(page, /class="ic ic-sync sync-btn sync-warn"[^>]*title="Sync sources"/);
     assert.match(page, /tone-text-amber">missing im:read, reactions:read, usergroups:read, users:read/);
     assert.match(page, /--allow &#39;GET \/api\/reactions\.get&#39;/);
+  });
+
+  describe("links and files", () => {
+    const at = ts(100);
+    const FILE = { id: "F1", name: "../plan v1.md", pretty_type: "Markdown", size: 6, mode: "snippet" };
+    const link = "https://acme.slack.com/files/U2/F1/plan.md";
+    let info: Record<string, unknown> = {};
+    let downloads = 0;
+
+    beforeEach(async () => {
+      await docket("config", "fetch", '{"github":false,"slack-acme":true}');
+      answers.security = (args) =>
+        args.includes("slack-acme")
+          ? { code: 0, stdout: "xoxp-1\n", stderr: "" }
+          : { code: 44, stdout: "", stderr: "" };
+      info = { ok: true, file: { ...FILE, url_private_download: "https://files.slack.com/T0/F1/plan.md" } };
+      downloads = 0;
+      const ok = (body: object) => ({ status: 200, body: JSON.stringify({ ok: true, ...body }) });
+      httpAnswer = (url) => {
+        const u = new URL(url);
+        if (u.host !== "slack.com") {
+          downloads++;
+          return u.host === "files.slack.com" ? { status: 200, body: "# plan" } : { status: 500, body: "" };
+        }
+        if (u.pathname === "/api/auth.test") return ok({ user_id: ME, ...WORKSPACE });
+        if (u.pathname === "/api/files.info") return { status: 200, body: JSON.stringify(info) };
+        if (u.pathname === "/api/users.info") return ok({ user: { profile: { display_name: "ana" } } });
+        if (u.pathname === "/api/search.messages") {
+          if (!(u.searchParams.get("query") ?? "").startsWith("<@")) return ok({ messages: { matches: [] } });
+          const message = {
+            ts: at,
+            text: "see <https://x.dev/a?b=1&amp;c=2|the doc>, <https://x.dev|x.dev>",
+            permalink: permalink(at),
+            user: "U2",
+            channel: { id: "C01", name: "ops" },
+            attachments: [{ title: "Run 7", title_link: "https://ci.dev/7" }],
+            files: [{ ...FILE, permalink: link }],
+          };
+          return ok({ messages: { matches: [message] } });
+        }
+        return ok({ messages: [], message: {}, channel: { id: "C01", name: "ops" }, usergroups: [] });
+      };
+    });
+
+    const body = () => {
+      const db = new DatabaseSync(dbFile);
+      const row = db.prepare("SELECT title, body FROM item WHERE source = 'slack'").get();
+      db.close();
+      return row as { title: string; body: string };
+    };
+
+    test("the body keeps each link's address and names the saved copy of each file", async () => {
+      await docket("fetch", "slack-acme");
+      const saved = join(dir, "slack", "F1", "_plan v1.md");
+      assert.equal(readFileSync(saved, "utf8"), "# plan");
+      assert.equal(body().title, "#ops · ana: see the doc, x.dev");
+      assert.equal(
+        body().body,
+        `see [the doc](https://x.dev/a?b=1&c=2), https://x.dev\n\n[Run 7](https://ci.dev/7)\n\nFile: [../plan v1.md](${link}), Markdown, 6 B, \`${saved}\``,
+      );
+    });
+
+    test("without files:read the file is still named and linked, and the source says what is missing", async () => {
+      info = { ok: false, error: "missing_scope", needed: "files:read" };
+      await docket("fetch", "slack-acme");
+      assert.ok(body().body.endsWith(`File: [../plan v1.md](${link}), Markdown, 6 B`));
+      assert.equal(downloads, 0);
+      assert.match(await docket("sources"), /warning: missing files:read:/);
+    });
+
+    test("the token goes only to Slack's file host", async () => {
+      info = { ok: true, file: { ...FILE, url_private_download: "https://files.slack.com.evil.dev/F1" } };
+      await docket("fetch", "slack-acme");
+      assert.equal(downloads, 0);
+    });
   });
 
   test("a DM whose sender lookup fails is held with the cursor and checked again next sync", async () => {

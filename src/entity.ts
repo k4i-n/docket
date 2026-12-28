@@ -165,7 +165,7 @@ const SPECS: Record<Kind, Spec> = {
     verbs: ["list", "show", "add", "set"],
     states: ["open", "later", "handled", "done", "dropped"],
     add: {},
-    set: { state: "text", parent: "key", question: "text", until: "duration" },
+    set: { state: "text", parent: "key", question: "text", until: "duration", needs_me: "bool" },
     required: [],
   },
   log: {
@@ -1108,6 +1108,7 @@ function setLink(ctx: Ctx, d: DidRow, fields: Values): DidRow {
     else items.attach(ctx, key, liveTicket(ctx, parent));
   }
   if (has(fields, "question")) items.ask(ctx, key, text(fields, "question") ?? "");
+  if (has(fields, "needs_me")) items.judged(ctx, key, text(fields, "needs_me") === "true");
   const handled = (s: string | null) => (s === "handled" ? "done" : s);
   const state = handled(text(fields, "state"));
   const now = handled(linkState(ctx, i));
@@ -1115,7 +1116,7 @@ function setLink(ctx: Ctx, d: DidRow, fields: Values): DidRow {
     if (now === "dropped") items.unignore(ctx, key);
     else items.reopen(ctx, key);
   }
-  if (state === "done" && now !== "done") items.close(ctx, [key]);
+  if (state === "done") items.close(ctx, [key]);
   if (state === "dropped" && now !== "dropped") items.ignore(ctx, key);
   if (state === "later" || has(fields, "until")) items.snooze(ctx, key, text(fields, "until") ?? "1d");
   return didRow(ctx.db, d.id) as DidRow;

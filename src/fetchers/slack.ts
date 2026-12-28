@@ -1,8 +1,11 @@
+import { mkdirSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { Ctx } from "../commands.ts";
 import { SLACK_CHANNEL_KEYS, type SlackChannel, type SlackChannelKey, slackSources } from "../config.ts";
 import { all, type ItemRow, one, type WaitRow } from "../db.ts";
 import type { Fetched, Fetcher } from "../fetch.ts";
-import { findWay, HttpError, type KeySpec, keyedCall, type System, type Way } from "../keys.ts";
+import { sizeText } from "../files.ts";
+import { findWay, HttpError, type KeySpec, keyedCall, keyedDownload, type System, type Way } from "../keys.ts";
 import { workspaceOf } from "../slackteam.ts";
 import { clip, cut, DocketError } from "../util.ts";
 import { keyCheck, keyWay } from "./keyed.ts";
@@ -14,9 +17,15 @@ const THREADS = 20;
 const DONE_REACTIONS = new Set(["white_check_mark", "heavy_check_mark", "ballot_box_with_check", "done"]);
 const RECHECK = 30;
 const MAX_BODY = 4000;
+const MAX_WITH_FILES = 8000;
 const NO_SCOPE = new Set(["missing_scope", "no_permission", "not_allowed_token_type"]);
 const SLACKBOT = "USLACKBOT";
 const LIST_PAGES = 20;
+const FILES_SCOPE = "files:read";
+const FILE_HOST = "files.slack.com";
+const MAX_FILES = 10;
+const MAX_FILE_BYTES = 20 * 1024 * 1024;
+const MAX_FILE_NAME = 80;
 
 export const SLACK_KEY: KeySpec = {
   source: "slack",
@@ -35,11 +44,30 @@ export const SLACK_KEY: KeySpec = {
 };
 
 type Channel = { id: string; name?: string; is_im?: boolean; is_mpim?: boolean; is_private?: boolean; user?: string };
-type Attachment = { fallback?: string; pretext?: string; title?: string; text?: string; blocks?: unknown[] };
+type Attachment = {
+  fallback?: string;
+  pretext?: string;
+  title?: string;
+  title_link?: string;
+  text?: string;
+  blocks?: unknown[];
+};
+type SlackFile = {
+  id: string;
+  name?: string;
+  title?: string;
+  pretty_type?: string;
+  size?: number;
+  mode?: string;
+  permalink?: string;
+  is_external?: boolean;
+  url_private_download?: string;
+};
 type Match = {
   ts: string;
   text: string;
   attachments?: Attachment[];
+  files?: SlackFile[];
   blocks?: unknown[];
   permalink: string;
   user?: string;
@@ -263,6 +291,27 @@ class Directory {
     return r?.messages ?? [];
   }
 
+  async saveFile(folder: string, file: SlackFile): Promise<string | null> {
+    if (this.way.kind !== "docket" || file.is_external === true || !/^F[A-Z0-9]+$/.test(file.id)) return null;
+    if (file.size === undefined || file.size > MAX_FILE_BYTES) return null;
+    const path = join(folder, file.id, safeName(file));
+    if (statSync(path, { throwIfNoEntry: false })?.size === file.size) return path;
+    if (this.missing.has(FILES_SCOPE)) return null;
+    const r = await this.soft<Answer & { file: SlackFile }>("files.info", { file: file.id }, FILES_SCOPE);
+    const url = r?.file.url_private_download;
+    if (url === undefined || !url.startsWith(`https://${FILE_HOST}/`)) return null;
+    try {
+      const bytes = await keyedDownload(this.sys, this.way.key, SLACK_KEY, url);
+      mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+      writeFileSync(`${path}.part`, bytes, { mode: 0o600 });
+      renameSync(`${path}.part`, path);
+      return path;
+    } catch (error) {
+      this.failed.add(`file ${file.id} ${error instanceof Error ? error.message : String(error)}`);
+      return null;
+    }
+  }
+
   async reactions(channel: string, ts: string): Promise<{ user: string | null; reactions: Reaction[] } | null> {
     const r = await this.soft<Answer & { message?: { user?: string; reactions?: Reaction[] } }>(
       "reactions.get",
@@ -389,20 +438,29 @@ async function byline(dir: Directory, m: Match): Promise<{ author: string | null
 
 const TOKEN = /<([^<>]+)>/g;
 
-async function token(dir: Directory, inner: string): Promise<string> {
+function link(label: string, url: string): string {
+  const bare = (s: string) => s.replace(/^https?:\/\//, "").replace(/\/$/, "");
+  if (!/^https?:/.test(url)) return label;
+  if (label === "" || bare(label) === bare(url)) return url;
+  if (/[[\]]/.test(label)) return `${label} ${url}`;
+  return `[${label}](${url.replaceAll(")", "%29")})`;
+}
+
+async function token(dir: Directory, inner: string, urls: boolean): Promise<string> {
   const [target = "", label] = inner.split("|", 2);
   if (target.startsWith("@")) return `@${label || (await dir.user(target.slice(1)))}`;
   if (target.startsWith("#")) return `#${label || (await dir.channel(target.slice(1))).name || target.slice(1)}`;
   if (target.startsWith("!subteam^")) return label || `@${await dir.group(target.slice("!subteam^".length))}`;
   if (target.startsWith("!")) return label || `@${target.slice(1).split("^")[0]}`;
+  if (urls && /^https?:/.test(target)) return link(label ?? "", target);
   return label || target.replace(/^mailto:/, "");
 }
 
-async function readable(dir: Directory, text: string): Promise<string> {
+async function readable(dir: Directory, text: string, urls = false): Promise<string> {
   const parts: string[] = [];
   let last = 0;
   for (const m of text.matchAll(TOKEN)) {
-    parts.push(text.slice(last, m.index), await token(dir, m[1] ?? ""));
+    parts.push(text.slice(last, m.index), await token(dir, m[1] ?? "", urls));
     last = m.index + m[0].length;
   }
   parts.push(text.slice(last));
@@ -480,7 +538,8 @@ async function line(dir: Directory, me: string, myName: string, m: Match): Promi
     attachments
       .flatMap((a) => [a.title, a.pretext, a.text, a.fallback])
       .find((t) => t !== undefined && t.trim() !== "") ||
-    blockText([m.blocks, attachments.map((a) => a.blocks)]);
+    blockText([m.blocks, attachments.map((a) => a.blocks)]) ||
+    filesOf(m).map(fileName).join(", ");
   const text = (await readable(dir, raw)).replaceAll("\n", " ").trim();
   return cut(`${where ? `${where} · ` : ""}${who}: ${text || "(no text)"}`, 200);
 }
@@ -497,11 +556,52 @@ function blockParts(node: unknown): string[] {
   return [...own, ...blockParts(o.elements), ...blockParts(o.fields)];
 }
 
-async function full(dir: Directory, m: Match): Promise<string | undefined> {
-  const parts = [m.text, ...(m.attachments ?? []).flatMap((a) => [a.pretext, a.title, a.text])];
+function filesOf(m: Match): SlackFile[] {
+  return (m.files ?? []).filter((f) => f.mode !== "tombstone" && f.mode !== "hidden_by_limit");
+}
+
+function fileName(f: SlackFile): string {
+  return f.name || f.title || f.id;
+}
+
+function safeName(f: SlackFile): string {
+  const name = fileName(f).replace(/[^\p{L}\p{N} ._-]/gu, "_");
+  return name.slice(-MAX_FILE_NAME).replace(/^[. ]+/, "") || f.id;
+}
+
+async function fileLine(dir: Directory, folder: string, f: SlackFile): Promise<string> {
+  const path = await dir.saveFile(folder, f);
+  const facts = [
+    f.permalink === undefined ? fileName(f) : link(fileName(f), f.permalink),
+    ...(f.pretty_type ? [f.pretty_type] : []),
+    ...(f.size === undefined ? [] : [sizeText(f.size)]),
+    ...(path === null ? [] : [`\`${path}\``]),
+  ];
+  return `File: ${facts.join(", ")}`;
+}
+
+async function withFiles(dir: Directory, folder: string, m: Match): Promise<string | undefined> {
+  const said = await full(dir, m, true);
+  const lines: string[] = [];
+  for (const f of filesOf(m).slice(0, MAX_FILES)) lines.push(await fileLine(dir, folder, f));
+  const parts = [...(said === undefined ? [] : [said]), ...(lines.length === 0 ? [] : [lines.join("\n")])];
+  return parts.length === 0 ? undefined : clip(parts.join("\n\n"), MAX_WITH_FILES);
+}
+
+async function said(dir: Directory, m: Match): Promise<string> {
+  const text = (await full(dir, m)) ?? filesOf(m).map(fileName).join(", ");
+  return text.replaceAll("\n", " ");
+}
+
+function attachmentTitle(a: Attachment, urls: boolean): string | undefined {
+  return urls && a.title && a.title_link && !/[<>|]/.test(a.title) ? `<${a.title_link}|${a.title}>` : a.title;
+}
+
+async function full(dir: Directory, m: Match, urls = false): Promise<string | undefined> {
+  const parts = [m.text, ...(m.attachments ?? []).flatMap((a) => [a.pretext, attachmentTitle(a, urls), a.text])];
   const said = [...new Set(parts.filter((p) => p !== undefined && p.trim() !== ""))].join("\n\n");
   const raw = said || m.attachments?.[0]?.fallback || blockText([m.blocks, m.attachments?.map((a) => a.blocks)]);
-  return raw === "" ? undefined : clip(await readable(dir, raw), MAX_BODY);
+  return raw === "" ? undefined : clip(await readable(dir, raw, urls), MAX_BODY);
 }
 
 async function search(sys: System, way: Way, query: string): Promise<Match[]> {
@@ -533,6 +633,7 @@ async function fetchSlack(sys: System, ctx: Ctx, cursor: string | null, spec: Ke
   const host = new URL(auth.url).host;
   const ours = (url: string) => url.startsWith(`https://${host}/`);
   const dir = new Directory(sys, way, []);
+  const folder = join(dirname(ctx.files), "slack");
   const lists = {} as Record<SlackChannelKey, SlackChannel[]>;
   const unknown: string[] = [];
   const inTeam = (c: SlackChannel) => c.team === undefined || c.team === auth.team_id;
@@ -647,7 +748,7 @@ async function fetchSlack(sys: System, ctx: Ctx, cursor: string | null, spec: Ke
       kind: "message",
       url: m.permalink,
       title: await line(dir, me, myName, m),
-      body: await full(dir, m),
+      body: await withFiles(dir, folder, m),
       ...(await byline(dir, m)),
       state,
       needs_me: true,
@@ -671,7 +772,7 @@ async function fetchSlack(sys: System, ctx: Ctx, cursor: string | null, spec: Ke
       kind: "message",
       url: m.permalink,
       title: await line(dir, me, myName, m),
-      body: await full(dir, m),
+      body: await withFiles(dir, folder, m),
       ...(await byline(dir, m)),
       state,
       needs_me: true,
@@ -683,7 +784,7 @@ async function fetchSlack(sys: System, ctx: Ctx, cursor: string | null, spec: Ke
       kind: "message",
       url: m.permalink,
       title: await line(dir, me, myName, m),
-      body: await full(dir, m),
+      body: await full(dir, m, true),
       author: "me",
       state: "sent",
       needs_me: false,
@@ -758,9 +859,9 @@ async function fetchSlack(sys: System, ctx: Ctx, cursor: string | null, spec: Ke
     let state = "answered";
     let reacted = false;
     if (reply !== undefined) {
-      body = await full(dir, reply);
+      body = await withFiles(dir, folder, reply);
       author = await nameOf(dir, reply, w.who);
-      title = `${author} answered: ${(body ?? "").replaceAll("\n", " ")}`;
+      title = `${author} answered: ${await said(dir, reply)}`;
     } else if (w.reopened_at === null && aside === undefined) {
       const asked = messageOf(w.url);
       const got = asked === null ? null : await dir.reactions(asked.channel, asked.ts);
@@ -774,9 +875,9 @@ async function fetchSlack(sys: System, ctx: Ctx, cursor: string | null, spec: Ke
       }
     }
     if (title === null && aside !== undefined) {
-      body = await full(dir, aside);
+      body = await withFiles(dir, folder, aside);
       author = await nameOf(dir, aside, w.who);
-      title = `${author} replied: ${(body ?? "").replaceAll("\n", " ")}`;
+      title = `${author} replied: ${await said(dir, aside)}`;
       state = "replied";
     }
     if (title === null) continue;
@@ -797,7 +898,7 @@ async function fetchSlack(sys: System, ctx: Ctx, cursor: string | null, spec: Ke
   const notes = [
     dir.missing.size === 0
       ? ""
-      : `missing ${[...dir.missing].sort().join(", ")}: names, DMs, group mentions or reactions are left out`,
+      : `missing ${[...dir.missing].sort().join(", ")}: names, DMs, group mentions, reactions or files are left out`,
     dir.failed.size === 0 ? "" : `failed ${[...dir.failed].sort().join(", ")}`,
     held.size === 0 ? "" : `${held.size} DMs from unchecked senders wait for the next sync`,
     unknown.length === 0 ? "" : `no channel ${unknown.join(", ")}`,

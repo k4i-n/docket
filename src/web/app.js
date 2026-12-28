@@ -41,9 +41,8 @@ const UNDO = {
 };
 let seen = null;
 const unflashed = new Set();
-let selected = null;
+const selected = { list: null, ticket: null };
 let side = "list";
-let listSelected = null;
 let lastUndo = null;
 
 const NEED_ROWS = ".plate-list > li[data-key]:not(.leaving):not(.is-dim)";
@@ -338,18 +337,37 @@ function afterRender(first, shown) {
   }
   flash();
   if (listed) seen = keys;
-  const picked = selected ? app.querySelector(`[data-key="${CSS.escape(selected)}"]`) : null;
-  const open = openTicket();
-  const mark =
-    picked ??
-    (open
-      ? app.querySelector(
-          `.pane-list li[data-key="t-${CSS.escape(open)}"], .pane-list li[data-key="r-${CSS.escape(open)}"]`,
-        )
-      : null);
-  mark?.classList.add("sel");
+  for (const pane of ["list", "ticket"]) markedRow(pane)?.classList.add("sel");
   applyPane();
   tick();
+}
+
+function markedRow(pane) {
+  const scope = paneOf(pane);
+  const key = selected[pane];
+  const picked = key ? scope?.querySelector(`li[data-key="${CSS.escape(key)}"]`) : null;
+  if (picked || pane === "ticket") return picked;
+  const opened = [...(scope?.querySelectorAll("li[data-open]") ?? [])].filter((li) => shows(li) === shownNow());
+  return opened.find((li) => li.dataset.open === `/${location.search}`) ?? opened[0] ?? null;
+}
+
+function targetOf(search) {
+  const q = new URLSearchParams(search);
+  return q.get("item") ? `item ${q.get("item")}` : `ticket ${q.get("t") ?? ""}`;
+}
+
+function shows(li) {
+  return targetOf(li.dataset.open.split("?")[1]);
+}
+
+function shownNow() {
+  const main = app.querySelector("main.split");
+  return main?.dataset.item ? `item ${main.dataset.item}` : `ticket ${main?.dataset.ticket ?? ""}`;
+}
+
+function followShown(target) {
+  const row = selected.list && markedRow("list");
+  if (row?.dataset.open && shows(row) !== target) selected.list = null;
 }
 
 function anchorIn(box, top) {
@@ -1013,6 +1031,7 @@ function navigate(href, pane = showPane) {
   const url = new URL(href, location.href);
   showPane = pane;
   highlight = url.searchParams.get("row");
+  followShown(targetOf(url.search));
   history.pushState(null, "", `${url.pathname}${url.search}`);
   refresh();
 }
@@ -1043,6 +1062,11 @@ function openHref(href, newTab) {
   else location.href = href;
 }
 
+function paneOf(pane) {
+  if (pane === "ticket") return app.querySelector(".pane-ticket");
+  return app.querySelector(".pane-list") ?? app;
+}
+
 function rows(pane = side) {
   const scope =
     (pane === "ticket" ? app.querySelector(".pane-ticket") : app.querySelector(".pane-list .list-body")) ?? app;
@@ -1055,16 +1079,20 @@ function rows(pane = side) {
 
 function switchSide(to) {
   if (to === side) return;
-  if (side === "list") listSelected = selected;
+  if (to === "ticket") {
+    followShown(shownNow());
+    for (const s of paneOf("list").querySelectorAll(".sel")) s.classList.remove("sel");
+    markedRow("list")?.classList.add("sel");
+  }
   side = to;
   const list = rows();
-  const back = to === "list" && listSelected ? list.find((li) => li.dataset.key === listSelected) : undefined;
-  select(back ?? list[0]);
+  select(list.find((li) => li.dataset.key === selected[to]) ?? list[0]);
 }
 
 function select(li) {
-  for (const s of app.querySelectorAll(".sel")) s.classList.remove("sel");
-  selected = li?.dataset.key ?? null;
+  if (li) side = li.closest(".pane-ticket") ? "ticket" : "list";
+  for (const s of paneOf(side)?.querySelectorAll(".sel") ?? []) s.classList.remove("sel");
+  selected[side] = li?.dataset.key ?? null;
   if (!li) return;
   li.classList.add("sel");
   li.scrollIntoView({ block: "nearest" });
@@ -1263,10 +1291,7 @@ document.addEventListener("click", async (e) => {
   }
   if (e.target.closest("a, button, input, textarea, summary")) return;
   const picked = e.target.closest(".pane-ticket li[data-key]");
-  if (picked && rows("ticket").includes(picked)) {
-    side = "ticket";
-    select(picked);
-  }
+  if (picked && rows("ticket").includes(picked)) select(picked);
   const head = e.target.closest("li[data-fold-key]:not([data-open])");
   if (head && !e.target.closest(".n-ask, .n-more, .chip, .pill") && getSelection().isCollapsed) {
     toggleFolded(head);
@@ -1274,7 +1299,6 @@ document.addEventListener("click", async (e) => {
   }
   const row = e.target.closest(".pane-list li[data-open]");
   if (row && getSelection().isCollapsed) {
-    side = "list";
     select(row);
     navigate(row.dataset.open, "ticket");
     return;
@@ -1541,7 +1565,7 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   const list = rows();
-  const current = list.findIndex((li) => li.dataset.key === selected);
+  const current = list.findIndex((li) => li.dataset.key === selected[side]);
   const li = list[current];
   if (e.key === "ArrowDown") select(list[Math.min(current + 1, list.length - 1)] ?? list[0]);
   else if (e.key === "ArrowUp") select(list[Math.max(current - 1, 0)]);

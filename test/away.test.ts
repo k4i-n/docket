@@ -55,7 +55,7 @@ function sys(platform: NodeJS.Platform = "darwin", env: NodeJS.ProcessEnv = {}):
     http: async (url, init) => {
       assert.equal(url, HOOK);
       posts.push((JSON.parse(String(init.body)) as { text: string }).text);
-      return { status, text: async () => "ok" };
+      return { status, text: async () => "ok", arrayBuffer: async () => new ArrayBuffer(0) };
     },
   };
 }
@@ -582,6 +582,7 @@ describe("collapse and escaping", () => {
     paged_at: null,
     reminded_at: null,
     auto: null,
+    judge: 0,
     ...over,
   });
 
