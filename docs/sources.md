@@ -92,6 +92,7 @@ For everything else an agent reads each source (Slack, the tracker, mail, alerts
 | `detail` | short facts shown after the state under the row, such as a PR's size and reviews (cut to 240 chars) |
 | `body` | the full text behind a one-line title (a message, a description), markdown; its first line shows under the row and a click unfolds it (max 8000 chars) |
 | `needs_me` | `true` when the item waits on you |
+| `judge` | `true` when the source cannot tell whether the item needs you (with `needs_me` left out): the agent sync judges it against its ticket and sets `needs_me`. A reworded item is judged again |
 | `handled` | why the item needs no one, such as `comment on someone else's issue` (max 120 chars): stored with `needs_me` false, it shows in its ticket's handled rows and `docket item show`. A later `needs_me: true` clears it. Docket marks some itself: an alert that arrives not needing you, an alert closed by a recovery message (`resolved`), and Linear comments on issues not assigned to you that do not mention you |
 | `avatar` | https URL of the author's picture, shown before the row's source line; the dashboard loads images only from GitHub, Slack and Gravatar hosts |
 

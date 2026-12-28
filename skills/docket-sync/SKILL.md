@@ -1,6 +1,6 @@
 ---
 name: docket-sync
-description: Judge what docket fetched but cannot decide by rule (the engineer's sent Slack messages against drafts, the Unplaced items no ticket or rule claims), and read the sources docket does not fetch itself (mail, and any source with a connector but no built-in) into the local docket record with the `docket` CLI, read only. Use when asked to sync docket, refresh the dashboard or check what is new.
+description: Judge what docket fetched but cannot decide by rule (the engineer's sent Slack messages against drafts, the fetched items a source could not judge, the Unplaced items no ticket or rule claims), and read the sources docket does not fetch itself (mail, and any source with a connector but no built-in) into the local docket record with the `docket` CLI, read only. Use when asked to sync docket, refresh the dashboard or check what is new.
 ---
 
 # docket-sync
@@ -9,9 +9,9 @@ docket fetches GitHub, Linear, Slack and script sources by itself every few minu
 
 ## 1. Context
 
-Run `docket item list --sync`. It lists open tickets, unsent drafts, drafts sent with wording pending (counted only when there is nothing to judge), open waits, "to judge" (the engineer's own sent messages docket fetched) and Unplaced: items that need the engineer and that no ticket id, thread or `recurring` rule placed, open ones first, then those handled within the horizon, each with why (the same set as the dashboard's Unplaced tab and `docket item list --all`).
+Run `docket item list --sync`. It lists open tickets, unsent drafts, drafts sent with wording pending (counted only when there is nothing to judge), open waits, "to judge" (the engineer's own sent messages docket fetched, and fetched items a source could not judge) and Unplaced: items that need the engineer and that no ticket id, thread or `recurring` rule placed, open ones first, then those handled within the horizon, each with why (the same set as the dashboard's Unplaced tab and `docket item list --all`).
 
-Step 4 needs `docket config source list`: its first line names the sources docket fetches itself (never read those), then each source's cursor.
+Step 5 needs `docket config source list`: its first line names the sources docket fetches itself (never read those), then each source's cursor.
 
 ## 2. Judge the sent messages
 
@@ -27,7 +27,16 @@ docket already matched, logged or closed every sent message it could decide by t
 
 docket matches the engineer's own GitHub reviews to drafts on that PR itself; leave those drafts alone. Match by meaning, never by exact text: the engineer often rewrites drafts. A command that names the message's permalink (`ref`, `match_ref`) closes its row; otherwise close it as the table says, so it is not judged again.
 
-## 3. Place the Unplaced
+## 3. Judge the fetched items
+
+Each row under "to judge, fetched items" (`d#<n> | <ticket> | <title>`, then its text quoted with `> `) is an item its source could not judge. Read it against its ticket: the ticket's title in the list, `docket ticket show <ticket>` when that is not enough. Does the engineer need to see it?
+
+| The item | Record |
+|---|---|
+| Yes, or you are not sure | `docket link set d#<n> needs_me true` |
+| Clearly not | `docket link set d#<n> needs_me false` |
+
+## 4. Place the Unplaced
 
 Each Unplaced item gets one decision, or none when unsure:
 
@@ -41,7 +50,7 @@ Never drop an item that needs the engineer: whether it needs them is docket's ru
 
 docket asks "Review?" on every new review request itself; do not ask it. The engineer's answer shows on the item's plate row (`Review? yes`) and under "From you"; review only on yes, never answer it yourself.
 
-## 4. Sources docket does not fetch
+## 5. Sources docket does not fetch
 
 Only for sources not named in the first line of `docket config source list`, and only through a connector this session has. Read the delta since the source's cursor (no cursor: the last 2 days). A source with no connector: `docket config source set <name> error "no connector"`. A failed read: `docket config source set <name> error "<what failed>"` with no cursor, then go on.
 
@@ -50,6 +59,6 @@ Only for sources not named in the first line of `docket config source list`, and
 
 Write each source's items in one `docket link add -` (one JSON object per line on stdin), then `docket config source set <name> cursor <c>`.
 
-## 5. Finish
+## 6. Finish
 
-Reply with one line, for example `judged 3 (2 sent, 1 match) | placed 2 (1 attached, 1 new ticket) | mail: 2 new`, and nothing else.
+Reply with one line, for example `judged 3 (2 sent, 1 match) | fetched 5 (1 needs you) | placed 2 (1 attached, 1 new ticket) | mail: 2 new`, and nothing else.
