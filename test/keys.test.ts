@@ -88,4 +88,11 @@ describe("run", () => {
     const r = await run(process.execPath, ["-e", "process.stdout.write('ok'); process.exit(3)"], { timeoutMs: 5000 });
     assert.deepEqual(r, { code: 3, stdout: "ok", stderr: "" });
   });
+
+  test("a character split across two writes arrives whole", async () => {
+    const script =
+      "const b = Buffer.from('冬'); process.stdout.write(b.subarray(0, 1)); setTimeout(() => process.stdout.write(b.subarray(1)), 50);";
+    const r = await run(process.execPath, ["-e", script], { timeoutMs: 5000 });
+    assert.equal(r.stdout, "冬");
+  });
 });

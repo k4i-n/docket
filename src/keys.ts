@@ -27,15 +27,17 @@ export const run: Run = (program, args, options = {}) =>
     let stdout = "";
     let stderr = "";
     let timedOut = false;
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
     const timer = setTimeout(() => {
       timedOut = true;
       child.kill("SIGTERM");
     }, options.timeoutMs ?? RUN_TIMEOUT_MS);
-    child.stdout.on("data", (chunk: Buffer) => {
-      if (stdout.length < MAX_OUTPUT) stdout += chunk.toString("utf8");
+    child.stdout.on("data", (chunk: string) => {
+      if (stdout.length < MAX_OUTPUT) stdout += chunk;
     });
-    child.stderr.on("data", (chunk: Buffer) => {
-      stderr = (stderr + chunk.toString("utf8")).slice(-4_000);
+    child.stderr.on("data", (chunk: string) => {
+      stderr = (stderr + chunk).slice(-4_000);
     });
     child.on("error", (error) => {
       clearTimeout(timer);
