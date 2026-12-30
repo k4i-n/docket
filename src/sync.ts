@@ -1,15 +1,5 @@
 import type { Ctx, Result } from "./commands.ts";
-import {
-  all,
-  type DraftRow,
-  draftOwner,
-  type EventRow,
-  type ItemRow,
-  one,
-  type StepRow,
-  type Ticket,
-  type WaitRow,
-} from "./db.ts";
+import { all, type DraftRow, draftOwner, type EventRow, type ItemRow, one, type Ticket, type WaitRow } from "./db.ts";
 import { dids, findLiveDid } from "./did.ts";
 import { itemLine, KIND_NAME, UNPLACED_HINT, unplacedItems, unplacedWhy } from "./items.ts";
 import { buildPlate, type PlateRow } from "./plate.ts";

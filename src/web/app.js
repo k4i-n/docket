@@ -226,9 +226,48 @@ function foldGroups() {
   for (const g of app.querySelectorAll("details.tgroup")) g.open = !shut.has(g.dataset.group);
 }
 
-function foldFolders() {
+function foldFolders(scope = app) {
   const open = new Set(stored("docket.openFolders", []));
-  for (const d of app.querySelectorAll("li.folder > details")) d.open = open.has(d.dataset.key);
+  for (const d of scope.querySelectorAll("li.folder > details")) {
+    d.open = open.has(d.dataset.key);
+    if (d.open) openMore(d);
+  }
+}
+
+const moreKept = new Map();
+const moreAsked = new Set();
+
+function putMore(d, html) {
+  const folds = [...d.querySelectorAll("li.open[data-fold-key]")].map((li) => li.dataset.foldKey);
+  for (const el of [...d.children]) if (el.tagName !== "SUMMARY") el.remove();
+  d.insertAdjacentHTML("beforeend", html);
+  for (const key of folds) {
+    const li = d.querySelector(`li[data-fold-key="${CSS.escape(key)}"]`);
+    if (li) setFolded(li, true);
+  }
+  foldFolders(d);
+}
+
+async function openMore(d) {
+  const url = d.dataset.more;
+  if (!url) return;
+  const key = d.dataset.key;
+  const kept = moreKept.get(key);
+  if (kept && d.children.length === 1) putMore(d, kept.html);
+  if (kept?.url === url || moreAsked.has(url)) return;
+  moreAsked.add(url);
+  try {
+    const r = await fetch(url, { cache: "no-store" });
+    if (!r.ok) throw new Error(await r.text());
+    const html = await r.text();
+    moreKept.set(key, { url, html });
+    const now = app.querySelector(`details[data-key="${CSS.escape(key)}"]`);
+    if (now) putMore(now, html);
+  } catch (error) {
+    fail(error.message);
+  } finally {
+    moreAsked.delete(url);
+  }
 }
 
 function sectionKey(key) {
@@ -461,7 +500,10 @@ async function refresh() {
     app.innerHTML = html;
     keepLeftPlateRows(plateBefore);
     for (const d of app.querySelectorAll("details[data-key]"))
-      if (open.has(d.dataset.key)) d.open = open.get(d.dataset.key);
+      if (open.has(d.dataset.key)) {
+        d.open = open.get(d.dataset.key);
+        if (d.open) openMore(d);
+      }
     for (const li of app.querySelectorAll("li[data-fold-key]")) if (folds.has(li.dataset.foldKey)) setFolded(li, true);
     for (const b of app.querySelectorAll("[data-reveal]")) if (revealed.has(b.dataset.reveal)) setRevealed(b, true);
     keepScroll(scroll);
@@ -1045,9 +1087,24 @@ function applyPane() {
   const main = app.querySelector("main.split");
   if (main) main.dataset.show = showPane;
   if (highlight === null) return;
-  const li = app.querySelector(`.pane-ticket [data-key="${CSS.escape(highlight)}"]`);
+  const row = `.pane-ticket [data-key="${CSS.escape(highlight)}"]`;
   highlight = null;
+  const li = app.querySelector(row);
+  if (li) highlightRow(li);
+  else highlightHandled(row);
+}
+
+async function highlightHandled(row) {
+  const handled = app.querySelector(".pane-ticket details.handled");
+  if (!handled) return;
+  await openMore(handled);
+  const li = app.querySelector(row);
   if (!li) return;
+  handled.open = true;
+  highlightRow(li);
+}
+
+function highlightRow(li) {
   li.classList.add("hl");
   li.scrollIntoView({ block: "center" });
 }
@@ -1380,6 +1437,7 @@ document.addEventListener(
   (e) => {
     const g = e.target;
     if (!(g instanceof HTMLDetailsElement)) return;
+    if (g.open) openMore(g);
     if (g.parentElement?.classList.contains("folder")) {
       const open = new Set(stored("docket.openFolders", []));
       if (g.open) open.add(g.dataset.key);

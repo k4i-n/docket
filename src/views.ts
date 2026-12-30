@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AwayState } from "./away.ts";
@@ -47,7 +48,18 @@ import { neighbours } from "./reflect.ts";
 import { teamOf, workspaceOf, workspacesByTeam } from "./slackteam.ts";
 import { firstLine, isDoing, listSteps, progress } from "./steps.ts";
 import { parseTable } from "./table.ts";
-import { cut, githubName, githubRef, isDate, nowIso, nowTs, sinceDate, startOfDayIso, today } from "./util.ts";
+import {
+  cut,
+  DocketError,
+  githubName,
+  githubRef,
+  isDate,
+  nowIso,
+  nowTs,
+  sinceDate,
+  startOfDayIso,
+  today,
+} from "./util.ts";
 
 export const BRAND = "Docket";
 
@@ -115,6 +127,9 @@ type Need = {
 
 const NO_TEXT = "(no text)";
 const MAX_TIMELINE = 200;
+const LOG_SHOWN = 50;
+export const MORE_PARTS = ["handled", "files", "log"] as const;
+export type MorePart = (typeof MORE_PARTS)[number];
 const MAX_PR_CHIPS = 3;
 const STALE_MS = 6 * 3_600_000;
 const DIR_LABEL: Record<string, string> = {
@@ -1561,6 +1576,12 @@ function fileRow(ctx: Ctx, id: string, f: FileEntry): string {
   return `<li class="file" data-anchor="f-${esc(f.path)}"><a class="f-path" href="${esc(fileHref(id, f.path))}">${esc(baseName(f.path))}</a><span class="f-size">${sizeText(f.size)}</span><span class="ts" title="${esc(f.modified)}">${ago(ctx, f.modified)}</span>${copyButton(full, null)}</li>`;
 }
 
+function moreAttr(id: string, part: MorePart, content: unknown, dir = ""): string {
+  const v = createHash("sha1").update(JSON.stringify(content)).digest("hex").slice(0, 10);
+  const q = new URLSearchParams({ ...(dir === "" ? {} : { dir }), v });
+  return ` data-more="${esc(`/t/${encodeURIComponent(id)}/more/${part}?${q}`)}"`;
+}
+
 function folderRow(ctx: Ctx, id: string, d: Folder): string {
   const inside = filesIn(d);
   const size = inside.reduce((n, f) => n + f.size, 0);
@@ -1570,7 +1591,8 @@ function folderRow(ctx: Ctx, id: string, d: Folder): string {
       .sort()
       .at(-1) ?? "";
   const count = `${inside.length} file${inside.length === 1 ? "" : "s"}`;
-  return `<li class="folder"><details data-key="folder-${esc(id)}/${esc(d.path)}"><summary class="file"><span class="f-path">${esc(d.name)}/</span><span class="f-count">${count}</span><span class="f-size">${sizeText(size)}</span><span class="ts" title="${esc(latest)}">${ago(ctx, latest)}</span>${copyButton(null)}</summary>${fileList(ctx, id, d)}</details></li>`;
+  const more = moreAttr(id, "files", [inside, today(ctx.now, ctx.config.timezone)], d.path);
+  return `<li class="folder"><details data-key="folder-${esc(id)}/${esc(d.path)}"${more}><summary class="file"><span class="f-path">${esc(d.name)}/</span><span class="f-count">${count}</span><span class="f-size">${sizeText(size)}</span><span class="ts" title="${esc(latest)}">${ago(ctx, latest)}</span>${copyButton(null)}</summary></details></li>`;
 }
 
 function fileList(ctx: Ctx, id: string, d: Folder): string {
@@ -1942,10 +1964,9 @@ function handledByDay(ctx: Ctx, rows: { at: string; html: string }[]): string {
   return [...days].map(([day, list]) => `<li class="day-head">${esc(dayLabel(day))}</li>${list.join("")}`).join("");
 }
 
-export function ticketPane(ctx: Ctx, id: string): string {
-  const t = getTicket(ctx.db, id);
-  const recurring = t.recurring === 1;
-  const steps = listSteps(ctx.db, id, true);
+type Handled = { at: string } & ({ item: ItemRow } | { wait: WaitRow } | { draft: DraftRow });
+
+function ticketWork(ctx: Ctx, id: string): { items: ItemRow[]; waits: WaitRow[]; loose: DraftRow[] } {
   const items = all<ItemRow>(ctx.db, "SELECT * FROM item WHERE ticket_id = ? ORDER BY needs_me DESC, id DESC", id);
   const waits = all<WaitRow>(
     ctx.db,
@@ -1958,12 +1979,65 @@ export function ticketPane(ctx: Ctx, id: string): string {
        (SELECT ref FROM item WHERE ticket_id = ?1 UNION SELECT url FROM item WHERE ticket_id = ?1)) ORDER BY id`,
     id,
   );
-  const events = all<EventRow>(
+  const answered = new Set(items.flatMap((i) => [i.ref, i.url].filter((r) => r !== null)));
+  return { items, waits, loose: drafts.filter((d) => d.item === null || !answered.has(d.item)) };
+}
+
+function handledRows(ctx: Ctx, items: ItemRow[], waits: WaitRow[], loose: DraftRow[]): Handled[] {
+  return [
+    ...items.filter((i) => itemFinished(i) && !prOpen(i)).map((i) => ({ at: i.closed_at ?? i.changed_at, item: i })),
+    ...waits.filter((w) => w.closed_at !== null).map((w) => ({ at: w.closed_at ?? w.asked_at, wait: w })),
+    ...loose
+      .filter((d) => d.status !== "draft")
+      .map((d) => ({ at: d.posted_at ?? d.updated_at ?? d.created_at ?? "", draft: d })),
+  ].toSorted((a, b) => b.at.localeCompare(a.at));
+}
+
+function handledRow(ctx: Ctx, h: Handled): string {
+  if ("draft" in h) return draftRow(ctx, h.draft);
+  const need = "item" in h ? itemNeed(ctx, h.item) : waitNeed(ctx, h.wait);
+  return needRow(ctx, { ...need, ticket: null }, false);
+}
+
+function timeline(ctx: Ctx, id: string): EventRow[] {
+  return all<EventRow>(
     ctx.db,
     "SELECT * FROM event WHERE ticket_id = ? ORDER BY ts DESC, id DESC LIMIT ?",
     id,
     MAX_TIMELINE,
   );
+}
+
+function olderLog(id: string, events: EventRow[]): string {
+  const older = events.slice(LOG_SHOWN);
+  if (older.length === 0) return "";
+  return `<details class="older" data-key="older-${esc(id)}"${moreAttr(id, "log", older)}><summary>${older.length} older</summary></details>`;
+}
+
+export function ticketMore(ctx: Ctx, id: string, part: MorePart, dir: string): string {
+  const t = getTicket(ctx.db, id);
+  if (part === "log") {
+    const older = timeline(ctx, t.id).slice(LOG_SHOWN);
+    return `<ul class="rows events">${older.map((e) => eventRow(ctx, e, false)).join("")}</ul>`;
+  }
+  if (part === "files") {
+    let at: Folder | undefined = fileTree(listFiles(ctx.files, t.id));
+    for (const name of dir.split("/")) at = at?.folders.find((d) => d.name === name);
+    if (at === undefined) throw new DocketError(`${t.id} has no folder ${dir}`);
+    return fileList(ctx, t.id, at);
+  }
+  const { items, waits, loose } = ticketWork(ctx, t.id);
+  const rows = handledRows(ctx, items, waits, loose).map((h) => ({ at: h.at, html: handledRow(ctx, h) }));
+  const list = t.recurring === 1 ? handledByDay(ctx, rows) : rows.map((r) => r.html).join("");
+  return `<ul class="rows needs-list">${list}</ul>`;
+}
+
+export function ticketPane(ctx: Ctx, id: string): string {
+  const t = getTicket(ctx.db, id);
+  const recurring = t.recurring === 1;
+  const steps = listSteps(ctx.db, id, true);
+  const { items, waits, loose } = ticketWork(ctx, id);
+  const events = timeline(ctx, id);
   const notes = all<NoteRow>(ctx.db, "SELECT * FROM note WHERE ticket_id = ? ORDER BY position, id", id);
   const answers = all<EventRow>(
     ctx.db,
@@ -2021,8 +2095,6 @@ export function ticketPane(ctx: Ctx, id: string): string {
       ? ""
       : section("Steps", null, stepList, "steps-sec", openTabs("steps", openSteps, steps.length));
 
-  const answered = new Set(items.flatMap((i) => [i.ref, i.url].filter((r) => r !== null)));
-  const loose = drafts.filter((d) => d.item === null || !answered.has(d.item));
   const live = pinnedFirst(pinned, [
     ...items.filter((i) => !itemFinished(i) || prOpen(i)).map((i) => itemNeed(ctx, i)),
     ...waits.filter((w) => w.closed_at === null).map((w) => waitNeed(ctx, w)),
@@ -2031,33 +2103,11 @@ export function ticketPane(ctx: Ctx, id: string): string {
     ...live.map((n) => needRow(ctx, { ...n, ticket: null }, pinned.has(n.key))),
     ...loose.filter((d) => d.status === "draft").map((d) => draftRow(ctx, d)),
   ];
-  const doneRowsHtml = [
-    ...items
-      .filter((i) => itemFinished(i) && !prOpen(i))
-      .map((i) => ({
-        at: i.closed_at ?? i.changed_at,
-        html: needRow(ctx, { ...itemNeed(ctx, i), ticket: null }, false),
-      })),
-    ...waits
-      .filter((w) => w.closed_at !== null)
-      .map((w) => ({
-        at: w.closed_at ?? w.asked_at,
-        html: needRow(ctx, { ...waitNeed(ctx, w), ticket: null }, false),
-      })),
-    ...loose
-      .filter((d) => d.status !== "draft")
-      .map((d) => ({ at: d.posted_at ?? d.updated_at ?? d.created_at ?? "", html: draftRow(ctx, d) })),
-  ];
-  const handledList = recurring
-    ? handledByDay(ctx, doneRowsHtml)
-    : doneRowsHtml
-        .toSorted((a, b) => b.at.localeCompare(a.at))
-        .map((r) => r.html)
-        .join("");
+  const handled = handledRows(ctx, items, waits, loose);
   const handledFold =
-    doneRowsHtml.length === 0
+    handled.length === 0
       ? ""
-      : `<details class="handled" data-key="handled-${esc(t.id)}"><summary>${doneRowsHtml.length} handled</summary><ul class="rows needs-list">${handledList}</ul></details>`;
+      : `<details class="handled" data-key="handled-${esc(t.id)}"${moreAttr(t.id, "handled", [handled, today(ctx.now, ctx.config.timezone)])}><summary>${handled.length} handled</summary></details>`;
   const itemsBody =
     openRowsHtml.length === 0 && handledFold === ""
       ? empty()
@@ -2147,7 +2197,10 @@ export function ticketPane(ctx: Ctx, id: string): string {
   const log =
     events.length === 0
       ? empty()
-      : `<ul class="rows events">${events.map((e) => eventRow(ctx, e, false)).join("")}</ul>`;
+      : `<ul class="rows events">${events
+          .slice(0, LOG_SHOWN)
+          .map((e) => eventRow(ctx, e, false))
+          .join("")}</ul>${olderLog(t.id, events)}`;
   return `<article class="tpane" data-ticket="${esc(t.id)}">${head}${state}${stepsBlock}${itemsBlock}${notesBlock}${answersBlock}${filesBlock}${section("Log", null, log, "timeline")}</article>`;
 }
 

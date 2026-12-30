@@ -1961,7 +1961,8 @@ body.is-resizing {
   align-items: center;
   gap: 6px;
 }
-details.handled > summary {
+details.handled > summary,
+details.older > summary {
   margin-top: 6px;
   color: var(--muted);
   font-size: 13px;

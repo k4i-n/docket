@@ -27,10 +27,12 @@ import {
   fileBody,
   indexBody,
   type Live,
+  MORE_PARTS,
   page,
   type SyncState,
   settingsMain,
   ticketBody,
+  ticketMore,
 } from "./views.ts";
 
 export type ServeOptions = {
@@ -577,6 +579,17 @@ export function serve(options: ServeOptions): Promise<Server> {
     }
   }
 
+  function serveMore(res: ServerResponse, rawId: string, name: string, dir: string): void {
+    try {
+      const part = MORE_PARTS.find((p) => p === name);
+      if (part === undefined) throw new DocketError(`no part ${name}`);
+      send(res, 200, "text/html", ticketMore(ctx(), decodeURIComponent(rawId), part, dir));
+    } catch (error) {
+      if (!(error instanceof DocketError) && !(error instanceof URIError)) throw error;
+      send(res, 404, "text/plain", error.message);
+    }
+  }
+
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? "/", "http://docket");
     if (!admitted(req, res, url)) return;
@@ -596,6 +609,11 @@ export function serve(options: ServeOptions): Promise<Server> {
     const asset = STATIC[url.pathname];
     if (req.method === "GET" && asset !== undefined) {
       send(res, 200, asset.type, asset.body);
+      return;
+    }
+    const more = /^\/t\/([^/]+)\/more\/([a-z]+)$/.exec(url.pathname);
+    if (req.method === "GET" && more !== null) {
+      serveMore(res, more[1] ?? "", more[2] ?? "", url.searchParams.get("dir") ?? "");
       return;
     }
     const file = /^\/t\/([^/]+)\/(files|raw)\/(.+)$/.exec(url.pathname);

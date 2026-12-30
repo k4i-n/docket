@@ -89,6 +89,24 @@ function rawGet(path: string, host: string): Promise<number> {
   });
 }
 
+async function openFolds(html: string): Promise<string> {
+  let out = html;
+  for (let m = nextFold(out); m !== null; m = nextFold(out)) {
+    const [whole, more = "", summary = ""] = m;
+    const body = await (await fetch(`${server.url}${more.replaceAll("&amp;", "&")}`)).text();
+    out = out.replace(whole, () => `>${summary}${body}</details>`);
+  }
+  return out;
+}
+
+function nextFold(html: string): RegExpExecArray | null {
+  return / data-more="([^"]+)">(<summary(?:(?!<\/summary>)[\s\S])*<\/summary>)<\/details>/.exec(html);
+}
+
+async function wholePage(url: string): Promise<string> {
+  return openFolds(await (await fetch(url)).text());
+}
+
 async function waitFor<T>(check: () => Promise<T | undefined>, ms = 3000): Promise<T> {
   const until = Date.now() + ms;
   while (Date.now() < until) {
@@ -373,7 +391,7 @@ describe("serve", () => {
     for (const ref of ["https://github.com/acme/web/pull/71", "https://github.com/acme/web/pull/72"])
       await docket(["attach", ref, "ENG-7"]);
     await docket(["done", "item https://github.com/acme/web/pull/72"]);
-    const page = await (await fetch(`${server.url}/t/ENG-7?part=1`)).text();
+    const page = await wholePage(`${server.url}/t/ENG-7?part=1`);
     const steps = tabCounts(page, "steps");
     assert.equal((steps.all ?? 0) - (steps.open ?? 0), 1);
     assert.match(
@@ -866,7 +884,7 @@ describe("serve", () => {
 
   test("an unsent ticket draft is a Send row under Inbox; once sent it folds into the ticket's handled items with its wording", async () => {
     const home = async () => {
-      const html = await (await fetch(`${server.url}/?part=1`)).text();
+      const html = await wholePage(`${server.url}/?part=1`);
       return {
         html,
         reply: verbRows(html, "Send"),
@@ -874,7 +892,7 @@ describe("serve", () => {
       };
     };
     const items = async () => {
-      const page = await (await fetch(`${server.url}/t/ENG-7?part=1`)).text();
+      const page = await wholePage(`${server.url}/t/ENG-7?part=1`);
       const [open = "", handled = ""] = (/<section class="items-sec">[\s\S]*?<\/section>/.exec(page)?.[0] ?? "").split(
         '<details class="handled"',
       );
@@ -1618,14 +1636,14 @@ describe("serve", () => {
     );
     await docket(["log", "ENG-7", "--ref", "https://acme.slack.com/archives/C01ABC"]);
     await docket(["log", "ENG-7", "--ref", "https://other.slack.com/archives/C09XYZ"]);
-    const html = await (await fetch(`${server.url}/?part=1`)).text();
+    const html = await wholePage(`${server.url}/?part=1`);
     assert.match(html, new RegExp(`<a class="need-title" href="${message}" target="_blank"`));
     assert.match(html, new RegExp(`data-href="${message}"[\\s\\S]*?data-open="${message}"`));
     assert.match(
       html,
       /data-href="linear:\/\/acme\/issue\/ENG-9"[\s\S]*?data-open="linear:\/\/acme\/issue\/ENG-9"[\s\S]*?data-copy="https:\/\/linear.app\/acme\/issue\/ENG-9"/,
     );
-    const page = await (await fetch(`${server.url}/t/ENG-7?part=1`)).text();
+    const page = await wholePage(`${server.url}/t/ENG-7?part=1`);
     assert.match(page, /href="slack:\/\/channel\?team=T0TEST1&amp;id=C01ABC"/);
     assert.match(page, /href="https:\/\/other\.slack\.com\/archives\/C09XYZ" target="_blank"/);
   });
@@ -2667,7 +2685,7 @@ describe("home panes", () => {
       /^<ul class="rows ticket-list"><li class="ticket recurring" data-key="r-ENG-7" data-id="ENG-7" data-href="\/t\/ENG-7" data-open="\/\?tab=recurring&amp;t=ENG-7">\n<div class="t-top"><span class="prio tone-grey" aria-hidden="true"><svg[\s\S]*?<\/svg><\/span><a class="tid" href="\/t\/ENG-7" title="ENG-7">ENG-7<\/a><span class="t-title">Add a rate limit to the export endpoint<\/span><\/div>\n<div class="t-meta"><span class="t-next">–<\/span><span class="chips"><span class="chip tone-grey" title="[^"]+">last [^<]+<\/span><\/span><\/div>\n<\/li><\/ul>$/,
     );
     assert.doesNotMatch(row, /draggable|class="t-progress/);
-    const pane = rightPane((await page("/?tab=recurring&t=ENG-7&part=1")).html);
+    const pane = rightPane(await wholePage(`${server.url}/?tab=recurring&t=ENG-7&part=1`));
     assert.match(pane, /<span class="pill tone-violet">Recurring<\/span>/);
     assert.match(pane, /<dt>Places<\/dt><dd class="md"><p>slack · alert · #alerts; Grafana<\/p><\/dd>/);
     assert.doesNotMatch(pane, /class="steps-sec"/);
@@ -2856,7 +2874,7 @@ describe("ticket items open and handled", () => {
       { source: "file", kind: "doc", ref: "spec", title: "spec doc" },
     ];
     await docket(["item", "put", "--stdin"], items.map((i) => JSON.stringify({ ticket: "ENG-7", ...i })).join("\n"));
-    const page = await (await fetch(`${server.url}/t/ENG-7?part=1`)).text();
+    const page = await wholePage(`${server.url}/t/ENG-7?part=1`);
     const section = /<section class="items-sec">[\s\S]*?<\/section>/.exec(page)?.[0] ?? "";
     const [open = "", handled = ""] = section.split('<details class="handled"');
     assert.match(open, /data-fold="Items" aria-expanded="true">Items<\/button><\/h2><span class="count">3<\/span>/);
@@ -2996,7 +3014,7 @@ describe("drop and times", () => {
     );
     await docket(["draft", "ENG-7", "tell qa", "--stdin"], "fix is on staging");
     await docket(["wait", "ENG-7", "Ana", thread]);
-    const home = await (await fetch(`${server.url}/?part=1`)).text();
+    const home = await wholePage(`${server.url}/?part=1`);
     const ids = query<{ id: number; title: string }>("SELECT id, title FROM item");
     const idOf = (title: string) => ids.find((i) => i.title === title)?.id;
     const reply = idOf("can you look");
@@ -3008,20 +3026,20 @@ describe("drop and times", () => {
         ),
         key,
       );
-    const before = await (await fetch(`${server.url}/t/ENG-7?part=1`)).text();
+    const before = await wholePage(`${server.url}/t/ENG-7?part=1`);
     assert.match(before, /data-key="menu-wait-1"[\s\S]*?data-act="wait-drop" data-id="1">[\s\S]*?<span>Drop<\/span>/);
     assert.match(home, /<span class="row-stamp" title="[0-9][^"]*"><span class="st-long">[0-9][^<]*<\/span>/);
 
     assert.equal((await call("POST", `/items/${reply}/ignore`, {})).status, 200);
     assert.equal((await call("POST", "/tickets/ENG-7/drafts/tell%20qa/drop", {})).status, 200);
     assert.equal((await call("POST", "/waits/1/drop", {})).status, 200);
-    const after = await (await fetch(`${server.url}/?part=1`)).text();
+    const after = await wholePage(`${server.url}/?part=1`);
     assert.doesNotMatch(after, /data-key="l-send-ENG-7-tell qa"/);
     assert.doesNotMatch(after, new RegExp(`data-key="l-item-${reply}"`));
 
     await docket(["step", "add", "ENG-7", "read the handler"]);
     await docket(["done", did("ENG-7#1")]);
-    const page = await (await fetch(`${server.url}/t/ENG-7?part=1`)).text();
+    const page = await wholePage(`${server.url}/t/ENG-7?part=1`);
     assert.match(
       page,
       /read the handler<\/span><\/span><\/span>\s*<span class="row-side"><span class="row-meta"><span class="row-stamp" title="[0-9][^"·]+ · done [^"]+"><span class="st-long">done [^<]+<\/span>/,
@@ -3052,7 +3070,7 @@ describe("ticket files on the dashboard", () => {
     writeFileSync(join(folder, "out", "a.md"), "aa");
     writeFileSync(join(folder, "out", "P0", "b.md"), "bbb");
 
-    const ticket = await (await fetch(`${server.url}/t/ENG-1?part=1`)).text();
+    const ticket = await wholePage(`${server.url}/t/ENG-1?part=1`);
     const names = [
       ...ticket.matchAll(/<span class="f-path">([^<]+)<\/span>|class="f-path" href="[^"]+">([^<]+)<\/a>/g),
     ].map((m) => m[1] ?? m[2]);
@@ -3109,7 +3127,7 @@ describe("ticket files on the dashboard", () => {
     writeFileSync(join(folder, "run.log"), "<b>step</b> ok\n");
     writeFileSync(join(folder, "tool.bin"), "x\0y");
 
-    const ticket = await (await fetch(`${server.url}/t/ENG-1`)).text();
+    const ticket = await wholePage(`${server.url}/t/ENG-1`);
     assert.match(ticket, /data-fold="Files" aria-expanded="true">Files<\/button><\/h2><span class="count">7<\/span>/);
     assert.match(ticket, /href="\/t\/ENG-1\/files\/plan\.md">plan\.md<\/a>/);
     assert.match(
@@ -3126,26 +3144,26 @@ describe("ticket files on the dashboard", () => {
     assert.match(mdHtml, /<strong>ship<\/strong>/);
     assert.match(md.headers.get("content-security-policy") ?? "", /img-src 'self'.*frame-src 'self'/);
 
-    const view = await (await fetch(`${server.url}/t/ENG-1/files/report.html`)).text();
+    const view = await wholePage(`${server.url}/t/ENG-1/files/report.html`);
     assert.match(view, /<iframe class="file-frame" sandbox="allow-scripts" src="\/t\/ENG-1\/raw\/report\.html"/);
     const raw = await fetch(`${server.url}/t/ENG-1/raw/report.html`);
     assert.equal(raw.headers.get("content-type"), "text/html; charset=utf-8");
     assert.equal(raw.headers.get("content-security-policy"), "sandbox allow-scripts; frame-ancestors 'self'");
     assert.match(await raw.text(), /<p>done<\/p>/);
 
-    const image = await (await fetch(`${server.url}/t/ENG-1/files/img/shot%20one.png`)).text();
+    const image = await wholePage(`${server.url}/t/ENG-1/files/img/shot%20one.png`);
     assert.match(image, /<img class="file-img" src="\/t\/ENG-1\/raw\/img\/shot%20one\.png"/);
     assert.equal(
       (await fetch(`${server.url}/t/ENG-1/raw/img/shot%20one.png`)).headers.get("content-type"),
       "image/png",
     );
 
-    const csv = await (await fetch(`${server.url}/t/ENG-1/files/rows.csv`)).text();
+    const csv = await wholePage(`${server.url}/t/ENG-1/files/rows.csv`);
     assert.match(
       csv,
       /<div class="file-table"><table><thead><tr><th><button type="button" class="sort" data-sort>name<\/button><\/th><th><button type="button" class="sort" data-sort>count<\/button><\/th><\/tr><\/thead><tbody><tr><td>Lee, A<\/td><td>12<\/td><\/tr><tr><td>Kim<\/td><td>3<\/td><\/tr><\/tbody><\/table><\/div>/,
     );
-    const tsv = await (await fetch(`${server.url}/t/ENG-1/files/counts.tsv`)).text();
+    const tsv = await wholePage(`${server.url}/t/ENG-1/files/counts.tsv`);
     assert.match(
       tsv,
       /<th><button type="button" class="sort" data-sort>series<\/button><\/th>[\s\S]*<td>ui<\/td><td>9<\/td>/,
@@ -3154,7 +3172,7 @@ describe("ticket files on the dashboard", () => {
       (await fetch(`${server.url}/t/ENG-1/raw/counts.tsv`)).headers.get("content-type"),
       "text/plain; charset=utf-8",
     );
-    const log = await (await fetch(`${server.url}/t/ENG-1/files/run.log`)).text();
+    const log = await wholePage(`${server.url}/t/ENG-1/files/run.log`);
     assert.match(log, /<pre class="file-text">&lt;b&gt;step&lt;\/b&gt; ok\n<\/pre>/);
     const binView = await fetch(`${server.url}/t/ENG-1/files/tool.bin`, { redirect: "manual" });
     assert.equal(binView.status, 302);
@@ -3180,5 +3198,41 @@ describe("ticket files on the dashboard", () => {
       found.map((f) => [f.kind, f.href]),
       [["File", "/t/ENG-1/files/plan.md"]],
     );
+  });
+});
+
+describe("a light ticket page", () => {
+  test("handled rows, folders and older log lines load when opened; their address changes with their content", async () => {
+    await docket(["ticket-new", "ENG-1", "Plan"]);
+    mkdirSync(join(dir, "files", "ENG-1", "out", "deep"), { recursive: true });
+    writeFileSync(join(dir, "files", "ENG-1", "out", "deep", "a.md"), "a");
+    const put = (state: string) =>
+      docket(
+        ["item", "put", "--stdin"],
+        JSON.stringify({ source: "github", kind: "issue", ref: "gh:1", title: "the old one", state, ticket: "ENG-1" }),
+      );
+    await put("done");
+    await docket(["done", "item gh:1"]);
+    for (let i = 0; i < 55; i++) await docket(["log", "ENG-1", `line ${i}.`]);
+
+    const page = async () => (await fetch(`${server.url}/t/ENG-1?part=1`)).text();
+    const more = (html: string, part: string) =>
+      (new RegExp(`data-more="(/t/ENG-1/more/${part}[^"]*)"`).exec(html)?.[1] ?? "").replaceAll("&amp;", "&");
+    const text = async (path: string) => (await fetch(`${server.url}${path}`)).text();
+    const html = await page();
+    assert.doesNotMatch(html, /the old one<|line 0\.|deep\//);
+    assert.match(html, /line 54\./);
+    assert.match(await text(more(html, "handled")), /the old one/);
+    assert.match(await text(more(html, "log")), /line 0\./);
+    const out = await text(more(html, "files"));
+    assert.match(out, /deep\//);
+    assert.match(await text(more(out, "files")), /a\.md/);
+    assert.equal(more(await page(), "files"), more(html, "files"));
+    writeFileSync(join(dir, "files", "ENG-1", "out", "deep", "b.md"), "b");
+    assert.notEqual(more(await page(), "files"), more(html, "files"));
+
+    assert.equal((await fetch(`${server.url}/t/ENG-1/more/nothing`)).status, 404);
+    assert.equal((await fetch(`${server.url}/t/ENG-1/more/files?dir=../ENG-7`)).status, 404);
+    assert.equal((await fetch(`${server.url}/t/ENG-1/more/files?dir=missing`)).status, 404);
   });
 });
