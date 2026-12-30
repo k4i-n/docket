@@ -42,7 +42,7 @@ export function stalled(ctx: Ctx, t: Ticket): { step: StepRow; since: string } |
   const step = open[0];
   if (step === undefined) return null;
   const day = today(ctx.now, ctx.config.timezone);
-  if (open.some((s) => (s.on_date ?? namedDate(s.title) ?? "") > day)) return null;
+  if (open.some((s) => (s.on_date ?? "") > day || (namedDate(s.title) ?? "") > day)) return null;
   if (one(ctx.db, "SELECT 1 FROM wait WHERE ticket_id = ? AND closed_at IS NULL", t.id) !== undefined) return null;
   const reached = open.flatMap((s) => (s.on_date === null ? [] : [startOfDayIso(s.on_date, ctx.config.timezone)]));
   const since = [lastProgress(ctx, t), ...reached].sort().at(-1) ?? "";

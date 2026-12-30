@@ -218,7 +218,11 @@ export function start(ctx: Ctx, id: string, n: string): Result {
   if (step.started_at !== null)
     return { text: `${id} step ${stepDid(ctx.db, step)} was already started`, json: { ticket_id: id, n: step.n } };
   transaction(ctx.db, () => {
-    ctx.db.prepare("UPDATE step SET started_at = ? WHERE id = ?").run(nowIso(ctx.now), step.id);
+    ctx.db
+      .prepare(
+        "UPDATE step SET started_at = ?1, on_date = CASE WHEN on_date > ?2 THEN NULL ELSE on_date END WHERE id = ?3",
+      )
+      .run(nowIso(ctx.now), today(ctx.now, ctx.config.timezone), step.id);
     stepEvent(ctx, id, `step ${stepDid(ctx.db, step)} started: ${step.title}`);
     touch(ctx, id);
   });

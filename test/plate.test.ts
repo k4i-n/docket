@@ -455,6 +455,13 @@ describe("plate", () => {
     assert.deepEqual([ids("stalled"), ids("doing")], [["d#2"], []]);
   });
 
+  test("a step dated ahead that is started now is under Doing", () => {
+    ticket("ENG-1", "inprogress");
+    steps.add(ctx(), "ENG-1", "write the report", null, "2026-12-20");
+    steps.start(ctx(), "ENG-1", nthStep(db, "ENG-1", 1));
+    assert.deepEqual([ids("doing"), ids("later", { all: true })], [["d#2"], []]);
+  });
+
   test("a planned day that arrives does not stall its ticket, and an unstarted step put off comes back", () => {
     ticket("ENG-1", "inprogress");
     steps.add(ctx(), "ENG-1", "exam", null, "2026-12-22");
