@@ -475,6 +475,7 @@ function writeItem(ctx: Ctx, given: ItemInput, withEvents: boolean): Upsert {
   const fields = Object.keys(next) as (keyof typeof next)[];
   const askedSince =
     next.needs_me === 1 &&
+    existing.ignored === null &&
     existing.closed_at !== null &&
     input.asked_at !== null &&
     input.asked_at > existing.closed_at;
@@ -484,7 +485,7 @@ function writeItem(ctx: Ctx, given: ItemInput, withEvents: boolean): Upsert {
   const needsAgain = next.needs_me === 1 && existing.needs_me === 0;
   const isReview = next.kind === "review_request";
   const requestedAgain = needsAgain || (next.needs_me === 1 && FINISHED_STATES.includes(existing.state ?? ""));
-  const reopen = ignored === null && (isReview ? requestedAgain : stateChanged || needsAgain || askedSince);
+  const reopen = ignored === null && (askedSince || (isReview ? requestedAgain : stateChanged || needsAgain));
   const closedAt = reopen ? null : ignored === null ? existing.closed_at : (existing.closed_at ?? at);
   const snoozedUntil = reopen ? null : existing.snoozed_until;
   const askAgain = reopen && isReview;

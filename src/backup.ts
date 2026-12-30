@@ -70,7 +70,7 @@ export function backup(db: DatabaseSync, dir: string, files: string, now: Date, 
   let name = `docket-${stamp(now)}${suffix}.db`;
   for (let n = 2; existsSync(join(dir, name)); n++) name = `docket-${stamp(now)}${suffix}-${n}.db`;
   const path = join(dir, name);
-  for (const left of readdirSync(dir).filter((f) => f.startsWith("docket-") && f.endsWith(PARTIAL)))
+  for (const left of readdirSync(dir).filter((f) => f.startsWith("docket-") && f.includes(PARTIAL)))
     rmSync(join(dir, left), { recursive: true, force: true });
   const [newDb, newFiles] = [path + PARTIAL, filesOf(path) + PARTIAL];
   try {
