@@ -1,7 +1,7 @@
 import type { Ctx } from "./commands.ts";
 import { asks } from "./commands.ts";
 import { all, one, type StepRow, type Ticket } from "./db.ts";
-import { isDate, today } from "./util.ts";
+import { isDate, startOfDayIso, today } from "./util.ts";
 
 const DAY_MS = 86_400_000;
 const NAMED_DATE = /\b(?:before|by|until|due)\s+(\d{4}-\d{2}-\d{2})\b/i;
@@ -12,9 +12,10 @@ export function namedDate(title: string): string | null {
 }
 
 export function pastDue(ctx: Ctx, s: StepRow): string | null {
-  if (s.on_date !== null) return null;
+  const day = today(ctx.now, ctx.config.timezone);
+  if (s.on_date !== null && s.on_date > day) return null;
   const date = namedDate(s.title);
-  return date !== null && date <= today(ctx.now, ctx.config.timezone) ? date : null;
+  return date !== null && date <= day ? date : null;
 }
 
 // Fetched updates are not progress, except a PR of the ticket that opened or merged.
@@ -38,12 +39,13 @@ export function stalled(ctx: Ctx, t: Ticket): { step: StepRow; since: string } |
     "SELECT * FROM step WHERE ticket_id = ? AND done_at IS NULL AND dropped_at IS NULL ORDER BY pos, n",
     t.id,
   );
-  const step = open.find((s) => s.on_date === null);
+  const step = open[0];
   if (step === undefined) return null;
   const day = today(ctx.now, ctx.config.timezone);
-  if (open.some((s) => s.on_date !== null && s.on_date > day)) return null;
+  if (open.some((s) => (s.on_date ?? namedDate(s.title) ?? "") > day)) return null;
   if (one(ctx.db, "SELECT 1 FROM wait WHERE ticket_id = ? AND closed_at IS NULL", t.id) !== undefined) return null;
-  const since = lastProgress(ctx, t);
+  const reached = open.flatMap((s) => (s.on_date === null ? [] : [startOfDayIso(s.on_date, ctx.config.timezone)]));
+  const since = [lastProgress(ctx, t), ...reached].sort().at(-1) ?? "";
   const limit = new Date(ctx.now.getTime() - ctx.config.stalledDays * DAY_MS).toISOString();
   return since !== "" && since < limit ? { step, since } : null;
 }

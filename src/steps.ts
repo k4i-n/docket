@@ -2,7 +2,6 @@ import type { DatabaseSync } from "node:sqlite";
 import type { Ctx, Result } from "./commands.ts";
 import { all, getTicket, numberSteps, one, type StepRow, transaction } from "./db.ts";
 import { didText, findLiveDid, isDid, rowDid } from "./did.ts";
-import { namedDate } from "./stalled.ts";
 import { DocketError, isDate, nowIso, nowTs, shiftDate, today } from "./util.ts";
 
 const MAX_NAME = 80;
@@ -160,10 +159,8 @@ export function add(
   });
   const n = numberOf(ctx, made);
   const did = stepDid(ctx.db, made);
-  const named = date === null ? namedDate(title) : null;
-  const hint = named === null ? "" : `\nthe title names ${named}: docket step set ${did} date ${named}`;
   return {
-    text: `${did}  ${id}  ${title}${date === null ? "" : ` · on ${date}`} · added${hint}`,
+    text: `${did}  ${id}  ${title}${date === null ? "" : ` · on ${date}`} · added`,
     json: { did, ticket_id: id, n, title, on: date, description: about },
   };
 }

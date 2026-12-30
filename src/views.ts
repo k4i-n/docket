@@ -1861,7 +1861,8 @@ export function indexBody(ctx: Ctx, live: Live, home: Home, settings: () => stri
   const list = needs(ctx, tickets);
   const failures = syncFailures(ctx, live);
   const rows = [...failures.map((f) => ({ ...f, group: "failed" })), ...attention(ctx, list)];
-  const needing = needCounts(list);
+  const quiet = rows.filter((r) => /^(?:stalled|due)-/.test(r.key));
+  const needing = needCounts([...list, ...quiet]);
   const prs = prRows(ctx);
   const unplaced = unplacedItems(ctx);
   const tab = HOME_TABS.some((t) => t.name === home.tab) ? home.tab : "inbox";

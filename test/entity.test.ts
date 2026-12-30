@@ -258,6 +258,17 @@ describe("set", () => {
     assert.equal(call(ctx, "ticket", "list").total, 1);
   });
 
+  test("adding a step whose title names a day says how to date it", () => {
+    const ctx = setup();
+    ticketWithSteps(ctx);
+    const add = (fields: Record<string, string>) => call(ctx, "step", "add", { parent: "ENG-1", fields }).hint;
+    assert.match(
+      String(add({ title: "renew before 2027-02-05" })),
+      /^the title names 2027-02-05: docket step set d#\d+ date 2027-02-05$/,
+    );
+    assert.equal(add({ title: "renew before 2027-02-05", date: "2027-02-04" }), undefined);
+  });
+
   test("a draft's send time reads the same on set as on add", () => {
     const ctx = setup();
     ticketWithSteps(ctx);

@@ -637,7 +637,7 @@ UPDATE ticket SET gate_at = strftime('%Y-%m-%dT%H:%M:%fZ') WHERE trim(coalesce(g
   },
   "51": {
     to: "52",
-    sql: (db) => `UPDATE config SET key = 'placement' WHERE key = 'recurring';
+    sql: (db) => `UPDATE OR REPLACE config SET key = 'placement' WHERE key = 'recurring';
 ${hasColumn(db, "ticket", "recurring") ? "ALTER TABLE ticket DROP COLUMN recurring;" : ""}`,
   },
 };

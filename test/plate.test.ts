@@ -448,7 +448,21 @@ describe("plate", () => {
     );
     assert.equal(buildPlate(ctx()).need, 1);
     steps.later(ctx(), "ENG-1", nthStep(db, "ENG-1", 1), "2d");
-    assert.deepEqual(ids("stalled"), []);
+    assert.deepEqual([ids("stalled"), ids("doing"), ids("later", { all: true })], [[], [], ["d#2"]]);
+    later(2 * 24 * 60);
+    assert.deepEqual([ids("stalled"), ids("doing")], [[], ["d#2"]]);
+    later(15 * 24 * 60);
+    assert.deepEqual([ids("stalled"), ids("doing")], [["d#2"], []]);
+  });
+
+  test("a planned day that arrives does not stall its ticket, and an unstarted step put off comes back", () => {
+    ticket("ENG-1", "inprogress");
+    steps.add(ctx(), "ENG-1", "exam", null, "2026-12-22");
+    steps.add(ctx(), "ENG-1", "send the result");
+    later(20 * 24 * 60);
+    assert.deepEqual([ids("dated"), ids("stalled")], [["d#2"], []]);
+    later(15 * 24 * 60);
+    assert.deepEqual([ids("dated"), ids("stalled")], [[], ["d#2"]]);
   });
 
   test("a gate, a wait, a step ahead, a log line or a merged PR keeps a ticket from stalling; fetched news does not", () => {
@@ -474,15 +488,18 @@ describe("plate", () => {
     );
   });
 
-  test("an undated step whose title names a day that has come is Due, and adding one says how to date it", () => {
+  test("an undated step whose title names a day that has come is Due, again on the day it was put off to", () => {
     ticket("ENG-1", "inprogress");
-    const added = steps.add(ctx(), "ENG-1", "renew the domain before 2026-12-05");
-    assert.match(added.text, /the title names 2026-12-05: docket step set d#2 date 2026-12-05$/);
+    steps.add(ctx(), "ENG-1", "renew the domain before 2026-12-05");
     assert.deepEqual(ids("due"), []);
     assert.deepEqual(ids("next"), ["d#2"]);
     later(3 * 24 * 60);
     assert.deepEqual(ids("due"), ["d#2"]);
     assert.deepEqual(ids("next"), []);
+    steps.later(ctx(), "ENG-1", nthStep(db, "ENG-1", 1), "tomorrow");
+    assert.deepEqual(ids("due"), []);
+    later(24 * 60);
+    assert.deepEqual([ids("due"), ids("dated")], [["d#2"], []]);
   });
 
   test("a draft on a listed item rides on that item's row", () => {

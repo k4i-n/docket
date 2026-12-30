@@ -152,6 +152,7 @@ const RETIRED_KEYS: Record<string, string> = {
   layout: "the dashboard layout is fixed",
   hiddenBlocks: "the dashboard layout is fixed",
   progressStyle: "lists show a ring, the ticket a bar",
+  recurring: "use placement",
 };
 
 export const LIST_WIDTH = [20, 60] as const;

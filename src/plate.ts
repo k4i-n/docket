@@ -396,7 +396,7 @@ export function buildPlate(ctx: Ctx, options: PlateOptions = {}): Plate {
   const raised = new Set<number>();
   for (const s of all<StepRow>(
     ctx.db,
-    "SELECT * FROM step WHERE on_date IS NULL AND done_at IS NULL AND dropped_at IS NULL ORDER BY ticket_id, pos",
+    "SELECT * FROM step WHERE done_at IS NULL AND dropped_at IS NULL ORDER BY ticket_id, pos",
   )) {
     const date = open.has(s.ticket_id) ? pastDue(ctx, s) : null;
     if (date === null) continue;
@@ -433,7 +433,7 @@ export function buildPlate(ctx: Ctx, options: PlateOptions = {}): Plate {
     ctx.db,
     "SELECT * FROM step WHERE started_at IS NOT NULL AND done_at IS NULL AND dropped_at IS NULL ORDER BY ticket_id, pos",
   )) {
-    if (!open.has(s.ticket_id) || raised.has(s.id)) continue;
+    if (!open.has(s.ticket_id) || raised.has(s.id) || (s.on_date ?? "") > day) continue;
     rows.push({
       key: `step-${s.id}`,
       id: d.row("step", s.id),
@@ -448,10 +448,12 @@ export function buildPlate(ctx: Ctx, options: PlateOptions = {}): Plate {
 
   for (const s of all<StepRow>(
     ctx.db,
-    `SELECT * FROM step WHERE on_date IS NOT NULL AND done_at IS NULL AND dropped_at IS NULL AND started_at IS NULL
+    `SELECT * FROM step WHERE on_date IS NOT NULL AND done_at IS NULL AND dropped_at IS NULL
+       AND (started_at IS NULL OR on_date > ?)
      ORDER BY on_date, ticket_id, pos`,
+    day,
   )) {
-    if (!open.has(s.ticket_id)) continue;
+    if (!open.has(s.ticket_id) || raised.has(s.id)) continue;
     const due = (s.on_date ?? "") <= day;
     if (!due) later.steps++;
     if (!due && !options.all) continue;
