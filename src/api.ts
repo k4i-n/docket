@@ -11,6 +11,7 @@ import {
   type SlackChannelKey,
   sameChannel,
 } from "./config.ts";
+import { usageAdd, usageList } from "./costs.ts";
 import { getTicket, NEXT_GONE, one, SETTABLE_FIELDS, transaction, type WaitRow } from "./db.ts";
 import { isDid, resolveDids } from "./did.ts";
 import * as entity from "./entity.ts";
@@ -221,6 +222,20 @@ export const ROUTES: Route[] = [
       since: { type: "string" },
     },
     run: (ctx, a, hooks) => entityCall(ctx, a, hooks),
+  },
+  {
+    name: "usage_add",
+    method: "POST",
+    path: "/usage",
+    body: { stdin: { type: "string", required: true } },
+    run: (ctx, a) => usageAdd(ctx, str(a, "stdin")),
+  },
+  {
+    name: "usage_list",
+    method: "GET",
+    path: "/usage",
+    query: { key: { type: "string" }, since: { type: "string" } },
+    run: (ctx, a) => usageList(ctx, opt(a, "key"), opt(a, "since")),
   },
   {
     name: "ticket",

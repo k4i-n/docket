@@ -1,9 +1,12 @@
 import type { Ctx } from "./commands.ts";
 import { all } from "./db.ts";
+import { rowDid } from "./did.ts";
 import { prUrls, withoutHeredocs } from "./gate.ts";
 import { itemByRef, link } from "./items.ts";
+import { mark } from "./usage.ts";
 
 export type PostToolInput = {
+  session_id?: unknown;
   tool_name?: unknown;
   tool_input?: { command?: unknown };
   tool_response?: { stdout?: unknown; stderr?: unknown };
@@ -30,6 +33,8 @@ export function record(ctx: Ctx, input: PostToolInput, branchOf: (cwd: string) =
   if (tickets.length !== 1) return "";
   const id = tickets[0]?.id ?? "";
   for (const url of urls) link(ctx, id, url, { kind: "pr", title: null });
+  const did = rowDid(ctx.db, "item", itemByRef(ctx.db, urls[0] ?? "")?.id ?? 0);
+  if (typeof input.session_id === "string" && did !== null) mark(ctx, input.session_id, did);
   return JSON.stringify({
     hookSpecificOutput: {
       hookEventName: "PostToolUse",

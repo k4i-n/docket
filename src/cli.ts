@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { type Args, COMMAND_KEYS, params, ROUTES } from "./api.ts";
+import { readUsage, type UsageInput } from "./claude.ts";
 import type { Ctx, Result } from "./commands.ts";
 import * as commands from "./commands.ts";
 import { DEFAULTS, dbPath, loadConfig } from "./config.ts";
@@ -61,6 +62,10 @@ item    item show <key>              any kind
         item list [--new | --open | --all] [--as <session>]   the plate
         item list --sync             what a sync judges: tickets, drafts, waits, sent messages, Unplaced
 
+usage   usage list [<key>] [--since 7d]   tokens and API price by ticket, or of one ticket or item
+        usage add -                       one JSON object per model call on stdin: id agent session at model
+                                          input cache_write cache_write_1h cache_read output [speed cost item]
+
 output  lists one line per row; --full every row and field as YAML; --json JSON
 
 fields  ticket  add id title [state]; set state id title summary owner repo worktree branch
@@ -83,7 +88,7 @@ setup   config show [key] | config set <key> <json>
         config source remove <name> | run [<name>]
         config backup list | add | restore <name>
         service add [--port 7420] [--lan-host <name>.local] | show | remove | run [--port] [--lan-host]
-        hook run plate | record | gate      (Claude Code hooks; JSON on stdin)
+        hook run plate | record | gate | usage      (Claude Code hooks; JSON on stdin)
 
 Errors are YAML on stderr (error, try, field, allowed) with exit code 1.`;
 
@@ -176,7 +181,7 @@ function refuseOld(command: string, rest: string[]): never {
   const now = OLD[command];
   if (now !== undefined) fail(`docket ${command} is now ${now}`, { try: now });
   return fail(`no command ${command}: docket <kind> <verb>`, {
-    allowed: [...KINDS, "item", "config", "service", "hook", "help"],
+    allowed: [...KINDS, "item", "usage", "config", "service", "hook", "help"],
   });
 }
 
@@ -232,26 +237,38 @@ function entityCall(kind: string, rest: string[], values: Values, io: Io): Call 
     ...(values.since === undefined ? {} : { since: values.since }),
   };
   const full = values.full === true ? { full: true } : {};
+  const session = io.env.CLAUDE_CODE_SESSION_ID ?? io.env.DOCKET_SESSION;
+  const agent = session === undefined ? {} : { agent: session };
   if (kind === "link" && verb === "add") {
     if (args.length !== 1 || args[0] !== "-") fail("docket link add - with one JSON object per line on stdin");
-    return c("entity", { kind, verb, stdin: io.readStdin() });
+    return c("entity", { kind, verb, stdin: io.readStdin(), ...agent });
   }
   if (verb === "list" || verb === "add") {
     const parent = args.length % 2 === 1 ? (args[0] as string) : null;
     const fields = pairs(parent === null ? args : args.slice(1), io, verb === "list");
-    return c("entity", { kind, verb, ...(parent === null ? {} : { parent }), fields, ...page, ...full });
+    return c("entity", { kind, verb, ...(parent === null ? {} : { parent }), fields, ...page, ...full, ...agent });
   }
   const [key, ...fieldArgs] = args;
   if (key === undefined) fail(`docket ${kind} ${verb} <key>: a key is FR-9, FR-9#15, a link or d#2440`);
-  const session = kind === "gate" ? io.env.CLAUDE_CODE_SESSION_ID : undefined;
   return c("entity", {
     kind,
     verb,
     key,
     fields: pairs(fieldArgs, io, false),
-    ...(session === undefined ? {} : { agent: session }),
+    ...agent,
     ...full,
   });
+}
+
+function usageCall(rest: string[], values: Values, io: Io): Call {
+  const [verb, key, ...more] = rest;
+  if (verb === "add") {
+    if (key !== "-" || more.length > 0) fail("docket usage add - with one JSON object per model call on stdin");
+    return c("usage_add", { stdin: io.readStdin() });
+  }
+  if (verb !== "list" || more.length > 0) fail("docket usage list [<key>] | add -", { allowed: ["list", "add"] });
+  if (key !== undefined && values.since !== undefined) fail("--since goes with usage list for all tickets");
+  return c("usage_list", { key, since: values.since });
 }
 
 function itemCall(rest: string[], values: Values): Call {
@@ -565,6 +582,21 @@ function gateHook(values: Values, io: Io): number {
   return 0;
 }
 
+function usageHook(values: Values, io: Io): number {
+  try {
+    const input = JSON.parse(io.readStdin()) as UsageInput;
+    const path = dbPath(values.db, io.env);
+    if (!existsSync(path)) return 0;
+    const db = openDb(path);
+    try {
+      readUsage(db, input);
+    } finally {
+      db.close();
+    }
+  } catch {}
+  return 0;
+}
+
 function branchOf(cwd: string): string | null {
   const git = spawnSync("git", ["-C", cwd, "branch", "--show-current"], { encoding: "utf8", timeout: 3000 });
   return git.status === 0 ? git.stdout.trim() : null;
@@ -586,19 +618,22 @@ function recordHook(values: Values, io: Io): number {
   return 0;
 }
 
+const HOOKS = ["plate", "record", "gate", "usage"];
+
 function runHook(args: string[], values: Values, io: Io): Promise<number> | number {
   const [verb, name] = args;
-  if (verb !== "run" || args.length !== 2)
-    fail("docket hook run plate | record | gate", { allowed: ["plate", "record", "gate"] });
+  if (verb !== "run" || args.length !== 2) fail("docket hook run plate | record | gate | usage", { allowed: HOOKS });
   if (name === "plate") return platehook(values, io);
   if (name === "record") return recordHook(values, io);
   if (name === "gate") return gateHook(values, io);
-  return fail(`no hook ${name}`, { allowed: ["plate", "record", "gate"] });
+  if (name === "usage") return usageHook(values, io);
+  return fail(`no hook ${name}`, { allowed: HOOKS });
 }
 
 function plan(command: string, rest: string[], values: Values, io: Io): Planned {
   if ((KINDS as readonly string[]).includes(command)) return { call: entityCall(command, rest, values, io) };
   if (command === "item") return { call: itemCall(rest, values) };
+  if (command === "usage") return { call: usageCall(rest, values, io) };
   if (command === "config") return configCall(rest, io);
   return refuseOld(command, rest);
 }
