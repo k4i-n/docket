@@ -41,3 +41,9 @@ The prompt hook also keeps what you type for 24 hours in the local database, so 
 A Stop and SubagentStop hook (`docket hook run gate`) blocks a session that ran a command matching `recordActions` (by default `git push`, `gh pr create|merge|comment|review|close|edit` and `gh issue create|comment|close|edit`) and wrote nothing to docket after it (any `docket <kind> add`, `set` or `remove`), listing the last commands and asking it to log or link them and mark the ticket's step done or add the next step. It checks that a docket write came after the action, not that it was the right one, and it fires once per stop. Heredoc bodies are ignored, but other quoted text is not.
 
 A PostToolUse hook (`docket hook run record`) records most of these without the agent: when a `recordActions` command prints a GitHub PR URL that no ticket has yet, and exactly one ticket has the checkout's current branch as its `branch`, it links the PR to that ticket and tells the agent so. An action whose printed PR is linked in docket no longer blocks the stop. Nothing is written when no ticket or more than one has that branch.
+
+A Stop and SessionEnd hook (`docket hook run usage`) sends the session's new model calls, its subagents' included, from Claude Code's transcript to docket's usage record. It reads only what was added since its last run, uses no model, and skips calls made before this version of docket first opened the database. [CLI](cli.md#usage-what-the-models-cost) says how calls find their item.
+
+## Usage from another agent
+
+Any agent can record what it spends: send `docket usage add -` one row per model call, from a hook or a script on a timer, and set `DOCKET_SESSION` to the same `session` in the environment its `docket` commands run in, so docket can match the calls to what the session wrote. An agent that cannot do that gives `item` in the row.
