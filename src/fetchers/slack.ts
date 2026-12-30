@@ -14,6 +14,9 @@ const FIRST_LOOK_S = 2 * 86_400;
 const DAY_S = 86_400;
 const THREAD_LOOK_S = 3 * DAY_S;
 const THREADS = 20;
+const SEARCH_COUNT = 100;
+const SEARCH_PAGES = 5;
+const SEARCH_LAG_S = 600;
 const DONE_REACTIONS = new Set(["white_check_mark", "heavy_check_mark", "ballot_box_with_check", "done"]);
 const RECHECK = 30;
 const MAX_BODY = 4000;
@@ -38,6 +41,8 @@ export const SLACK_KEY: KeySpec = {
     "GET /api/conversations.info",
     "GET /api/conversations.list",
     "GET /api/users.info",
+    "GET /api/users.list",
+    "GET /api/files.info",
     "GET /api/usergroups.list",
     "GET /api/reactions.get",
   ],
@@ -251,9 +256,10 @@ class Directory {
     return people;
   }
 
-  async idsOf(who: string): Promise<Set<string>> {
+  async idsOf(who: string): Promise<Set<string> | null> {
     const want = who.trim().replace(/^@/, "").toLowerCase();
-    const people = (await this.allPeople()) ?? [];
+    const people = await this.allPeople();
+    if (people === null) return null;
     const called = (u: User) =>
       [u.name, u.real_name, u.profile?.display_name, u.profile?.real_name]
         .map((n) => (n ?? "").toLowerCase())
@@ -604,14 +610,21 @@ async function full(dir: Directory, m: Match, urls = false): Promise<string | un
   return raw === "" ? undefined : clip(await readable(dir, raw, urls), MAX_BODY);
 }
 
-async function search(sys: System, way: Way, query: string): Promise<Match[]> {
-  const r = await slackGet<Answer & { messages?: { matches: Match[] } }>(sys, way, "search.messages", {
-    query,
-    sort: "timestamp",
-    sort_dir: "desc",
-    count: "100",
-  });
-  return r.messages?.matches ?? [];
+async function search(sys: System, way: Way, query: string, floor: number): Promise<{ found: Match[]; cut: boolean }> {
+  const found: Match[] = [];
+  for (let page = 1; page <= SEARCH_PAGES; page++) {
+    const r = await slackGet<Answer & { messages?: { matches: Match[] } }>(sys, way, "search.messages", {
+      query,
+      sort: "timestamp",
+      sort_dir: "desc",
+      count: String(SEARCH_COUNT),
+      page: String(page),
+    });
+    const matches = r.messages?.matches ?? [];
+    found.push(...matches);
+    if (matches.length < SEARCH_COUNT || Number(matches.at(-1)?.ts) <= floor) return { found, cut: false };
+  }
+  return { found, cut: true };
 }
 
 function reactionState(reactions: Reaction[], me: string): { state: string; done: boolean } | null {
@@ -652,20 +665,42 @@ async function fetchSlack(sys: System, ctx: Ctx, cursor: string | null, spec: Ke
   const kept = (m: Match) => !ignored(m);
   const since = cursor ?? String(Math.floor(ctx.now.getTime() / 1000) - FIRST_LOOK_S);
   const day = (s: number) => new Date((s - DAY_S) * 1000).toISOString().slice(0, 10);
-  const after = day(Number(since));
+  const after = day(Number(since) - (cursor === null ? 0 : SEARCH_LAG_S));
   const threadsAfter = day(Math.min(Number(since), Math.floor(ctx.now.getTime() / 1000) - THREAD_LOOK_S));
-  const newer = (m: Match) => Number(m.ts) > Number(since);
-  const mentions = (await search(sys, way, `<@${me}> after:${after}`)).filter(newer).filter(kept);
-  const recent = await search(sys, way, `from:<@${me}> after:${threadsAfter}`);
+  const known = (message: string) =>
+    one(ctx.db, "SELECT 1 FROM item WHERE instr(url, ?) = 1 LIMIT 1", message) !== undefined;
+  const answers = all<ItemRow>(ctx.db, "SELECT * FROM item WHERE source = 'slack' AND kind = 'thread'").flatMap((i) => {
+    const thread = threadOf(i.url ?? "");
+    return thread === null ? [] : [{ ...thread, at: Date.parse(i.changed_at) / 1000 }];
+  });
+  const inAnswer = (m: Match): boolean => {
+    const thread = threadOf(m.permalink);
+    return (
+      thread !== null && answers.some((a) => a.channel === thread.channel && a.ts === thread.ts && a.at >= Number(m.ts))
+    );
+  };
+  // Search can list a message minutes late, so look back past the cursor for ones not stored yet.
+  const floor = cursor === null ? Number(since) : Number(since) - SEARCH_LAG_S;
+  const newer = (m: Match) =>
+    Number(m.ts) > Number(since) ||
+    (Number(m.ts) > floor && !known(m.permalink.split("?")[0] ?? m.permalink) && !inAnswer(m));
+  let cutShort = 0;
+  const find = async (query: string): Promise<Match[]> => {
+    const r = await search(sys, way, query, floor);
+    if (r.cut) cutShort++;
+    return r.found;
+  };
+  const mentions = (await find(`<@${me}> after:${after}`)).filter(newer).filter(kept);
+  const recent = await find(`from:<@${me}> after:${threadsAfter}`);
   const sent = recent.filter(newer).filter(kept);
-  const dms = (await search(sys, way, `to:<@${me}> after:${after}`)).filter(
+  const dms = (await find(`to:<@${me}> after:${after}`)).filter(
     (m) => newer(m) && m.user !== me && m.channel !== undefined && inDm(m.channel),
   );
   const inList = async (list: SlackChannel[]): Promise<Match[]> => {
     const found: Match[] = [];
     for (const c of list) {
       if (c.name === "" || (c.team === undefined && !alone)) continue;
-      const got = await search(sys, way, `in:#${c.name} after:${after}`);
+      const got = await find(`in:#${c.name} after:${after}`);
       found.push(...got.filter((m) => newer(m) && m.user !== me && kept(m)));
     }
     return found;
@@ -677,10 +712,7 @@ async function fetchSlack(sys: System, ctx: Ctx, cursor: string | null, spec: Ke
   const inGroupChannels = inChannels(lists.slackGroupChannels);
   const groups = lists.slackGroupChannels.length === 0 ? [] : await dir.groupsOf(me);
   for (const g of groups) {
-    const found = (await search(sys, way, `<!subteam^${g.id}> after:${after}`))
-      .filter(newer)
-      .filter(kept)
-      .filter(inGroupChannels);
+    const found = (await find(`<!subteam^${g.id}> after:${after}`)).filter(newer).filter(kept).filter(inGroupChannels);
     dir.learn(found);
     pinged.push(...found.map((m): [Match, string] => [m, `mention @${g.handle}`]));
   }
@@ -715,8 +747,6 @@ async function fetchSlack(sys: System, ctx: Ctx, cursor: string | null, spec: Ke
     ],
     2 * THREADS,
   );
-  const known = (message: string) =>
-    one(ctx.db, "SELECT 1 FROM item WHERE instr(url, ?) = 1 LIMIT 1", message) !== undefined;
   const inThreads = await threadReplies(dir, me, threads, known);
   let newest = Number(since);
   for (const m of [...pinged.map(([m]) => m), ...sent, ...dms, ...alerts, ...watched, ...inThreads])
@@ -837,21 +867,31 @@ async function fetchSlack(sys: System, ctx: Ctx, cursor: string | null, spec: Ke
   }
 
   const answered: string[] = [];
+  const unread: string[] = [];
   const tracked: { channel: string; ts: string; after: number }[] = [];
   const waits = all<WaitRow>(ctx.db, "SELECT * FROM wait WHERE closed_at IS NULL");
   for (const w of waits) {
     const thread = threadOf(w.url);
     if (thread === null || !ours(w.url)) continue;
     const askedAt = String(Math.max(Date.parse(w.asked_at), Date.parse(w.reopened_at ?? w.asked_at)) / 1000);
-    const r = await slackGet<Answer & { messages: Match[] }>(sys, way, "conversations.replies", {
+    const messages = await slackGet<Answer & { messages: Match[] }>(sys, way, "conversations.replies", {
       channel: thread.channel,
       ts: thread.ts,
       oldest: askedAt,
       limit: "100",
-    });
-    const after = r.messages.filter((m) => m.user !== me && Number(m.ts) > Number(askedAt) && m.ts !== thread.ts);
+    }).then(
+      (r) => r.messages,
+      (error: unknown) => {
+        unread.push(`${w.who} (${error instanceof Error ? error.message : String(error)})`);
+        return null;
+      },
+    );
+    if (messages === null) continue;
+    const after = messages.filter((m) => m.user !== me && Number(m.ts) > Number(askedAt) && m.ts !== thread.ts);
     const waitedOn = after.length === 0 ? new Set<string>() : await dir.idsOf(w.who);
-    const reply = after.find((m) => waitedOn.size === 0 || (m.user !== undefined && waitedOn.has(m.user)));
+    const reply = after.find(
+      (m) => waitedOn !== null && (waitedOn.size === 0 || (m.user !== undefined && waitedOn.has(m.user))),
+    );
     const aside = after.at(-1);
     let title: string | null = null;
     let body: string | undefined;
@@ -901,6 +941,8 @@ async function fetchSlack(sys: System, ctx: Ctx, cursor: string | null, spec: Ke
       : `missing ${[...dir.missing].sort().join(", ")}: names, DMs, group mentions, reactions or files are left out`,
     dir.failed.size === 0 ? "" : `failed ${[...dir.failed].sort().join(", ")}`,
     held.size === 0 ? "" : `${held.size} DMs from unchecked senders wait for the next sync`,
+    unread.length === 0 ? "" : `could not read the thread waited on for ${unread.join(", ")}`,
+    cutShort === 0 ? "" : `more than ${SEARCH_COUNT * SEARCH_PAGES} new messages in a search: the oldest are left out`,
     unknown.length === 0 ? "" : `no channel ${unknown.join(", ")}`,
   ].filter((n) => n !== "");
   const next = held.size === 0 ? newest.toFixed(6) : since;

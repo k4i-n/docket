@@ -187,6 +187,22 @@ describe("github", () => {
     assert.doesNotMatch(page, /describe the change/);
   });
 
+  test("a PR marked done comes back when changes are requested again, not while the same review stands", async () => {
+    const url = "https://github.com/acme/web/pull/101";
+    const review = (submittedAt: string) => {
+      const nodes = [{ state: "CHANGES_REQUESTED", submittedAt, author: { login: "bob" } }];
+      answers.gh = graphql([], [PR(url, { reviewDecision: "CHANGES_REQUESTED", latestReviews: { nodes } })]);
+    };
+    review("2026-01-05T00:00:00Z");
+    await docket("fetch", "github");
+    await act("item_close", { key: url });
+    await docket("fetch", "github");
+    assert.doesNotMatch(await itemsOf("--needs-me"), /pull\/101/);
+    review("2099-01-05T00:00:00Z");
+    await docket("fetch", "github");
+    assert.match(await itemsOf("--needs-me"), /changes requested/);
+  });
+
   test("a PR row shows its size, a base other than the default branch, comments, reviews and who it waits on", async () => {
     const facts = {
       additions: 120,
@@ -244,7 +260,7 @@ describe("github", () => {
     assert.match(needs, /title of 204/);
     const query = (calls.find((c) => c[1] === "api") ?? []).join(" ");
     assert.match(query, /isDraft/);
-    assert.match(query, /latestReviews\(first: 20\) \{ nodes \{ state author \{ login \} \} \}/);
+    assert.match(query, /latestReviews\(first: 20\) \{ nodes \{ state submittedAt author \{ login \} \} \}/);
   });
 
   test("a repo with no required reviews takes the status from the latest reviews", async () => {
@@ -2005,6 +2021,80 @@ describe("slack", () => {
     assert.match(needs, /slack\/message \| needs you \| #eng · ana: build is slow today \| channel/);
     assert.match(needs, /slack\/message \| needs you \| #eng · ana: @U0ME can you check\? \| mention/);
     assert.doesNotMatch(needs, /on it/);
+  });
+
+  test("a mention search lists late or past the first page still comes in, once", async () => {
+    await docket("config", "fetch", '{"github":false,"slack-acme":true}');
+    answers.security = (args) =>
+      args.includes("slack-acme") ? { code: 0, stdout: "xoxp-1\n", stderr: "" } : { code: 44, stdout: "", stderr: "" };
+    const mention = (t: string) => ({
+      ts: t,
+      text: `<@${ME}> look at ${t}`,
+      permalink: permalink(t),
+      user: "U2",
+      username: "ana",
+      channel: { id: "C01", name: "ops" },
+    });
+    const ok = (body: unknown) => ({ status: 200, body: JSON.stringify({ ok: true, ...(body as object) }) });
+    const many = Array.from({ length: 130 }, (_, i) => mention(ts(100 + i)));
+    let found = many;
+    httpAnswer = (url) => {
+      const u = new URL(url);
+      if (u.pathname === "/api/auth.test") return ok({ user_id: ME, user: "khai", ...WORKSPACE });
+      if (u.pathname === "/api/reactions.get") return ok({ message: { reactions: [] } });
+      if (u.pathname !== "/api/search.messages") return { status: 404, body: "" };
+      const page = Number(u.searchParams.get("page") ?? "1");
+      const mine = (u.searchParams.get("query") ?? "").startsWith(`<@${ME}>`) ? found : [];
+      return ok({ messages: { matches: mine.slice((page - 1) * 100, page * 100) } });
+    };
+    assert.match(await docket("fetch", "slack-acme"), /items: 130 new/);
+    found = [...many.slice(0, 5), mention(ts(105, "500000")), ...many.slice(5)];
+    assert.match(await docket("fetch", "slack-acme"), /items: 1 new/);
+    assert.match(await docket("fetch", "slack-acme"), /nothing new|items: 0 new/);
+  });
+
+  test("a wait whose thread cannot be read is a warning; the rest still syncs, and an unknown sender does not answer it", async () => {
+    await docket("config", "fetch", '{"github":false,"slack-acme":true}');
+    answers.security = (args) =>
+      args.includes("slack-acme") ? { code: 0, stdout: "xoxp-1\n", stderr: "" } : { code: 44, stdout: "", stderr: "" };
+    const [gone, live, at] = [ts(900), ts(800), ts(100)];
+    await docket("wait", "ENG-42", "Ana", permalink(gone));
+    await docket("wait", "ENG-42", "Ana", permalink(live));
+    const reply = (Date.now() / 1000 + 5).toFixed(6);
+    const ok = (body: unknown) => ({ status: 200, body: JSON.stringify({ ok: true, ...(body as object) }) });
+    const channel = { id: "C01", name: "ops" };
+    httpAnswer = (url) => {
+      const u = new URL(url);
+      if (u.pathname === "/api/auth.test") return ok({ user_id: ME, user: "khai", ...WORKSPACE });
+      if (u.pathname === "/api/reactions.get") return ok({ message: { reactions: [] } });
+      if (u.pathname === "/api/conversations.replies")
+        return u.searchParams.get("ts") === gone
+          ? { status: 200, body: JSON.stringify({ ok: false, error: "thread_not_found" }) }
+          : ok({ messages: [{ ts: reply, user: "U9", username: "bob", text: "not Ana", channel }] });
+      if (u.pathname !== "/api/search.messages")
+        return { status: 200, body: JSON.stringify({ ok: false, error: "internal_error" }) };
+      const mine = (u.searchParams.get("query") ?? "").startsWith(`<@${ME}>`);
+      const m = { ts: at, text: `<@${ME}> urgent`, permalink: permalink(at), user: "U2", username: "ana", channel };
+      return ok({ messages: { matches: mine ? [m] : [] } });
+    };
+    await docket("fetch", "slack-acme");
+    assert.match(await itemsOf("--needs-me"), /urgent/);
+    assert.equal((await waitsText(dbFile, new Date())).trim().split("\n").length, 2);
+    const db = new DatabaseSync(dbFile);
+    const warning = db.prepare("SELECT warning FROM source WHERE name = 'slack-acme'").get() as { warning: string };
+    db.close();
+    assert.match(warning.warning, /could not read the thread waited on for Ana \(.*thread_not_found/);
+  });
+
+  test("a fetch that was running when a backup was restored writes nothing into the restored database", async () => {
+    await docket("config", "fetch", '{"github":true}');
+    answers.gh = graphql([], [PR("https://github.com/acme/web/pull/101")]);
+    const name = /docket-[\d-]+\.db/.exec(await act("backup"))?.[0];
+    const gh = answers.gh;
+    answers.gh = ((args: string[]) =>
+      args[0] === "auth" ? gh(args, "") : act("restore", { name }).then(() => gh(args, ""))) as unknown as typeof gh;
+    assert.match(await docket("fetch", "github"), /restored meanwhile/);
+    assert.doesNotMatch(await itemsOf(), /pull\/101/);
   });
 
   test("a bot message with no text is named by its block or attachment text, else its files", async () => {

@@ -35,6 +35,7 @@ docket config source remove slack-acme                                 # the key
 sealcall add slack-acme --host slack.com --header 'Authorization: Bearer {key}' \
   --allow 'GET /api/auth.test' --allow 'GET /api/search.messages' --allow 'GET /api/conversations.replies' \
   --allow 'GET /api/conversations.info' --allow 'GET /api/conversations.list' --allow 'GET /api/users.info' \
+  --allow 'GET /api/users.list' --allow 'GET /api/files.info' \
   --allow 'GET /api/usergroups.list' --allow 'GET /api/reactions.get'   # or sealcall
 ```
 
@@ -94,6 +95,7 @@ For everything else an agent reads each source (Slack, the tracker, mail, alerts
 | `needs_me` | `true` when the item waits on you |
 | `judge` | `true` when the source cannot tell whether the item needs you (with `needs_me` left out): the agent sync judges it against its ticket and sets `needs_me`. A reworded item is judged again |
 | `handled` | why the item needs no one, such as `comment on someone else's issue` (max 120 chars): stored with `needs_me` false, it shows in its ticket's handled rows and `docket item show`. A later `needs_me: true` clears it. Docket marks some itself: an alert that arrives not needing you, an alert closed by a recovery message (`resolved`), and Linear comments on issues not assigned to you that do not mention you |
+| `asked_at` | when the need arose, an ISO time: with `needs_me` true, an item closed before it opens again even when nothing else changed (a second review that asks for changes) |
 | `avatar` | https URL of the author's picture, shown before the row's source line; the dashboard loads images only from GitHub, Slack and Gravatar hosts |
 
 The batch is checked whole before anything is written. An unchanged item changes nothing. A new item on a ticket, an attach and a state change become `sync` events on the ticket. A state change or a new `needs_me` reopens a closed item.
