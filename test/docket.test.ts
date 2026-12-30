@@ -1066,6 +1066,7 @@ describe("config", () => {
       );
     assert.match((await docket("config", "fetchEvery", '"2h"')).err, /from 1m to 60m/);
     assert.match((await docket("config", "backupKeep", "0")).err, /backupKeep is a count from 1 to 100/);
+    assert.match((await docket("config", "stalledDays", "0")).err, /stalledDays is a count of days from 1 to 365/);
     const old: [string, string][] = [
       ["syncEvery", "4h"],
       ["fetchEvery", "30m"],

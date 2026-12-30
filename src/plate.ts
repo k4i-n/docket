@@ -17,6 +17,7 @@ import {
 import { type Dids, dids } from "./did.ts";
 import { folds, itemLabel, queued, UNPLACED, UNPLACED_HINT, unplacedItems } from "./items.ts";
 import { handledOn } from "./reflect.ts";
+import { pastDue, stalled } from "./stalled.ts";
 import { firstLine, stepTotal } from "./steps.ts";
 import { cut, DocketError, nowIso, nowTs, shiftDate, startOfDayIso, today } from "./util.ts";
 
@@ -28,6 +29,7 @@ export type GroupKey =
   | "reply"
   | "unplaced"
   | "due"
+  | "stalled"
   | "scheduled"
   | "decide"
   | "doing"
@@ -46,6 +48,7 @@ export const GROUPS: { key: GroupKey; label: string }[] = [
   { key: "reply", label: "Reply" },
   { key: "unplaced", label: "Unplaced" },
   { key: "due", label: "Due" },
+  { key: "stalled", label: "Stalled" },
   { key: "scheduled", label: "Send later" },
   { key: "decide", label: "Decide" },
   { key: "doing", label: "Doing" },
@@ -55,7 +58,17 @@ export const GROUPS: { key: GroupKey; label: string }[] = [
   { key: "later", label: "Later" },
   { key: "todo", label: "To do" },
 ];
-export const NEED_GROUPS: GroupKey[] = ["alerts", "ship", "fixpr", "review", "reply", "unplaced", "due", "decide"];
+export const NEED_GROUPS: GroupKey[] = [
+  "alerts",
+  "ship",
+  "fixpr",
+  "review",
+  "reply",
+  "unplaced",
+  "due",
+  "stalled",
+  "decide",
+];
 const GROUP_HINT: Partial<Record<GroupKey, string>> = { unplaced: UNPLACED_HINT };
 const MOVED_FIRST: GroupKey[] = ["doing", "next"];
 const NEXT_PRIORITIES = ["urgent", "high"];
@@ -380,11 +393,47 @@ export function buildPlate(ctx: Ctx, options: PlateOptions = {}): Plate {
     return `(${s.n ?? "-"}/${total}) ${s.title}`;
   };
 
+  const raised = new Set<number>();
+  for (const s of all<StepRow>(
+    ctx.db,
+    "SELECT * FROM step WHERE done_at IS NULL AND dropped_at IS NULL ORDER BY ticket_id, pos",
+  )) {
+    const date = open.has(s.ticket_id) ? pastDue(ctx, s) : null;
+    if (date === null) continue;
+    raised.add(s.id);
+    rows.push({
+      key: `due-${s.id}`,
+      id: d.row("step", s.id),
+      group: "due",
+      kind: "step",
+      ticket: s.ticket_id,
+      text: placed(s),
+      ...about(s),
+      since: date,
+    });
+  }
+  for (const t of tickets) {
+    const quiet = t.dir === doingDir ? stalled(ctx, t) : null;
+    if (quiet === null || raised.has(quiet.step.id)) continue;
+    raised.add(quiet.step.id);
+    const since = nowTs(new Date(quiet.since), ctx.config.timezone).slice(0, 10);
+    rows.push({
+      key: `stalled-${t.id}`,
+      id: d.row("step", quiet.step.id),
+      group: "stalled",
+      kind: "step",
+      ticket: t.id,
+      text: `${placed(quiet.step)} · quiet since ${shortDate(since)}`,
+      ...about(quiet.step),
+      since: quiet.since,
+    });
+  }
+
   for (const s of all<StepRow>(
     ctx.db,
     "SELECT * FROM step WHERE started_at IS NOT NULL AND done_at IS NULL AND dropped_at IS NULL ORDER BY ticket_id, pos",
   )) {
-    if (!open.has(s.ticket_id)) continue;
+    if (!open.has(s.ticket_id) || raised.has(s.id) || (s.on_date ?? "") > day) continue;
     rows.push({
       key: `step-${s.id}`,
       id: d.row("step", s.id),
@@ -399,10 +448,12 @@ export function buildPlate(ctx: Ctx, options: PlateOptions = {}): Plate {
 
   for (const s of all<StepRow>(
     ctx.db,
-    `SELECT * FROM step WHERE on_date IS NOT NULL AND done_at IS NULL AND dropped_at IS NULL AND started_at IS NULL
+    `SELECT * FROM step WHERE on_date IS NOT NULL AND done_at IS NULL AND dropped_at IS NULL
+       AND (started_at IS NULL OR on_date > ?)
      ORDER BY on_date, ticket_id, pos`,
+    day,
   )) {
-    if (!open.has(s.ticket_id)) continue;
+    if (!open.has(s.ticket_id) || raised.has(s.id)) continue;
     const due = (s.on_date ?? "") <= day;
     if (!due) later.steps++;
     if (!due && !options.all) continue;
@@ -440,7 +491,7 @@ export function buildPlate(ctx: Ctx, options: PlateOptions = {}): Plate {
     if (t.dir === todoDir && !listed && !options.all) continue;
     if (t.dir !== doingDir && t.dir !== todoDir) continue;
     const up = nextUp(ctx, t);
-    if (up === null) continue;
+    if (up === null || (up.step !== null && raised.has(up.step.id))) continue;
     rows.push({
       key: `next-${t.id}`,
       id: up.step === null ? d.ticket("ticket", t.id) : d.row("step", up.step.id),
@@ -635,6 +686,7 @@ export function freshText(ctx: Ctx, agent: string, start: boolean): string {
   const { p, fresh } = newLook(ctx, agent);
   const body = freshBody(p, fresh);
   if (!start) return body.length === 0 ? "" : [NEW_HEAD, ...body].join("\n");
-  const head = `docket plate: ${p.need} need you${fresh.length > 0 ? `, ${fresh.length} new` : ""}. docket item list has the rest.`;
+  const quiet = p.rows.filter((r) => r.group === "stalled").length;
+  const head = `docket plate: ${p.need} need you${quiet > 0 ? ` (${quiet} stalled)` : ""}${fresh.length > 0 ? `, ${fresh.length} new` : ""}. docket item list has the rest.`;
   return [head, ...body].join("\n");
 }

@@ -1232,6 +1232,8 @@ function dayNav(ctx: Ctx, shown: string, now: string): string {
 
 const PLATE_VERB: Record<string, { verb: string; tone: Tone }> = {
   doing: { verb: "Doing", tone: "blue" },
+  due: { verb: "Due", tone: "green" },
+  stalled: { verb: "Stalled", tone: "orange" },
   dated: { verb: "Dated", tone: "teal" },
   later: { verb: "Later", tone: "grey" },
   next: { verb: "Next", tone: "grey" },
@@ -1255,7 +1257,10 @@ function plateNeed(ctx: Ctx, r: PlateRow): Need {
     key: r.key,
     rank: 0,
     since: r.since,
-    stamp: s === undefined ? [r.kind === "ticket" ? "updated" : "", r.since] : stepStamp(s),
+    stamp:
+      s === undefined || r.group === "stalled" || r.group === "due"
+        ? [r.kind === "ticket" ? "updated" : r.group === "stalled" ? "quiet since" : "", r.since]
+        : stepStamp(s),
     verb: look.verb,
     tone: look.tone,
     title: `<span class="need-title">${line(ctx, r.text)}</span>`,
@@ -1268,7 +1273,10 @@ function plateNeed(ctx: Ctx, r: PlateRow): Need {
     dim: null,
     ok: step === null ? null : { label: "Done", data: { act: "step-done", ...step } },
     undo: null,
-    later: r.group === "dated" || r.group === "later" ? { act: "row-later", data: { row: r.id } } : null,
+    later:
+      ["dated", "later", "due", "stalled"].includes(r.group) && step !== null
+        ? { act: "row-later", data: { row: r.id } }
+        : null,
     ...(step === null ? {} : { drop: { act: "step-remove", ...step } }),
     id: { shown: r.id, token: r.id },
     pin: false,
@@ -1795,6 +1803,7 @@ const NEED_TONE: Record<string, string> = {
   review: "violet",
   reply: "teal",
   due: "green",
+  stalled: "orange",
   decide: "amber",
 };
 
@@ -1852,7 +1861,8 @@ export function indexBody(ctx: Ctx, live: Live, home: Home, settings: () => stri
   const list = needs(ctx, tickets);
   const failures = syncFailures(ctx, live);
   const rows = [...failures.map((f) => ({ ...f, group: "failed" })), ...attention(ctx, list)];
-  const needing = needCounts(list);
+  const quiet = rows.filter((r) => /^(?:stalled|due)-/.test(r.key));
+  const needing = needCounts([...list, ...quiet]);
   const prs = prRows(ctx);
   const unplaced = unplacedItems(ctx);
   const tab = HOME_TABS.some((t) => t.name === home.tab) ? home.tab : "inbox";

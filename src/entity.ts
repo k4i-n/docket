@@ -24,6 +24,7 @@ import { type DidKind, type DidRow, didRow, didText, goneError, isDid } from "./
 import { listFiles, reindex, ticketFolder } from "./files.ts";
 import * as items from "./items.ts";
 import { type Level, plate } from "./plate.ts";
+import { namedDate } from "./stalled.ts";
 import * as steps from "./steps.ts";
 import { cut, DocketError, nowIso, sendTime, today } from "./util.ts";
 import * as waits from "./waits.ts";
@@ -1259,7 +1260,9 @@ function add(ctx: Ctx, kind: Kind, call: EntityCall, stdin: string | null): Enti
     }
     return fail(`a ${kind} is not added by hand`);
   });
-  return show(ctx, made);
+  const named = kind === "step" && text(fields, "date") === null ? namedDate(text(fields, "title") ?? "") : null;
+  if (named === null) return show(ctx, made);
+  return { ...show(ctx, made), hint: `the title names ${named}: docket step set ${didText(made.id)} date ${named}` };
 }
 
 function addDraft(ctx: Ctx, parent: string, fields: Values): Entity {

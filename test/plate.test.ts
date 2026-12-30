@@ -434,6 +434,74 @@ describe("plate", () => {
     assert.deepEqual(ids("doing"), ["d#2"]);
   });
 
+  test("a ticket in progress with no progress for stalledDays shows its first open step under Stalled, once", () => {
+    ticket("ENG-1", "inprogress");
+    steps.add(ctx(), "ENG-1", "write the migration");
+    steps.start(ctx(), "ENG-1", nthStep(db, "ENG-1", 1));
+    later(14 * 24 * 60);
+    assert.deepEqual(ids("stalled"), []);
+    later(1);
+    const plateRows = buildPlate(ctx()).rows.filter((r) => r.ticket === "ENG-1");
+    assert.deepEqual(
+      plateRows.map((r) => `${r.group} ${r.id} ${r.text}`),
+      ["stalled d#2 (1/1) write the migration · quiet since 12/2"],
+    );
+    assert.equal(buildPlate(ctx()).need, 1);
+    steps.later(ctx(), "ENG-1", nthStep(db, "ENG-1", 1), "2d");
+    assert.deepEqual([ids("stalled"), ids("doing"), ids("later", { all: true })], [[], [], ["d#2"]]);
+    later(2 * 24 * 60);
+    assert.deepEqual([ids("stalled"), ids("doing")], [[], ["d#2"]]);
+    later(15 * 24 * 60);
+    assert.deepEqual([ids("stalled"), ids("doing")], [["d#2"], []]);
+  });
+
+  test("a planned day that arrives does not stall its ticket, and an unstarted step put off comes back", () => {
+    ticket("ENG-1", "inprogress");
+    steps.add(ctx(), "ENG-1", "exam", null, "2026-12-22");
+    steps.add(ctx(), "ENG-1", "send the result");
+    later(20 * 24 * 60);
+    assert.deepEqual([ids("dated"), ids("stalled")], [["d#2"], []]);
+    later(15 * 24 * 60);
+    assert.deepEqual([ids("dated"), ids("stalled")], [[], ["d#2"]]);
+  });
+
+  test("a gate, a wait, a step ahead, a log line or a merged PR keeps a ticket from stalling; fetched news does not", () => {
+    for (const id of ["ENG-1", "ENG-2", "ENG-3", "ENG-4", "ENG-5", "ENG-6", "ENG-7", "ENG-8"]) {
+      ticket(id, id === "ENG-8" ? "todo" : "inprogress");
+      if (id !== "ENG-7") steps.add(ctx(), id, `next on ${id}`);
+    }
+    steps.add(ctx(), "ENG-1", "exam week", null, "2027-01-20");
+    commands.set(ctx(), "ENG-2", "gate", "ship it?");
+    waits.wait(ctx(), "ENG-3", "Mai", "https://acme.slack.com/archives/C1/p1", "20d");
+    later(15 * 24 * 60);
+    commands.log(ctx(), "ENG-4", "ran the numbers", { kind: "log", source: "agent", ref: null });
+    const fetched = db.prepare(
+      "INSERT INTO event(ticket_id, ts, source, kind, text, created_at) VALUES (?, ?, 'sync', 'sync', ?, ?)",
+    );
+    fetched.run("ENG-5", now.toISOString(), "PR acme/web#7 open → merged", now.toISOString());
+    fetched.run("ENG-6", now.toISOString(), "PR acme/web#8 CI green → red", now.toISOString());
+    assert.deepEqual(
+      buildPlate(ctx())
+        .rows.filter((r) => r.group === "stalled")
+        .map((r) => r.ticket),
+      ["ENG-6"],
+    );
+  });
+
+  test("an undated step whose title names a day that has come is Due, again on the day it was put off to", () => {
+    ticket("ENG-1", "inprogress");
+    steps.add(ctx(), "ENG-1", "renew the domain before 2026-12-05");
+    assert.deepEqual(ids("due"), []);
+    assert.deepEqual(ids("next"), ["d#2"]);
+    later(3 * 24 * 60);
+    assert.deepEqual(ids("due"), ["d#2"]);
+    assert.deepEqual(ids("next"), []);
+    steps.later(ctx(), "ENG-1", nthStep(db, "ENG-1", 1), "tomorrow");
+    assert.deepEqual(ids("due"), []);
+    later(24 * 60);
+    assert.deepEqual([ids("due"), ids("dated")], [["d#2"], []]);
+  });
+
   test("a draft on a listed item rides on that item's row", () => {
     ticket("ENG-1", "inprogress");
     item({ url: "https://acme.slack.com/archives/C1/p1", title: "can you look?", ticket: "ENG-1" });
