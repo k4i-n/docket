@@ -67,7 +67,7 @@ fields  ticket  add id title [state]; set state id title summary owner repo work
                 priority recurring updated after into
         step    add title [after <n>] [date] [description]; set state title after date description evidence
                 states open started done dropped; closing one returns next
-        gate    add question; set state dropped (yes and no are the human's)
+        gate    add question; set state dropped, or yes|no said "<the human's exact words>"
         wait    add who url [until 1d]; set state until; states open later answered dropped
         draft   add <ticket | link> label [text channel at link verdict comments internal]
                 set state label text channel at link verdict comments internal sent ref match match_ref
@@ -512,7 +512,11 @@ async function request(call: Call, values: Values, io: Io): Promise<number> {
 
 async function platehook(values: Values, io: Io): Promise<number> {
   try {
-    const input = JSON.parse(io.readStdin()) as { session_id?: unknown; hook_event_name?: unknown };
+    const input = JSON.parse(io.readStdin()) as {
+      session_id?: unknown;
+      hook_event_name?: unknown;
+      prompt?: unknown;
+    };
     if (typeof input.session_id !== "string") return 0;
     const call = c("plate", {
       agent: input.session_id,
@@ -525,6 +529,8 @@ async function platehook(values: Values, io: Io): Promise<number> {
       },
       stderr: () => {},
     };
+    if (typeof input.prompt === "string" && input.prompt.trim() !== "")
+      await request(c("said", { agent: input.session_id, text: input.prompt }), values, quiet).catch(() => {});
     await request(call, values, quiet);
   } catch {}
   return 0;

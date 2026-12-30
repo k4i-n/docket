@@ -5,8 +5,9 @@ import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import type * as commands from "../src/commands.ts";
 import { loadConfig } from "../src/config.ts";
-import { openDb } from "../src/db.ts";
+import { all, openDb } from "../src/db.ts";
 import * as entity from "../src/entity.ts";
+import { hear } from "../src/said.ts";
 import { DocketError } from "../src/util.ts";
 
 const NOW = new Date("2026-12-06T01:00:00Z");
@@ -205,22 +206,50 @@ describe("set", () => {
     assert.equal(t.owner, "ana");
   });
 
-  test("an agent may drop a gate but not answer it", () => {
+  test("an agent may drop a gate, and answers it only with words the human typed after it opened", () => {
     const ctx = setup();
+    const at = (minutes: number) => ({ ...ctx, now: new Date(ctx.now.getTime() + minutes * 60_000) });
     ticketWithSteps(ctx);
+    hear(at(-5), "s1", "yes, ship it");
     const g = call(ctx, "gate", "add", { parent: "ENG-1", fields: { question: "Ship it?" } });
     assert.equal(g.state, "open");
     assert.match(
       String(refused(() => call(ctx, "gate", "add", { parent: "ENG-1", fields: { question: "Again?" } })).error),
       /already has an open gate/,
     );
-    assert.match(
-      String(refused(() => call(ctx, "gate", "set", { key: "ENG-1", fields: { state: "yes" } })).error),
-      /answered by the human/,
+    const answer = (c: commands.Ctx, state: string, said?: string) =>
+      call(c, "gate", "set", { key: String(g.key), fields: { state, ...(said === undefined ? {} : { said }) } });
+    assert.match(String(refused(() => answer(at(1), "yes")).error), /quote the words/);
+    assert.match(String(refused(() => answer(at(1), "yes", "ship it")).error), /no message typed since the gate/);
+    hear(at(2), "s1", "Good.  Ship it\nnow, I\u2019m sure");
+    assert.match(String(refused(() => answer(at(3), "yes", "go")).error), /no message typed/);
+    assert.match(String(refused(() => answer(at(3), "dropped", "ship it")).error), /said goes with/);
+    assert.equal(answer(at(3), "yes", "ship it now, I'm sure").state, "yes");
+    const log = call(ctx, "log", "list", { parent: "ENG-1" }).lines as Data[];
+    assert.ok(log.some((e) => e.text === 'gate answered yes from chat: "ship it now, I\'m sure"'));
+
+    const again = call(at(4), "gate", "add", { parent: "ENG-1", fields: { question: "Announce it?" } });
+    hear(at(5), "s1", "いいえ、まだです");
+    assert.equal(
+      call(at(6), "gate", "set", { key: String(again.key), fields: { state: "no", said: "まだ" } }).state,
+      "no",
     );
-    const dropped = call(ctx, "gate", "set", { key: String(g.key), fields: { state: "dropped" } });
+    const last = call(at(7), "gate", "add", { parent: "ENG-1", fields: { question: "Post it?" } });
+    const dropped = call(ctx, "gate", "set", { key: String(last.key), fields: { state: "dropped" } });
     assert.equal(dropped.state, "dropped");
-    assert.equal(dropped.title, "Ship it?");
+    assert.equal(dropped.title, "Post it?");
+  });
+
+  test("what the human typed is kept for a day, and messages the harness writes are not", () => {
+    const ctx = setup();
+    const at = (hours: number) => ({ ...ctx, now: new Date(ctx.now.getTime() + hours * 3_600_000) });
+    const kept = () => all<{ text: string }>(ctx.db, "SELECT text FROM said ORDER BY id").map((r) => r.text);
+    hear(ctx, "s1", "first");
+    hear(ctx, "s1", "<task-notification>done</task-notification>");
+    hear(at(1), "s2", "second");
+    assert.deepEqual(kept(), ["first", "second"]);
+    hear(at(24.5), "s1", "third");
+    assert.deepEqual(kept(), ["second", "third"]);
   });
 });
 

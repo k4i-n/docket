@@ -237,6 +237,14 @@ describe("config", () => {
 });
 
 describe("hooks and help", () => {
+  test("the prompt hook hears what the human typed, so a gate can be answered with it", async () => {
+    await ticket();
+    await ok("gate", "add", "ENG-1", "question", "Ship it?");
+    stdin = JSON.stringify({ session_id: "s1", hook_event_name: "UserPromptSubmit", prompt: "yes, go ahead" });
+    await ok("hook", "run", "plate");
+    assert.match(await ok("gate", "set", "ENG-1", "state", "yes", "said", "go ahead"), /state: "yes"/);
+  });
+
   test("hook run plate reads the session from stdin and stays silent on bad input", async () => {
     await ticket();
     stdin = JSON.stringify({ session_id: "s1", hook_event_name: "SessionStart" });

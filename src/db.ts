@@ -4,7 +4,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { DEFAULTS, REVIEW_ASK, WORKSPACE } from "./config.ts";
 import { DocketError, nowIso, nowTs } from "./util.ts";
 
-export const SCHEMA_VERSION = "50";
+export const SCHEMA_VERSION = "51";
 
 export type Ticket = {
   id: string;
@@ -243,6 +243,9 @@ CREATE TRIGGER did_${t}_ad AFTER DELETE ON ${t} BEGIN
 END;`;
 const DID_ROW_TRIGGERS = DID_ROW_TABLES.map(didRowTriggers).join("\n");
 
+const SAID =
+  "CREATE TABLE IF NOT EXISTS said(id INTEGER PRIMARY KEY, session TEXT NOT NULL, at TEXT NOT NULL, text TEXT NOT NULL);";
+
 const DID_TABLE = `CREATE TABLE did(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, row INTEGER,
   ticket TEXT, gone_at TEXT);
 CREATE UNIQUE INDEX did_row ON did(kind, row) WHERE row IS NOT NULL AND gone_at IS NULL;
@@ -437,7 +440,8 @@ CREATE TABLE ticket(
   title TEXT, dir TEXT, path TEXT,
   status TEXT, repo TEXT, worktree TEXT, branch TEXT, gate TEXT, owner TEXT, updated TEXT,
   tracker_state TEXT, tracker_priority TEXT, tracker_assignee TEXT, tracker_url TEXT, tracker_updated TEXT, tracker_json TEXT,
-  team TEXT, position INTEGER, created_at TEXT, updated_at TEXT, recurring INTEGER NOT NULL DEFAULT 0);
+  team TEXT, position INTEGER, created_at TEXT, updated_at TEXT, recurring INTEGER NOT NULL DEFAULT 0, gate_at TEXT);
+${SAID}
 CREATE TABLE event(id INTEGER PRIMARY KEY, ticket_id TEXT, ts TEXT, kind TEXT, text TEXT, source TEXT, ref TEXT, created_at TEXT);
 CREATE INDEX event_ticket ON event(ticket_id, ts);
 CREATE TABLE note(id INTEGER PRIMARY KEY, ticket_id TEXT, title TEXT, body TEXT, kind TEXT, position INTEGER, updated_at TEXT,
@@ -625,6 +629,12 @@ INSERT INTO did(kind, row) SELECT 'answer', id FROM event e WHERE kind = 'answer
     to: "50",
     sql: (db) =>
       hasColumn(db, "item", "judge") ? "" : "ALTER TABLE item ADD COLUMN judge INTEGER NOT NULL DEFAULT 0;",
+  },
+  "50": {
+    to: "51",
+    sql: (db) => `${SAID}
+${hasColumn(db, "ticket", "gate_at") ? "" : "ALTER TABLE ticket ADD COLUMN gate_at TEXT;"}
+UPDATE ticket SET gate_at = strftime('%Y-%m-%dT%H:%M:%fZ') WHERE trim(coalesce(gate, '')) NOT IN ('', '-');`,
   },
 };
 

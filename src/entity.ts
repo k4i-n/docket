@@ -113,7 +113,7 @@ const SPECS: Record<Kind, Spec> = {
     verbs: ["list", "show", "add", "set"],
     states: ["open", "yes", "no", "dropped"],
     add: { question: "text" },
-    set: { state: "text" },
+    set: { state: "text", said: "text" },
     required: ["question"],
   },
   wait: {
@@ -1001,10 +1001,19 @@ function reopenStep(ctx: Ctx, s: StepRow, did: string): void {
 
 function setGate(ctx: Ctx, d: DidRow, fields: Values): void {
   const state = text(fields, "state");
-  if (state === "yes" || state === "no")
-    fail("a gate is answered by the human on the dashboard; an agent may set dropped");
-  if (state !== "dropped") return;
+  const said = text(fields, "said");
+  const answer = state === "yes" || state === "no" ? state : null;
+  if (said !== null && answer === null) fail("said goes with state yes or no", { field: "said" });
+  if (answer !== null && said === null)
+    fail("a gate is the human's to answer: quote the words they typed", {
+      try: `docket gate set ${keyOf(ctx, d)} state ${answer} said "<their exact words>"`,
+    });
+  if (state === null || state === "open") return;
   if (openGate(ctx, d.ticket ?? "")?.id !== d.id) fail(`${keyOf(ctx, d)} is not the open gate`);
+  if (answer !== null && said !== null) {
+    commands.answerGateFromChat(ctx, d.ticket ?? "", answer, said);
+    return;
+  }
   commands.set(ctx, d.ticket ?? "", "gate", "");
 }
 
@@ -1186,11 +1195,13 @@ function add(ctx: Ctx, kind: Kind, call: EntityCall, stdin: string | null): Enti
   if (kind === "draft") return addDraft(ctx, call.parent, fields);
   const ticket = liveTicket(ctx, call.parent);
   if (kind === "log") {
-    const r = commands.log(ctx, ticket, text(fields, "text") ?? "", {
-      kind: text(fields, "kind") ?? "log",
-      source: "agent",
-      ref: text(fields, "ref"),
-      question: text(fields, "question"),
+    const r = transaction(ctx.db, () => {
+      return commands.log(ctx, ticket, text(fields, "text") ?? "", {
+        kind: text(fields, "kind") ?? "log",
+        source: "agent",
+        ref: text(fields, "ref"),
+        question: text(fields, "question"),
+      });
     });
     const e = one<EventRow>(ctx.db, "SELECT * FROM event WHERE id = ?", (r.json as { id: number }).id) as EventRow;
     return logLine(e);
