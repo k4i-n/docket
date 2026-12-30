@@ -249,3 +249,17 @@ describe("the Claude Code hook", () => {
     await hook(join(dir, "missing.jsonl"));
   });
 });
+
+test("the dashboard shows a ticket's cost, its split, an open row's cost and the Log's cost panel", async () => {
+  const page = async (path: string) => await (await fetch(`${server.url}${path}`)).text();
+  assert.doesNotMatch(await page("/t/ENG-1"), /class="cost"/);
+  assert.doesNotMatch(await page("/?panel=log"), /cost-panel/);
+  await spend("a", 1, 1e6, { item: "ENG-1#1" });
+  await spend("b", 1, 1e6, { model: "gpt-x" });
+  const ticket = await page("/t/ENG-1");
+  assert.match(ticket, /<summary class="cost-sum">≈ \$20\.00 · 1M tokens<\/summary>/);
+  assert.match(ticket, /<div class="n-cost">≈ \$20\.00 · 1M tokens<\/div>/);
+  const log = await page("/?panel=log");
+  assert.match(log, /cost-total">≈ \$20\.00 · 2M tokens</);
+  assert.match(log, /Unassigned/);
+});

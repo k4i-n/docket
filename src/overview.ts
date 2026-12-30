@@ -2,6 +2,7 @@ import type { Ctx } from "./commands.ts";
 import { all } from "./db.ts";
 import { bucketStarts } from "./horizon.ts";
 import { groupOf, rangeLines } from "./reflect.ts";
+import { tenMinuteSums } from "./usage.ts";
 import { nowIso, startOfDayIso, today } from "./util.ts";
 
 export type Kind = { key: string; label: string; tone: string };
@@ -97,6 +98,19 @@ export function throughput(ctx: Ctx, first: string, last: string): { days: Day[]
     d.open = openAt(rows, next === undefined ? now : startOfDayIso(next.day, tz));
   });
   return { days: b.rows, start: openAt(rows, startOfDayIso(first, tz)) };
+}
+
+export type CostDay = { label: string; tokens: number; cost: number };
+
+export function costDays(ctx: Ctx, first: string, last: string): CostDay[] {
+  const b = bucketed<CostDay>(first, last, (_, label) => ({ label, tokens: 0, cost: 0 }));
+  for (const r of tenMinuteSums(ctx.db, startOfDayIso(first, ctx.config.timezone))) {
+    const bucket = b.at(localDay(ctx, r.at));
+    if (bucket === undefined) continue;
+    bucket.tokens += r.tokens;
+    bucket.cost += r.cost ?? 0;
+  }
+  return b.rows;
 }
 
 export function worked(days: Day[]): boolean[] {

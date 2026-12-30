@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AwayState } from "./away.ts";
 import type { Backup, BackupState } from "./backup.ts";
-import { bar, combo, percent, ring, type Segment, stack, type TipLine } from "./charts.ts";
+import { bar, columns, combo, percent, ring, type Segment, stack, type TipLine } from "./charts.ts";
 import { asks, byOrder, type Ctx, draftHref, getDraft, letters, openTickets, recentlyDone } from "./commands.ts";
 import {
   type Config,
@@ -15,6 +15,7 @@ import {
   type SlackChannelKey,
   slackSources,
 } from "./config.ts";
+import { costRows } from "./costs.ts";
 import {
   all,
   type CommentRow,
@@ -39,15 +40,17 @@ import { span } from "./horizon.ts";
 import { type IntervalKey, intervalText, KEEP_RANGE, ladder, minutes } from "./intervals.ts";
 import { folds, itemDid, KIND_NAME, queued, replies, unplacedItems, unplacedWhy } from "./items.ts";
 import { esc, renderLine, renderMarkdown } from "./markdown.ts";
-import { cleared, firstHandled, HANDLED, throughput, worked } from "./overview.ts";
+import { type CostDay, cleared, costDays, firstHandled, HANDLED, throughput, worked } from "./overview.ts";
 import type { Phone } from "./phones.ts";
 import { pins } from "./pins.ts";
 import type { PlacementRule } from "./placement.ts";
 import { buildPlate, NEED_GROUPS, nextUp, GROUPS as PLATE_GROUPS, type PlateRow } from "./plate.ts";
+import { modelName } from "./prices.ts";
 import { neighbours } from "./reflect.ts";
 import { teamOf, workspaceOf, workspacesByTeam } from "./slackteam.ts";
 import { firstLine, isDoing, listSteps, progress } from "./steps.ts";
 import { parseTable } from "./table.ts";
+import * as usage from "./usage.ts";
 import {
   cut,
   DocketError,
@@ -863,7 +866,8 @@ function needRow(ctx: Ctx, n: Need, pinned: boolean, showVerb: boolean | "inline
   const main = `<span class="need-main"${hover}><span class="need-line">${pin}${verb}${n.title}${oneLine ? dimLabel : ""}</span>${sub}</span>`;
   const ask = n.ask === "" ? "" : `<div class="n-ask">${n.ask}</div>`;
   const body = n.body === undefined ? "" : `<div class="n-body md">${markdown(ctx, n.body)}</div>`;
-  const more = body + (n.drafts ?? "") === "" ? "" : `<div class="n-more">${body}${n.drafts ?? ""}</div>`;
+  const inside = body + (n.drafts ?? "") + rowCost(ctx, n.id?.token);
+  const more = inside === "" ? "" : `<div class="n-more">${inside}</div>`;
   const ws = n.ws === undefined ? "" : ` data-ws="${esc(n.ws)}"`;
   return `<li class="${cls}" data-key="${esc(scope + n.key)}"${href}${panel}${fold}${ws}>
 ${caret}
@@ -1770,7 +1774,7 @@ function logPanel(ctx: Ctx, asked: string | null, tab: string): string {
     events.length === 0
       ? `<p class="empty">Nothing logged ${shown === now ? "today" : `on ${esc(shown)}`}</p>`
       : `<ul class="rows events log-list" data-keep-scroll data-key="log">${events.map((e) => eventRow(ctx, e, true, MAX_LOG_LINE, tab)).join("")}</ul>`;
-  return performancePanel(ctx) + head + rows;
+  return performancePanel(ctx) + costPanel(ctx, tab) + head + rows;
 }
 
 function pickTicket(ctx: Ctx, home: Home, rows: Need[], tickets: Ticket[]): string | null {
@@ -1816,6 +1820,77 @@ function periodDays(ctx: Ctx): { first: string; last: string } {
 
 function stat(label: string, value: number): string {
   return `<span class="perf-stat"><span class="perf-stat-n">${value}</span><span class="perf-stat-l">${esc(label)}</span></span>`;
+}
+
+function figureCells(sum: usage.Sum): string {
+  return `<td class="num">${sum.cost === null ? "" : esc(usage.money(sum.cost))}</td><td class="num">${esc(usage.amount(sum.tokens))}</td>`;
+}
+
+const COST_TICKETS = 5;
+
+function costTickets(tab: string, sums: ReturnType<typeof usage.ticketSums>): string {
+  const placed = sums.filter((s) => s.ticket !== null);
+  const loose = sums.find((s) => s.ticket === null);
+  const rows = placed
+    .slice(0, COST_TICKETS)
+    .map(
+      (s) =>
+        `<tr><td class="cost-key"><a href="${esc(homeHref(tab, { ticket: s.ticket }))}">${esc(s.ticket ?? "")}</a></td><td class="cost-title">${esc(s.title ?? "")}</td>${figureCells(s)}</tr>`,
+    );
+  const rest = placed.slice(COST_TICKETS);
+  if (rest.length > 0) {
+    const costs = rest.flatMap((s) => (s.cost === null ? [] : [s.cost]));
+    const sum = {
+      tokens: rest.reduce((n, s) => n + s.tokens, 0),
+      cost: costs.length === 0 ? null : costs.reduce((n, c) => n + c, 0),
+    };
+    rows.push(`<tr><td colspan="2">${rest.length} more</td>${figureCells({ ...(rest[0] as usage.Sum), ...sum })}</tr>`);
+  }
+  if (loose !== undefined) rows.push(`<tr><td colspan="2">Unassigned</td>${figureCells(loose)}</tr>`);
+  return `<table class="cost-table">${rows.join("")}</table>`;
+}
+
+function costPanel(ctx: Ctx, tab: string): string {
+  const { first, last } = periodDays(ctx);
+  const from = startOfDayIso(first, ctx.config.timezone);
+  const total = usage.totalSum(ctx.db, from);
+  if (total === null) return "";
+  const days = costDays(ctx, first, last);
+  const chart = (value: (d: CostDay) => number, format: (n: number) => string) =>
+    columns(
+      days.map((d) => ({
+        label: d.label,
+        value: value(d),
+        tip: [
+          { tone: "", label: "Cost", value: usage.money(d.cost) },
+          { tone: "", label: "Tokens", value: usage.amount(d.tokens) },
+        ],
+      })),
+      format,
+    );
+  const tabs = `<span class="tabs" role="tablist" data-tabs="cost"><button type="button" role="tab" class="tab on" data-tab="cost" aria-selected="true">Cost</button><button type="button" role="tab" class="tab" data-tab="tokens" aria-selected="false">Tokens</button></span>`;
+  return `<section class="cost-panel"><div class="cost-head"><span class="cost-total">${esc(usage.pair(total))}</span>${tabs}</div>
+<div data-tab-panel="cost">${chart((d) => d.cost, usage.axisMoney)}</div><div data-tab-panel="tokens" hidden>${chart((d) => d.tokens, usage.amount)}</div>
+${costTickets(tab, usage.ticketSums(ctx.db, from))}</section>`;
+}
+
+function ticketCost(ctx: Ctx, id: string): string {
+  const total = usage.ticketSum(ctx.db, id);
+  if (total === null) return "";
+  const rows = costRows(ctx, id).map(
+    (r) =>
+      `<tr><td class="cost-key">${esc(r.kind)}</td><td class="cost-title">${esc(r.title)}</td>${figureCells(r)}</tr>`,
+  );
+  const models = usage
+    .modelSums(ctx.db, { ticket: id })
+    .map((m) => `<tr><td colspan="2">${esc(modelName(m.model))}</td>${figureCells(m)}</tr>`);
+  return `<dt>Cost</dt><dd><details class="cost" data-key="cost-${esc(id)}"><summary class="cost-sum">${esc(usage.pair(total))}</summary><table class="cost-table"><tbody>${rows.join("")}</tbody><tbody>${models.join("")}</tbody></table><p class="cost-types">${esc(usage.tokenTypes(total))}</p></details></dd>`;
+}
+
+function rowCost(ctx: Ctx, token: string | undefined): string {
+  const did = /^d#(\d+)$/.exec(token ?? "")?.[1];
+  const sum = did === undefined ? null : usage.itemSum(ctx.db, Number(did));
+  return sum === null ? "" : `<div class="n-cost">${esc(usage.pair(sum))}</div>`;
 }
 
 function performancePanel(ctx: Ctx): string {
@@ -2049,7 +2124,7 @@ export function ticketPane(ctx: Ctx, id: string): string {
     own.length === 0
       ? ""
       : `<ul class="rows needs-list">${own.map((n) => needRow(ctx, { ...n, ticket: null }, pinned.has(n.key))).join("")}</ul>`;
-  const listed = fields + ticketLinks(ctx, t, items);
+  const listed = fields + ticketLinks(ctx, t, items) + ticketCost(ctx, t.id);
   const state = `${listed === "" ? "" : `<dl class="state">${listed}</dl>`}${gateRows}`;
 
   const openSteps = steps.filter((s) => s.done_at === null && s.dropped_at === null).length;
