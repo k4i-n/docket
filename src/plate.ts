@@ -423,7 +423,7 @@ export function buildPlate(ctx: Ctx, options: PlateOptions = {}): Plate {
       group: "stalled",
       kind: "step",
       ticket: t.id,
-      text: `quiet since ${shortDate(since)} · ${placed(quiet.step)}`,
+      text: `${placed(quiet.step)} · quiet since ${shortDate(since)}`,
       ...about(quiet.step),
       since: quiet.since,
     });

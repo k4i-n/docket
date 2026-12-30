@@ -444,7 +444,7 @@ describe("plate", () => {
     const plateRows = buildPlate(ctx()).rows.filter((r) => r.ticket === "ENG-1");
     assert.deepEqual(
       plateRows.map((r) => `${r.group} ${r.id} ${r.text}`),
-      ["stalled d#2 quiet since 12/2 · (1/1) write the migration"],
+      ["stalled d#2 (1/1) write the migration · quiet since 12/2"],
     );
     assert.equal(buildPlate(ctx()).need, 1);
     steps.later(ctx(), "ENG-1", nthStep(db, "ENG-1", 1), "2d");

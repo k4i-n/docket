@@ -1257,7 +1257,10 @@ function plateNeed(ctx: Ctx, r: PlateRow): Need {
     key: r.key,
     rank: 0,
     since: r.since,
-    stamp: s === undefined ? [r.kind === "ticket" ? "updated" : "", r.since] : stepStamp(s),
+    stamp:
+      s === undefined || r.group === "stalled" || r.group === "due"
+        ? [r.kind === "ticket" ? "updated" : r.group === "stalled" ? "quiet since" : "", r.since]
+        : stepStamp(s),
     verb: look.verb,
     tone: look.tone,
     title: `<span class="need-title">${line(ctx, r.text)}</span>`,
