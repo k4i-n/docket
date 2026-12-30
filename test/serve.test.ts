@@ -3235,4 +3235,11 @@ describe("a light ticket page", () => {
     assert.equal((await fetch(`${server.url}/t/ENG-1/more/files?dir=../ENG-7`)).status, 404);
     assert.equal((await fetch(`${server.url}/t/ENG-1/more/files?dir=missing`)).status, 404);
   });
+
+  test("a page is compressed only for a client that takes gzip", async () => {
+    const encoding = async (accept: string) =>
+      (await fetch(server.url, { headers: { "accept-encoding": accept } })).headers.get("content-encoding");
+    assert.equal(await encoding("gzip, br"), "gzip");
+    assert.equal(await encoding("identity"), null);
+  });
 });

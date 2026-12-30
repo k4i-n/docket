@@ -5,6 +5,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { dirname, extname, join, resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+import { gzipSync } from "node:zlib";
 import { type Args, checkFields, findRoute, queryArgs, runRoute } from "./api.ts";
 import { Away, awayState, webhookCommand } from "./away.ts";
 import { type Backup, backup, backupDir, checkRestorable, listBackups, replaceDb } from "./backup.ts";
@@ -74,6 +75,7 @@ const STATIC: Record<string, { type: string; body: string }> = {
   "/app.js": { type: "text/javascript", body: readFileSync(new URL("./web/app.js", import.meta.url), "utf8") },
 };
 
+const ZIP_FROM = 1024;
 const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 const PAIR_COOKIE = "docket_pair";
 const PAIR_AGE_S = 365 * 86_400;
@@ -100,8 +102,10 @@ function send(
   body: string,
   extra: Record<string, string> = {},
 ): void {
+  const zip = body.length > ZIP_FROM && /\bgzip\b/.test(String(res.req.headers["accept-encoding"] ?? ""));
   res.writeHead(status, {
     ...extra,
+    ...(zip ? { "content-encoding": "gzip", vary: "accept-encoding" } : {}),
     "content-type": `${type}; charset=utf-8`,
     "cache-control": "no-store",
     "x-content-type-options": "nosniff",
@@ -109,7 +113,7 @@ function send(
     "content-security-policy":
       "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://avatars.githubusercontent.com https://*.slack-edge.com https://secure.gravatar.com; frame-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   });
-  res.end(body);
+  res.end(zip ? gzipSync(body) : body);
 }
 
 const RAW_TYPES: Record<string, string> = {
