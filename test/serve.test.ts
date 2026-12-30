@@ -2027,7 +2027,7 @@ describe("api v1", () => {
 describe("send later", () => {
   test("a draft due to send is a Send row under Inbox, a later one stays on its ticket page only", async () => {
     await docket(["draft", "ENG-7", "due now", "--stdin", "--send-at", "1m"], "ping product");
-    await docket(["draft", "ENG-7", "for later", "--stdin", "--send-at", "2026-12-31 12:00"], "year end");
+    await docket(["draft", "ENG-7", "for later", "--stdin", "--send-at", "2099-12-31 12:00"], "year end");
     const db = new DatabaseSync(dbFile);
     db.prepare("UPDATE draft SET send_at = ? WHERE label = 'due now'").run(new Date(Date.now() - 60_000).toISOString());
     db.close();
