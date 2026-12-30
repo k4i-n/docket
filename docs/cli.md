@@ -51,7 +51,7 @@ A value is one argument: quote text with spaces. `@path` reads the value from a 
 | note | `title`, `text` | `title`, `text` | none |
 | file | list and show only: the files in the ticket's folder | none | present, gone |
 | link | `add -` with one JSON object per line on stdin ([format](sources.md#items-from-connectors)) | `state`, `parent` (a ticket; `null` takes it off), `question` (a yes/no question only the human answers), `until` (snooze) | open, later, handled (a PR marked done that GitHub still has open; it stays open until merged or closed), done, dropped |
-| log | parent ticket, `text`, `kind`, `ref` (a url it links to the ticket too), `question` (with `kind answer`) | none | none |
+| log | parent ticket, `text`, `kind`, `ref` (a url it links to the ticket too), `question` (with `kind answer`), `step` (a step's number or `d#`: closes it in the same call, with `ref` as its evidence) | none | none |
 
 ### Items: any kind
 

@@ -251,6 +251,20 @@ describe("set", () => {
     hear(at(24.5), "s1", "third");
     assert.deepEqual(kept(), ["second", "third"]);
   });
+
+  test("a log entry can close the step it finishes, or neither is written", () => {
+    const ctx = setup();
+    ticketWithSteps(ctx);
+    call(ctx, "log", "add", {
+      parent: "ENG-1",
+      fields: { text: "migration is in", step: "2", ref: "https://x.dev/1" },
+    });
+    const step = call(ctx, "step", "show", { key: "ENG-1#2" });
+    assert.deepEqual([step.state, step.evidence], ["done", "https://x.dev/1"]);
+    refused(() => call(ctx, "log", "add", { parent: "ENG-1", fields: { text: "lost entry", step: "99" } }));
+    const log = call(ctx, "log", "list", { parent: "ENG-1" }).lines as Data[];
+    assert.ok(!log.some((e) => String(e.text).includes("lost entry")));
+  });
 });
 
 describe("add", () => {

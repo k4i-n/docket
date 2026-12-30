@@ -75,7 +75,7 @@ fields  ticket  add id title [state]; set state id title summary owner repo work
         note    add title text; set title text
         file    list and show only
         link    add - (JSON lines on stdin); set state parent question until; states open later done dropped
-        log     list <ticket> | list date <day> | list --since 7d [kind <kind>]; add <ticket> text [kind ref question]
+        log     list <ticket> | list date <day> | list --since 7d [kind <kind>]; add <ticket> text [kind ref question step <n>]
 
 setup   config show [key] | config set <key> <json>
         config source list | add slack <workspace> | add script <name> every <5m> -- <program> [args]

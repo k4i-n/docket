@@ -171,7 +171,7 @@ const SPECS: Record<Kind, Spec> = {
   log: {
     verbs: ["list", "add"],
     states: null,
-    add: { text: "text", kind: "text", ref: "text", question: "text" },
+    add: { text: "text", kind: "text", ref: "text", question: "text", step: "number" },
     set: {},
     required: ["text"],
   },
@@ -991,6 +991,12 @@ function setStep(ctx: Ctx, d: DidRow, fields: Values): void {
   if (state === "started") steps.start(ctx, s.ticket_id, n);
 }
 
+function finishStep(ctx: Ctx, ticket: string, given: string, evidence: string | null): void {
+  const d = resolveKey(ctx, isDid(given) ? given : `${ticket}#${given}`, "step");
+  if (d.kind !== "step" || d.ticket !== ticket) fail(`no step ${given} on ${ticket}`, { field: "step" });
+  steps.done(ctx, ticket, didText(d.id), evidence);
+}
+
 function reopenStep(ctx: Ctx, s: StepRow, did: string): void {
   for (let i = 0; i < 2; i++) {
     const now = one<StepRow>(ctx.db, "SELECT * FROM step WHERE id = ?", s.id) as StepRow;
@@ -1196,6 +1202,8 @@ function add(ctx: Ctx, kind: Kind, call: EntityCall, stdin: string | null): Enti
   const ticket = liveTicket(ctx, call.parent);
   if (kind === "log") {
     const r = transaction(ctx.db, () => {
+      const step = text(fields, "step");
+      if (step !== null) finishStep(ctx, ticket, step, text(fields, "ref"));
       return commands.log(ctx, ticket, text(fields, "text") ?? "", {
         kind: text(fields, "kind") ?? "log",
         source: "agent",
