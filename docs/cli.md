@@ -58,7 +58,7 @@ A value is one argument: quote text with spaces. `@path` reads the value from a 
 | Command | Does |
 |---|---|
 | `docket item show <key>` | any entity by any key |
-| `docket item find "<words>" [<ticket>] [-n 10]` | an exact key first, then entities and log lines whose text holds the words, one line each with the matching text |
+| `docket item find "<words>" [<ticket>] [-n 10]` | an exact key first, then entities and log lines that hold every word, in any order (`"in quotes"` keeps a phrase): title matches first, then the rest, each newest first within its kind, one line each with the matching text |
 | `docket item list [--new \| --open \| --all] [--as <session>]` | the plate: everything open, by group |
 | `docket item list --sync [--full]` | what a sync judges: open tickets, unsent drafts, open waits, the user's sent messages to judge, and the Unplaced items. Drafts sent with wording pending are listed when there is a sent message to judge, and counted otherwise; `--full` always lists them |
 

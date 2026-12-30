@@ -1388,16 +1388,38 @@ export function itemFind(ctx: Ctx, words: string, ticket: string | null, n: numb
   return { text: full ? yaml(data) : findText(data), json: data };
 }
 
+const FIND_IN: { kind: DidKind; table: string; columns: string[]; title: string; body: string }[] = [
+  { kind: "ticket", table: "ticket", columns: ["id", "title", "status"], title: "title", body: "title" },
+  { kind: "step", table: "step", columns: ["title", "description"], title: "title", body: "title" },
+  { kind: "draft", table: "draft", columns: ["label", "body", "sent_text"], title: "label", body: "body" },
+  { kind: "note", table: "note", columns: ["title", "body"], title: "title", body: "body" },
+  { kind: "wait", table: "wait", columns: ["who", "url"], title: "who", body: "who" },
+  { kind: "file", table: "file", columns: ["path", "body"], title: "path", body: "body" },
+  { kind: "item", table: "item", columns: ["title", "ref", "url", "body"], title: "title", body: "title" },
+];
+const FIND_LOGS = 50;
+
+export function findTerms(q: string): string[] {
+  return [...q.matchAll(/"([^"]+)"|(\S+)/g)].map((m) => (m[1] ?? m[2] ?? "").trim()).filter((t) => t !== "");
+}
+
+function hasTerms(columns: string[], count: number): string {
+  return Array.from(
+    { length: count },
+    (_, i) => `(${columns.map((c) => `${c} LIKE ?${i + 1} ESCAPE '\\'`).join(" OR ")})`,
+  ).join(" AND ");
+}
+
 function findHits(ctx: Ctx, q: string, ticket: string | null): Entity[] {
   reindex(ctx.db, ctx.files);
-  const like = `%${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+  const terms = findTerms(q);
+  const likes = terms.map((t) => `%${t.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`);
   const inTicket = (id: string | null) => ticket === null || id === ticket;
-  const out: Entity[] = [];
   const seen = new Set<number>();
-  const push = (d: DidRow | undefined, match: string | null) => {
-    if (d === undefined || d.gone_at !== null || seen.has(d.id)) return;
+  const entry = (d: DidRow | undefined, match: string | null): Entity[] => {
+    if (d === undefined || d.gone_at !== null || seen.has(d.id)) return [];
     seen.add(d.id);
-    out.push({ ...summary(rowEntity(ctx, d, false)), match });
+    return [{ ...summary(rowEntity(ctx, d, false)), match }];
   };
   const exact = (() => {
     try {
@@ -1406,57 +1428,41 @@ function findHits(ctx: Ctx, q: string, ticket: string | null): Entity[] {
       return undefined;
     }
   })();
-  if (exact !== undefined && inTicket(exact.kind === "ticket" ? exact.ticket : exact.ticket)) push(exact, "key");
-  const byLike = (sql: string, kind: DidKind, column: (r: Record<string, unknown>) => string) => {
-    for (const r of all<Record<string, unknown> & { id: number; ticket_id: string | null }>(ctx.db, sql, like)) {
-      if (!inTicket(r.ticket_id)) continue;
-      push(didRowFor(ctx, kind, r), column(r));
-    }
+  const first = exact !== undefined && inTicket(exact.ticket) ? entry(exact, "key") : [];
+  const titled: Entity[] = [];
+  const rest: Entity[] = [];
+  const add = (d: DidRow | undefined, title: string, match: string) => {
+    const lower = title.toLowerCase();
+    (terms.every((t) => lower.includes(t.toLowerCase())) ? titled : rest).push(...entry(d, match));
   };
-  byLike(
-    "SELECT id, title, status FROM ticket WHERE id LIKE ?1 ESCAPE '\\' OR title LIKE ?1 ESCAPE '\\' OR status LIKE ?1 ESCAPE '\\'",
-    "ticket",
-    (r) => String(r.title ?? ""),
-  );
-  byLike(
-    "SELECT id, ticket_id, title, description FROM step WHERE title LIKE ?1 ESCAPE '\\' OR description LIKE ?1 ESCAPE '\\'",
-    "step",
-    (r) => String(r.title),
-  );
-  byLike(
-    "SELECT id, ticket_id, label, body, sent_text FROM draft WHERE label LIKE ?1 ESCAPE '\\' OR body LIKE ?1 ESCAPE '\\' OR sent_text LIKE ?1 ESCAPE '\\'",
-    "draft",
-    (r) => snippet(String(r.body ?? r.label), q),
-  );
-  byLike(
-    "SELECT id, ticket_id, title, body FROM note WHERE title LIKE ?1 ESCAPE '\\' OR body LIKE ?1 ESCAPE '\\'",
-    "note",
-    (r) => snippet(String(r.body ?? r.title), q),
-  );
-  byLike(
-    "SELECT id, ticket_id, who, url FROM wait WHERE who LIKE ?1 ESCAPE '\\' OR url LIKE ?1 ESCAPE '\\'",
-    "wait",
-    (r) => String(r.who),
-  );
-  byLike(
-    "SELECT id, ticket_id, path, body FROM file WHERE path LIKE ?1 ESCAPE '\\' OR body LIKE ?1 ESCAPE '\\'",
-    "file",
-    (r) => snippet(String(r.body === "" ? r.path : r.body), q),
-  );
-  byLike(
-    "SELECT id, ticket_id, title, ref, url, body FROM item WHERE title LIKE ?1 ESCAPE '\\' OR ref LIKE ?1 ESCAPE '\\' OR url LIKE ?1 ESCAPE '\\' OR body LIKE ?1 ESCAPE '\\'",
-    "item",
-    (r) => String(r.title ?? r.ref),
-  );
-  for (const g of all<DidRow>(ctx.db, "SELECT * FROM did WHERE kind = 'gate' AND label LIKE ?1 ESCAPE '\\'", like))
-    if (inTicket(g.ticket)) push(g, g.label);
-  for (const e of all<EventRow>(
+  for (const f of FIND_IN) {
+    const parent = f.kind === "ticket" ? "id AS ticket_id" : "ticket_id";
+    const rows = all<Record<string, unknown> & { id: number | string; ticket_id: string | null }>(
+      ctx.db,
+      `SELECT *, ${parent} FROM ${f.table} WHERE ${hasTerms(f.columns, terms.length)} ORDER BY rowid DESC`,
+      ...likes,
+    );
+    for (const r of rows) {
+      if (!inTicket(r.ticket_id)) continue;
+      const title = String(r[f.title] ?? r.ref ?? "");
+      const body = String(r[f.body] ?? "");
+      add(didRowFor(ctx, f.kind, r), title, f.body === f.title ? title : snippet(body === "" ? title : body, terms));
+    }
+  }
+  for (const g of all<DidRow>(
     ctx.db,
-    "SELECT * FROM event WHERE text LIKE ?1 ESCAPE '\\' ORDER BY id DESC LIMIT 50",
-    like,
+    `SELECT * FROM did WHERE kind = 'gate' AND ${hasTerms(["label"], terms.length)} ORDER BY id DESC`,
+    ...likes,
   ))
-    if (inTicket(e.ticket_id)) out.push({ kind: "log", ticket: e.ticket_id, at: e.ts, match: snippet(e.text, q) });
-  return out;
+    if (inTicket(g.ticket)) add(g, g.label ?? "", g.label ?? "");
+  const logs = all<EventRow>(
+    ctx.db,
+    `SELECT * FROM event WHERE ${hasTerms(["text"], terms.length)} ORDER BY id DESC LIMIT ${FIND_LOGS}`,
+    ...likes,
+  )
+    .filter((e) => inTicket(e.ticket_id))
+    .map((e): Entity => ({ kind: "log", ticket: e.ticket_id, at: e.ts, match: snippet(e.text, terms) }));
+  return [...first, ...titled, ...rest, ...logs];
 }
 
 function didRowFor(ctx: Ctx, kind: DidKind, r: { id: number | string }): DidRow | undefined {
@@ -1464,10 +1470,13 @@ function didRowFor(ctx: Ctx, kind: DidKind, r: { id: number | string }): DidRow 
   return one<DidRow>(ctx.db, "SELECT * FROM did WHERE kind = ? AND row = ? AND gone_at IS NULL", kind, Number(r.id));
 }
 
-function snippet(text: string, q: string): string {
+function snippet(text: string, terms: string[]): string {
   const flat = text.replace(/\s+/g, " ");
-  const i = flat.toLowerCase().indexOf(q.toLowerCase());
-  if (i === -1) return flat.slice(0, 120);
-  const start = Math.max(0, i - 50);
-  return `${start > 0 ? "…" : ""}${flat.slice(start, i + q.length + 70)}${i + q.length + 70 < flat.length ? "…" : ""}`;
+  const lower = flat.toLowerCase();
+  const found = terms.map((t) => ({ at: lower.indexOf(t.toLowerCase()), length: t.length })).filter((f) => f.at !== -1);
+  const f = found.sort((a, b) => a.at - b.at)[0];
+  if (f === undefined) return flat.slice(0, 120);
+  const start = Math.max(0, f.at - 50);
+  const end = f.at + f.length + 70;
+  return `${start > 0 ? "…" : ""}${flat.slice(start, end)}${end < flat.length ? "…" : ""}`;
 }

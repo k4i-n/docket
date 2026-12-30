@@ -485,6 +485,19 @@ describe("item", () => {
     assert.equal(((entity.itemFind(ctx, "migration", "ENG-1", 10).json as Data).items as Data[]).length, 1);
   });
 
+  test("find takes the words in any order, a quoted phrase as written, and puts title matches first", () => {
+    const ctx = setup();
+    ticketWithSteps(ctx);
+    call(ctx, "note", "add", { parent: "ENG-1", fields: { title: "design", text: "the operator list for rules" } });
+    call(ctx, "note", "add", { parent: "ENG-1", fields: { title: "rules operator", text: "short" } });
+    const titles = (q: string) =>
+      ((entity.itemFind(ctx, q, null, 10).json as Data).items as Data[]).map((i) => i.title);
+    assert.deepEqual(titles("rules operator"), ["rules operator", "design"]);
+    assert.deepEqual(titles("operator rules"), ["rules operator", "design"]);
+    assert.deepEqual(titles('"operator list"'), ["design"]);
+    assert.deepEqual(titles("operator nowhere"), []);
+  });
+
   test("list is the plate, one summary per row", () => {
     const ctx = setup();
     ticketWithSteps(ctx);
