@@ -4,7 +4,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { type GroupRule, groupRules } from "./groups.ts";
 import { HORIZONS } from "./horizon.ts";
 import { intervalError, isInterval, KEEP_RANGE } from "./intervals.ts";
-import { type RecurringRule, recurringRules } from "./recurring.ts";
+import { type PlacementRule, placementRules } from "./placement.ts";
 import { DocketError, nowIso } from "./util.ts";
 
 export type Config = {
@@ -14,7 +14,7 @@ export type Config = {
   taskDirs: string[];
   openDirs: string[];
   ticketGroups: GroupRule[];
-  recurring: RecurringRule[];
+  placement: PlacementRule[];
   limits: Record<string, number>;
   trackerHosts: string[];
   syncCommand: string[];
@@ -165,7 +165,7 @@ export const DEFAULTS: Config = {
   taskDirs: ["inprogress", "todo", "triage", "backlog", "done"],
   openDirs: ["inprogress", "todo", "triage", "backlog", "unfiled"],
   ticketGroups: [],
-  recurring: [],
+  placement: [],
   limits: { status: 240, repo: 240, gate: 240, owner: 120 },
   trackerHosts: ["linear.app"],
   syncCommand: [
@@ -377,8 +377,8 @@ export function setConfig(db: DatabaseSync, key: string, raw: string, now: Date)
   }
   if (isChannelKey(key)) value = channelList(key, value);
   if (key === "ticketGroups") value = groupRules(value);
-  if (key === "recurring") value = recurringRules(value);
-  const parsed = isChannelKey(key) || key === "ticketGroups" || key === "recurring";
+  if (key === "placement") value = placementRules(value);
+  const parsed = isChannelKey(key) || key === "ticketGroups" || key === "placement";
   const error = parsed ? undefined : (shapeError(key, DEFAULTS[key], value) ?? semanticError(key, value));
   if (error) throw new DocketError(error);
   db.prepare(

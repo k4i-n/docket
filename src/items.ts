@@ -14,7 +14,7 @@ import {
 } from "./db.ts";
 import { didText, findDid, isDid, rowDid } from "./did.ts";
 import { span } from "./horizon.ts";
-import { recurringTicket } from "./recurring.ts";
+import { placedOn } from "./placement.ts";
 import { SOURCE_NAME } from "./sources.ts";
 import { cut, DocketError, githubName, githubRef, laterTime, linkKind, linkSource, nowIso, nowTs } from "./util.ts";
 
@@ -213,7 +213,7 @@ function byThread(ctx: Ctx, url: string | null): string | null {
 }
 
 function byRule(ctx: Ctx, i: Pick<ItemInput, "source" | "kind" | "title" | "author">): string | null {
-  const id = recurringTicket(ctx.config.recurring, i);
+  const id = placedOn(ctx.config.placement, i);
   if (id === null) return null;
   return one<{ id: string }>(ctx.db, "SELECT id FROM ticket WHERE id = ? COLLATE NOCASE", id)?.id ?? null;
 }

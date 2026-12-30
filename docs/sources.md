@@ -70,7 +70,7 @@ docket config source run pagerduty
 docket config source remove pagerduty
 ```
 
-docket runs the program and its arguments with no shell, a 2 minute timeout and `DOCKET_SINCE` set to the start of its last good run, and reads one item JSON object per line from stdout (`source` defaults to the script's name). A non-zero exit or a bad line writes nothing and is the source error (with the last stderr line). Any source's error is also one alert row, `source <name> failing: <error>` (ref `docket:source/<name>`), on the ticket whose id the source's command names, else Unplaced; a later error updates or reopens that row and the next clean run closes it. Only the terminal sets the command docket runs: the API and the dashboard cannot. Settings → Sources turns a script source on or off, changes its interval, fetches it now or removes it (`docket config source set <name> [on true|false] [every 5m]` from the terminal), and its Add row shows the `docket config source add script` command to run in a terminal. To keep a script source's items on one ticket, mark the ticket `recurring` and add a `recurring` rule with the source's name (`[{"ticket":"OPS-1","source":"pagerduty"}]`). `examples/sources/` has PagerDuty, incident.io and Cloudflare scripts to copy; each calls through sealcall when a route with its name exists, else reads its own Keychain item, so docket never sees their keys (written from the vendors' API docs, not run against live accounts). The `docket-source` skill writes one for a named service.
+docket runs the program and its arguments with no shell, a 2 minute timeout and `DOCKET_SINCE` set to the start of its last good run, and reads one item JSON object per line from stdout (`source` defaults to the script's name). A non-zero exit or a bad line writes nothing and is the source error (with the last stderr line). Any source's error is also one alert row, `source <name> failing: <error>` (ref `docket:source/<name>`), on the ticket whose id the source's command names, else Unplaced; a later error updates or reopens that row and the next clean run closes it. Only the terminal sets the command docket runs: the API and the dashboard cannot. Settings → Sources turns a script source on or off, changes its interval, fetches it now or removes it (`docket config source set <name> [on true|false] [every 5m]` from the terminal), and its Add row shows the `docket config source add script` command to run in a terminal. To keep a script source's items on one ticket, add a `placement` rule with the source's name (`[{"ticket":"OPS-1","source":"pagerduty"}]`). `examples/sources/` has PagerDuty, incident.io and Cloudflare scripts to copy; each calls through sealcall when a route with its name exists, else reads its own Keychain item, so docket never sees their keys (written from the vendors' API docs, not run against live accounts). The `docket-source` skill writes one for a named service.
 
 ## Items from connectors
 
@@ -103,7 +103,7 @@ The batch is checked whole before anything is written. An unchanged item changes
 Docket's core doesn't depend on any one tool. Tickets, steps, drafts, waits and notes live in your local database, and sources only feed **items** into it. A different setup changes which sources you have, not how you work. There are three ways in:
 
 1. **Built-in source:** GitHub (review requests and your PRs), Linear and Slack. These carry docket-specific logic, such as closing a review request once it's gone and writing tracker state onto tickets.
-2. **Script source:** your script prints item lines on a timer. It can be on/off and have an interval, in Settings; a `recurring` rule with its name puts its items on one ticket. Docket only stores what the script prints.
+2. **Script source:** your script prints item lines on a timer. It can be on/off and have an interval, in Settings; a `placement` rule with its name puts its items on one ticket. Docket only stores what the script prints.
 3. **Agent path:** Claude reads through a connector and writes items with `item_put`, only while a session runs.
 
 One gap applies to every non-Linear tracker: **tracker sync is Linear-only.** Only the Linear built-in writes the tracker's state, priority and assignee onto the matching docket ticket; that's what the board and the `[TRACKER: ...]` warning read. A script source can only print items, so with another tracker the ticket's own fields are the only state docket has.
@@ -118,7 +118,7 @@ One gap applies to every non-Linear tracker: **tracker sync is Linear-only.** On
 
 **Monitoring stack**
 
-All of these become script sources that print `kind: "alert"` and land in Alerts, or on a recurring ticket by a `recurring` rule.
+All of these become script sources that print `kind: "alert"` and land in Alerts, or on one ticket by a `placement` rule.
 
 | Tool | Feed | Note |
 |---|---|---|

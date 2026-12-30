@@ -42,8 +42,8 @@ import { esc, renderLine, renderMarkdown } from "./markdown.ts";
 import { cleared, firstHandled, HANDLED, throughput, worked } from "./overview.ts";
 import type { Phone } from "./phones.ts";
 import { pins } from "./pins.ts";
+import type { PlacementRule } from "./placement.ts";
 import { buildPlate, NEED_GROUPS, nextUp, GROUPS as PLATE_GROUPS, type PlateRow } from "./plate.ts";
-import type { RecurringRule } from "./recurring.ts";
 import { neighbours } from "./reflect.ts";
 import { teamOf, workspaceOf, workspacesByTeam } from "./slackteam.ts";
 import { firstLine, isDoing, listSteps, progress } from "./steps.ts";
@@ -128,6 +128,7 @@ type Need = {
 const NO_TEXT = "(no text)";
 const MAX_TIMELINE = 200;
 const LOG_SHOWN = 50;
+const HANDLED_FLAT = 50;
 export const MORE_PARTS = ["handled", "files", "log"] as const;
 export type MorePart = (typeof MORE_PARTS)[number];
 const MAX_PR_CHIPS = 3;
@@ -939,30 +940,7 @@ function needPill(list: Need[]): string {
   return `<span class="pill tone-red need-pill" title="${esc(kinds)}">${list.length} need${list.length === 1 ? "s" : ""} you</span>`;
 }
 
-function recurringMeta(ctx: Ctx, t: Ticket, items: ItemRow[]): string {
-  const what = listSteps(ctx.db, t.id).find((s) => s.done_at === null)?.title ?? "";
-  const last = one<{ at: string | null }>(
-    ctx.db,
-    "SELECT max(first_seen) AS at FROM item WHERE ticket_id = ?",
-    t.id,
-  )?.at;
-  const chips = [
-    items.length > 0 ? `<span class="chip tone-blue">${items.length} open</span>` : "",
-    last ? `<span class="chip tone-grey" title="${esc(when(ctx, last))}">last ${esc(ago(ctx, last))}</span>` : "",
-  ].join("");
-  return `<div class="t-meta"><span class="t-next">${line(ctx, what || "–", 160)}</span><span class="chips">${chips}</span></div>`;
-}
-
 function ticketRow(ctx: Ctx, t: Ticket, done = false, needing: Need[] = [], place?: number): string {
-  if (t.recurring === 1 && !done) {
-    const open = all<ItemRow>(ctx.db, "SELECT * FROM item WHERE ticket_id = ? AND closed_at IS NULL", t.id).filter(
-      (i) => !itemFinished(i),
-    );
-    return `<li class="ticket recurring" data-key="r-${esc(t.id)}" data-id="${esc(t.id)}" data-href="/t/${encodeURIComponent(t.id)}" data-open="${esc(homeHref("recurring", { ticket: t.id }))}">
-<div class="t-top">${priorityMark(t.tracker_priority)}${ticketLink(t.id)}<span class="t-title">${line(ctx, t.title ?? "")}</span>${needPill(needing)}</div>
-${recurringMeta(ctx, t, open)}
-</li>`;
-  }
   const p = progress(ctx.db, t.id);
   const items = all<ItemRow>(ctx.db, "SELECT * FROM item WHERE ticket_id = ? AND closed_at IS NULL ORDER BY id", t.id);
   const waiting =
@@ -1665,7 +1643,6 @@ export type Home = {
 const HOME_TABS = [
   { name: "inbox", label: "Inbox" },
   { name: "tickets", label: "Tickets" },
-  { name: "recurring", label: "Recurring" },
   { name: "prs", label: "PRs" },
   { name: "unplaced", label: "Unplaced" },
 ] as const;
@@ -1771,15 +1748,6 @@ function prsTab(ctx: Ctx, rows: Need[]): string {
   }).join("");
 }
 
-function recurringTab(ctx: Ctx, tickets: Ticket[], needing: Map<string, Need[]>): string {
-  if (tickets.length === 0) return `<p class="empty">No recurring tickets</p>`;
-  const row = (t: Ticket) => ticketRow(ctx, t, false, needing.get(t.id) ?? []);
-  if (!isGrouped(ctx.config.ticketGroups, tickets))
-    return `<ul class="rows ticket-list">${tickets.map(row).join("")}</ul>`;
-  const groups = groupTickets(ctx.config.ticketGroups, tickets).map((g) => ticketGroup(g, row, needing));
-  return `<div class="ticket-groups">${groups.join("")}</div>`;
-}
-
 function logPanel(ctx: Ctx, asked: string | null, tab: string): string {
   const now = today(ctx.now, ctx.config.timezone);
   const shown = asked !== null && isDate(asked) && asked < now ? asked : now;
@@ -1802,7 +1770,7 @@ function pickTicket(ctx: Ctx, home: Home, rows: Need[], tickets: Ticket[]): stri
     return home.ticket;
   const first = rows.find((n) => n.ticket !== null)?.ticket;
   if (first !== undefined && first !== null) return first;
-  return tickets.find((t) => t.dir === ctx.config.openDirs[0] && t.recurring === 0)?.id ?? tickets[0]?.id ?? null;
+  return tickets.find((t) => t.dir === ctx.config.openDirs[0])?.id ?? tickets[0]?.id ?? null;
 }
 
 function tabNav(
@@ -1885,27 +1853,21 @@ export function indexBody(ctx: Ctx, live: Live, home: Home, settings: () => stri
   const failures = syncFailures(ctx, live);
   const rows = [...failures.map((f) => ({ ...f, group: "failed" })), ...attention(ctx, list)];
   const needing = needCounts(list);
-  const recurring = tickets.filter((t) => t.recurring === 1);
   const prs = prRows(ctx);
   const unplaced = unplacedItems(ctx);
   const tab = HOME_TABS.some((t) => t.name === home.tab) ? home.tab : "inbox";
   const item = home.item === null ? null : (one<ItemRow>(ctx.db, "SELECT * FROM item WHERE id = ?", home.item) ?? null);
   const ticket = item === null ? pickTicket(ctx, home, rows, tickets) : null;
-  const ticketGroups = ticketTabs(
-    ctx,
-    tickets.filter((t) => t.recurring === 0),
-  );
+  const ticketGroups = ticketTabs(ctx, tickets);
   const body: Record<string, () => string> = {
     inbox: () => inboxTab(ctx, rows, failures.length),
     tickets: () => ticketsSection(ctx, ticketGroups, needing),
-    recurring: () => recurringTab(ctx, recurring, needing),
     prs: () => prsTab(ctx, prs),
     unplaced: () => unplacedTab(ctx, unplaced),
   };
   const counts = {
     inbox: rows.length,
-    tickets: tickets.length - recurring.length,
-    recurring: recurring.length,
+    tickets: tickets.length,
     prs: prs.length,
     unplaced: unplaced.length,
   };
@@ -1949,7 +1911,7 @@ function ticketLinks(ctx: Ctx, t: Ticket, items: ItemRow[]): string {
   return parts.length === 0 ? "" : `<dt>Links</dt><dd class="links">${parts.join("")}</dd>`;
 }
 
-function ruleText(r: RecurringRule): string {
+function ruleText(r: PlacementRule): string {
   return [r.source, r.kind, r.channel === undefined ? undefined : `#${r.channel}`, r.author]
     .filter((p) => p !== undefined)
     .join(" · ");
@@ -2028,13 +1990,12 @@ export function ticketMore(ctx: Ctx, id: string, part: MorePart, dir: string): s
   }
   const { items, waits, loose } = ticketWork(ctx, t.id);
   const rows = handledRows(items, waits, loose).map((h) => ({ at: h.at, html: handledRow(ctx, h) }));
-  const list = t.recurring === 1 ? handledByDay(ctx, rows) : rows.map((r) => r.html).join("");
+  const list = rows.length > HANDLED_FLAT ? handledByDay(ctx, rows) : rows.map((r) => r.html).join("");
   return `<ul class="rows needs-list">${list}</ul>`;
 }
 
 export function ticketPane(ctx: Ctx, id: string): string {
   const t = getTicket(ctx.db, id);
-  const recurring = t.recurring === 1;
   const steps = listSteps(ctx.db, id, true);
   const { items, waits, loose } = ticketWork(ctx, id);
   const events = timeline(ctx, id);
@@ -2067,12 +2028,10 @@ export function ticketPane(ctx: Ctx, id: string): string {
     }),
     menuItem("trash", "Delete", { act: "ticket-delete", ticket: t.id, confirm: `Delete ${t.id}?`, go: "/" }),
   ]);
-  const dir = recurring
-    ? pill("Recurring", "violet")
-    : pill(DIR_LABEL[t.dir ?? ""] ?? t.dir ?? "", DIR_TONE[t.dir ?? ""] ?? "grey");
+  const dir = pill(DIR_LABEL[t.dir ?? ""] ?? t.dir ?? "", DIR_TONE[t.dir ?? ""] ?? "grey");
   const head = `<div class="page-head">${priorityMark(t.tracker_priority)}<span class="tid">${esc(t.id)}</span><h1>${line(ctx, t.title ?? "")}</h1>${dir}${trackerPill(t)}${ticketMenu}</div>`;
-  const rules = ctx.config.recurring.filter((r) => r.ticket === t.id).map(ruleText);
-  const fields = `${field(ctx, "Status", t.status)}${asks(t.gate) ? field(ctx, "Approve?", t.gate, "amber") : field(ctx, "Rule", t.gate)}${recurring && rules.length > 0 ? field(ctx, "Places", rules.join("; ")) : ""}${field(ctx, "Repo", [t.repo, t.branch].filter(Boolean).join(" · "))}${field(ctx, "Owner", t.owner)}`;
+  const rules = ctx.config.placement.filter((r) => r.ticket === t.id).map(ruleText);
+  const fields = `${field(ctx, "Status", t.status)}${asks(t.gate) ? field(ctx, "Approve?", t.gate, "amber") : field(ctx, "Rule", t.gate)}${rules.length > 0 ? field(ctx, "Places", rules.join("; ")) : ""}${field(ctx, "Repo", [t.repo, t.branch].filter(Boolean).join(" · "))}${field(ctx, "Owner", t.owner)}`;
   const own = needs(ctx, [t]).filter(
     (n) => n.ticket === t.id && needsYou(n) && !n.key.startsWith("wait-") && !n.key.startsWith("item-"),
   );
@@ -2091,7 +2050,7 @@ export function ticketPane(ctx: Ctx, id: string): string {
           .map((s) => stepRow(ctx, t.id, s))
           .join("")}${openRows(openSteps)}</ol>`;
   const stepsBlock =
-    recurring && steps.length === 0
+    rules.length > 0 && steps.length === 0
       ? ""
       : section("Steps", null, stepList, "steps-sec", openTabs("steps", openSteps, steps.length));
 
