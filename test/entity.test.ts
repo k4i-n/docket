@@ -234,9 +234,21 @@ describe("set", () => {
     assert.match(String(refused(() => answer(at(3), "dropped", "ship it")).error), /said goes with/);
     assert.equal(answer(at(3), "yes", "good. ship it").state, "yes");
     const log = call(ctx, "log", "list", { parent: "ENG-1" }).lines as Data[];
-    assert.ok(log.some((e) => e.text === 'gate answered yes from chat: "Good. Ship it now, I\u2019m sure"'));
+    assert.ok(log.some((e) => e.text === 'gate answered yes from chat: "good. ship it"'));
 
     const again = call(at(4), "gate", "add", { parent: "ENG-1", fields: { question: "Announce it?" } });
+    for (const [typed, said] of [
+      ["/Users/x/plan.md looks good, yes", "/Users/x/plan.md looks good, yes"],
+      ["ok 👍", "ok"],
+      ["- **yes**", "yes"],
+      ["yes, ship it\nto production", "yes, ship it to production"],
+    ] as const) {
+      const c = setup();
+      ticketWithSteps(c);
+      const q = call(c, "gate", "add", { parent: "ENG-1", fields: { question: "Ship it?" } });
+      hear(c, "s1", typed);
+      assert.equal(call(c, "gate", "set", { key: String(q.key), fields: { state: "yes", said } }).state, "yes", typed);
+    }
     hear(at(5), "s1", "いいえ、まだです。明日また聞いて");
     assert.equal(
       call(at(6), "gate", "set", { key: String(again.key), fields: { state: "no", said: "いいえ、まだです" } }).state,

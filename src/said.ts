@@ -5,24 +5,28 @@ import { DocketError, nowIso } from "./util.ts";
 
 const KEEP_MS = 24 * 3_600_000;
 const MAX_MESSAGE = 20_000;
-const NOT_TYPED = /^\s*(?:\/|<(?:task-notification|command-name|command-message|local-command))/;
+const NOT_TYPED = /^\s*(?:\/[\w:-]+(?:\s|$)|<(?:task-notification|command-name|command-message|local-command))/;
 
 function flat(text: string): string {
   return text.normalize("NFKC").toLowerCase().replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, " ").trim();
 }
 
+function bare(text: string): string {
+  return flat(text)
+    .replace(/^\d+[.)]\s+/, "")
+    .replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+}
+
 function sentences(text: string): string[] {
   return text
     .split(/\n|(?<=[.!?])\s+|(?<=[。！？])/)
-    .map((part) =>
-      flat(part)
-        .replace(/^(?:[-*•]|\d+[.)])\s+/, "")
-        .replace(/[\s.,!?。、]+$/, ""),
-    )
+    .map(bare)
     .filter((part) => part !== "");
 }
 
-function holds(message: string, words: string[]): boolean {
+function holds(message: string, said: string): boolean {
+  if (bare(message) === bare(said)) return true;
+  const words = sentences(said);
   const parts = sentences(message);
   return parts.some((_, at) => words.every((w, i) => parts[at + i] === w));
 }
@@ -39,9 +43,8 @@ export function hear(ctx: Ctx, session: string, text: string): void {
     .run(session, nowIso(ctx.now), text.slice(0, MAX_MESSAGE));
 }
 
-export function checkSaid(ctx: Ctx, words: string, since: string | null, session: string | null): string {
-  const wanted = sentences(words);
-  if (wanted.length === 0) throw new DocketError("said is empty: quote the human's own words");
+export function checkSaid(ctx: Ctx, words: string, since: string | null, session: string | null): void {
+  if (bare(words) === "") throw new DocketError("said is empty: quote the human's own words");
   forget(ctx.db, ctx.now);
   const messages = all<{ text: string }>(
     ctx.db,
@@ -49,8 +52,7 @@ export function checkSaid(ctx: Ctx, words: string, since: string | null, session
     since ?? "",
     session,
   );
-  const message = messages.find((m) => holds(m.text, wanted));
-  if (message !== undefined) return message.text;
+  if (messages.some((m) => holds(m.text, words))) return;
   throw new DocketError(
     "no message typed in this session since the gate opened has that sentence: quote a whole sentence the human typed, or leave the gate to them on the dashboard",
   );

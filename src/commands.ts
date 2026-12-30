@@ -36,7 +36,6 @@ export type Ctx = { db: DatabaseSync; config: Config; now: Date; files: string }
 export type Result = { text: string; json: unknown; exitCode?: number };
 
 const EVENT_KINDS = ["log", "reading", "decision", "answer", "tracker", "pr", "slack", "sync", "step", "import"];
-const MAX_SAID = 300;
 const EVENT_SOURCES = ["agent", "human", "sync", "import"];
 const NOTE_KINDS = ["ticket_body", "detail", "state_notes", "other"];
 const PRIORITY_RANK: Record<string, number> = { urgent: 0, high: 1, medium: 2, low: 3 };
@@ -732,10 +731,14 @@ export function answerGate(ctx: Ctx, id: string, answer: string, asked: string |
 
 export function answerGateFromChat(ctx: Ctx, id: string, answer: string, said: string, session: string | null): void {
   const since = one<{ gate_at: string | null }>(ctx.db, "SELECT gate_at FROM ticket WHERE id = ?", id)?.gate_at ?? null;
-  const message = cut(checkSaid(ctx, said, since, session).replace(/\s+/g, " ").trim(), MAX_SAID);
+  checkSaid(ctx, said, since, session);
   transaction(ctx.db, () => {
     answerGate(ctx, id, answer);
-    log(ctx, id, `gate answered ${answer} from chat: "${message}"`, { kind: "log", source: "agent", ref: null });
+    log(ctx, id, `gate answered ${answer} from chat: "${said.replace(/\s+/g, " ").trim()}"`, {
+      kind: "log",
+      source: "agent",
+      ref: null,
+    });
   });
 }
 
@@ -1241,7 +1244,7 @@ export function checkMerge(ctx: Ctx, id: string, into: string): Ticket {
   if (id === into) throw new DocketError("a ticket cannot merge into itself");
   const target = getTicket(ctx.db, into);
   const from = getTicket(ctx.db, id);
-  if (has(from.gate) && has(target.gate))
+  if (asks(from.gate) && asks(target.gate))
     throw new DocketError(`${id} and ${into} both have an open gate: answer or drop one before merging`);
   return from;
 }
@@ -1284,13 +1287,17 @@ export function mergeTicket(ctx: Ctx, id: string, into: string): Result {
     exec(ctx, `UPDATE ${table} SET ticket_id = ? WHERE ticket_id = ?`, into, id);
   }
   exec(ctx, "UPDATE OR IGNORE file SET ticket_id = ? WHERE ticket_id = ?", into, id);
-  if (has(from.gate))
+  if (asks(from.gate))
     ctx.db.prepare("UPDATE ticket SET gate = ?, gate_at = ? WHERE id = ?").run(from.gate, from.gate_at, into);
   dropPins(ctx, id);
   pointIdAt(ctx, id, into);
   exec(ctx, "DELETE FROM ticket WHERE id = ?", id);
   exec(ctx, "UPDATE ticket SET updated_at = ? WHERE id = ?", nowIso(ctx.now), into);
-  const said = [from.title ?? "", has(from.status) ? `summary: ${from.status}` : ""]
+  const said = [
+    from.title ?? "",
+    has(from.status) ? `summary: ${from.status}` : "",
+    has(from.gate) && !asks(from.gate) ? `gate: ${from.gate}` : "",
+  ]
     .filter((x) => x !== "")
     .join(" · ");
   event(ctx, into, `merged ${id}${said === "" ? "" : `: ${said}`}`);
