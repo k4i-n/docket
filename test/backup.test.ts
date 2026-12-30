@@ -35,6 +35,20 @@ test("a backup is a private copy named by time, and only the newest are kept", (
   assert.equal(checkRestorable(folder, "docket-20260806-090003.db"), join(folder, "docket-20260806-090003.db"));
 });
 
+test("a backup keeps the files as they were, and restore brings them back", () => {
+  const dbPath = join(dir, "docket.db");
+  const files = join(dir, "files");
+  mkdirSync(join(files, "ENG-1", "sub"), { recursive: true });
+  writeFileSync(join(files, "ENG-1", "sub", "plan.md"), "first");
+  const db = openDb(dbPath);
+  const made = backup(db, join(dir, "backups"), files, new Date(Date.UTC(2026, 7, 6)), 3);
+  db.close();
+  writeFileSync(join(files, "ENG-1", "sub", "plan.md"), "second");
+  assert.equal(readFileSync(join(filesOf(made.path), "ENG-1", "sub", "plan.md"), "utf8"), "first");
+  replaceDb(dbPath, files, made.path);
+  assert.equal(readFileSync(join(files, "ENG-1", "sub", "plan.md"), "utf8"), "first");
+});
+
 test("a backup from an older schema opens through the upgrades, a newer or unknown one does not", () => {
   assert.equal(opensAs(SCHEMA_VERSION), true);
   assert.equal(opensAs("2"), true);

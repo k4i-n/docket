@@ -1,5 +1,16 @@
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
-import { homedir } from "node:os";
+import { execFileSync } from "node:child_process";
+import {
+  chmodSync,
+  constants,
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  rmSync,
+  statSync,
+} from "node:fs";
+import { homedir, platform } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { opensAs, SCHEMA_VERSION } from "./db.ts";
@@ -14,6 +25,12 @@ export function backupDir(setting: string, dbPath: string): string {
   if (setting === "") return join(dirname(resolve(dbPath)), "backups");
   if (setting === "~" || setting.startsWith("~/")) return join(homedir(), setting.slice(1));
   return resolve(setting);
+}
+
+// Clones share unchanged blocks with the original. Node has no clone on macOS (copyFile answers ENOSYS), so cp makes them there.
+function copyFiles(from: string, to: string): void {
+  if (platform() === "darwin") execFileSync("/bin/cp", ["-cRp", from, to]);
+  else cpSync(from, to, { recursive: true, preserveTimestamps: true, mode: constants.COPYFILE_FICLONE });
 }
 
 function stamp(now: Date): string {
@@ -44,7 +61,7 @@ export function backup(db: DatabaseSync, dir: string, files: string, now: Date, 
   const path = join(dir, name);
   db.prepare("VACUUM INTO ?").run(path);
   chmodSync(path, 0o600);
-  if (existsSync(files)) cpSync(files, filesOf(path), { recursive: true, preserveTimestamps: true });
+  if (existsSync(files)) copyFiles(files, filesOf(path));
   else mkdirSync(filesOf(path), { mode: 0o700 });
   for (const old of listBackups(dir).slice(keep)) {
     rmSync(old.path);
@@ -84,5 +101,5 @@ export function replaceDb(dbPath: string, files: string, source: string): void {
   chmodSync(dbPath, 0o600);
   if (!existsSync(filesOf(source))) return;
   rmSync(files, { recursive: true, force: true });
-  cpSync(filesOf(source), files, { recursive: true, preserveTimestamps: true });
+  copyFiles(filesOf(source), files);
 }
