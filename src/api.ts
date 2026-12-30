@@ -19,6 +19,7 @@ import * as items from "./items.ts";
 import * as pins from "./pins.ts";
 import { freshText, LEVELS, type Level, plate } from "./plate.ts";
 import * as rows from "./rows.ts";
+import { hear } from "./said.ts";
 import * as scripts from "./scripts.ts";
 import { workspacesByTeam } from "./slackteam.ts";
 import * as sources from "./sources.ts";
@@ -728,6 +729,16 @@ export const ROUTES: Route[] = [
     path: "/slack/workspaces",
     body: { name: { type: "string", required: true } },
     run: (ctx, a) => addWorkspace(ctx, str(a, "name")),
+  },
+  {
+    name: "said",
+    method: "POST",
+    path: "/said",
+    body: { agent: { type: "string", required: true }, text: { type: "string", required: true } },
+    run: (ctx, a) => {
+      hear(ctx, str(a, "agent"), str(a, "text"));
+      return { text: "", json: null };
+    },
   },
   {
     name: "plate",

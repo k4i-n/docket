@@ -28,6 +28,7 @@ import * as files from "./files.ts";
 import { span } from "./horizon.ts";
 import { itemByGithubRef, itemLabel, itemName, prBodyTitle } from "./items.ts";
 import { fileTitle } from "./parse.ts";
+import { checkSaid } from "./said.ts";
 import { listSteps, progress, stepLine } from "./steps.ts";
 import { cut, DocketError, nowIso, nowTs, pastTime, sendTime, today } from "./util.ts";
 
@@ -668,6 +669,7 @@ export function set(ctx: Ctx, id: string, field: string, value: string): Result 
   ctx.db
     .prepare(`UPDATE ticket SET ${column} = ?, updated = ?, updated_at = ? WHERE id = ?`)
     .run(stored, updated, nowIso(ctx.now), id);
+  if (field === "gate") ctx.db.prepare("UPDATE ticket SET gate_at = ? WHERE id = ?").run(nowIso(ctx.now), id);
   return { text: `${id} ${field} ${cleared ? "cleared" : "set"}`, json: { id, field, value: stored, updated } };
 }
 
@@ -735,6 +737,15 @@ export function answerGate(ctx: Ctx, id: string, answer: string, asked: string |
   return { text: `${id} gate answered ${answer}`, json: { id, gate: t.gate, answer } };
 }
 
+export function answerGateFromChat(ctx: Ctx, id: string, answer: string, said: string): void {
+  const since = one<{ gate_at: string | null }>(ctx.db, "SELECT gate_at FROM ticket WHERE id = ?", id)?.gate_at ?? null;
+  checkSaid(ctx, said, since);
+  transaction(ctx.db, () => {
+    answerGate(ctx, id, answer);
+    log(ctx, id, `gate answered ${answer} from chat: "${said.trim()}"`, { kind: "log", source: "agent", ref: null });
+  });
+}
+
 export function reopenGate(ctx: Ctx, id: string): Result {
   const t = getTicket(ctx.db, id);
   if (has(t.gate)) throw new DocketError(`${id} has an open gate`);
@@ -750,8 +761,8 @@ export function reopenGate(ctx: Ctx, id: string): Result {
   transaction(ctx.db, () => {
     ctx.db.prepare("DELETE FROM event WHERE id = ?").run(answer.id);
     ctx.db
-      .prepare("UPDATE ticket SET gate = ?, updated = ?, updated_at = ? WHERE id = ?")
-      .run(gate, today(ctx.now, ctx.config.timezone), at, id);
+      .prepare("UPDATE ticket SET gate = ?, gate_at = ?, updated = ?, updated_at = ? WHERE id = ?")
+      .run(gate, at, today(ctx.now, ctx.config.timezone), at, id);
   });
   return { text: `${id} gate open again`, json: { id, gate } };
 }

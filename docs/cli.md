@@ -45,13 +45,13 @@ A value is one argument: quote text with spaces. `@path` reads the value from a 
 |---|---|---|---|
 | ticket | `id`, `title`, `state` (a folder, default todo) | `state` (moves it to that folder), `id` (renames it; its folder, log and keys follow), `title`, `summary` (one line on where it stands), `owner`, `repo`, `worktree`, `branch`, `priority` (Urgent, High, Medium, Low), `recurring` (true for standing work), `updated`, `after` (place it after that ticket in its folder; `0` is the top), `into` (merges it into that ticket, after a backup) | the folders in `taskDirs`, and `unfiled` |
 | step | `title` (at most 80 characters; the detail goes in `description`), `after` (a step's number, `0` is first), `date` (`YYYY-MM-DD`, `today`, `tomorrow`, `2d`: on the plate from that day), `description` | the same, `state`, and `evidence` (with `state done`) | open, started, done, dropped |
-| gate | `question` (a yes/no question; one open gate per ticket) | `state dropped` (yes and no are the human's, on the dashboard) | open, yes, no, dropped |
+| gate | `question` (a yes/no question; one open gate per ticket) | `state dropped`; `state yes` or `no` with `said` (the human's exact words, typed in a Claude Code session after the gate opened; else they answer on the dashboard) | open, yes, no, dropped |
 | wait | `who`, `url`, `until` (when to ping, `1d`) | `state`, `until` | open, later, answered, dropped |
 | draft | parent: a ticket or a link. `label`, `text`, `channel`, `at` (send time: `30m`, `tomorrow 12:00`, a date and time), `link` (the PR or message it answers), `verdict` (approve, request_changes, comment), `comments` (JSON list of `{path, line, body}`), `internal` (true for text an agent uses itself, such as a PR body) | the same, `state`, `sent` (the wording actually sent) and `ref` (its permalink) with `state sent`, `match` and `match_ref` together to propose a sent message for the human to confirm | open, sent, dropped |
 | note | `title`, `text` | `title`, `text` | none |
 | file | list and show only: the files in the ticket's folder | none | present, gone |
 | link | `add -` with one JSON object per line on stdin ([format](sources.md#items-from-connectors)) | `state`, `parent` (a ticket; `null` takes it off), `question` (a yes/no question only the human answers), `until` (snooze) | open, later, handled (a PR marked done that GitHub still has open; it stays open until merged or closed), done, dropped |
-| log | parent ticket, `text`, `kind`, `ref` (a url it links to the ticket too), `question` (with `kind answer`) | none | none |
+| log | parent ticket, `text`, `kind`, `ref` (a url it links to the ticket too), `question` (with `kind answer`), `step` (a step's number or `d#`: closes it in the same call, with `ref` as its evidence) | none | none |
 
 ### Items: any kind
 
