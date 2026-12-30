@@ -11,6 +11,7 @@ const NOW = new Date("2026-12-06T01:00:00Z");
 let dir = "";
 let dbFile = "";
 let stdin = "";
+let session: string | undefined;
 let server: Server;
 
 type Out = { code: number; out: string; err: string };
@@ -26,7 +27,7 @@ async function docket(...argv: string[]): Promise<Out> {
       err += text;
     },
     readStdin: () => stdin,
-    env: { DOCKET_DB: dbFile, DOCKET_URL: server.url },
+    env: { DOCKET_DB: dbFile, DOCKET_URL: server.url, CLAUDE_CODE_SESSION_ID: session },
     now: () => NOW,
   };
   const code = await run(argv, io);
@@ -242,7 +243,20 @@ describe("hooks and help", () => {
     await ok("gate", "add", "ENG-1", "question", "Ship it?");
     stdin = JSON.stringify({ session_id: "s1", hook_event_name: "UserPromptSubmit", prompt: "yes, go ahead" });
     await ok("hook", "run", "plate");
-    assert.match(await ok("gate", "set", "ENG-1", "state", "yes", "said", "go ahead"), /state: "yes"/);
+    session = "s2";
+    assert.match(await refused("gate", "set", "ENG-1", "state", "yes", "said", "yes, go ahead"), /in this session/);
+    session = "s1";
+    assert.match(await ok("gate", "set", "ENG-1", "state", "yes", "said", "yes, go ahead"), /state: "yes"/);
+  });
+
+  test("merge and remove back the database up first", async () => {
+    await ticket();
+    await ok("ticket", "add", "id", "ENG-2", "title", "Twin");
+    await ok("ticket", "set", "ENG-2", "into", "ENG-1");
+    assert.match(await ok("config", "backup", "list"), /-before-merge\.db/);
+    await ok("ticket", "add", "id", "ENG-3", "title", "Empty");
+    await ok("ticket", "remove", "ENG-3");
+    assert.match(await ok("config", "backup", "list"), /-before-delete\.db/);
   });
 
   test("hook run plate reads the session from stdin and stays silent on bad input", async () => {

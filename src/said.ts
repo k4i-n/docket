@@ -5,23 +5,29 @@ import { DocketError, nowIso } from "./util.ts";
 
 const KEEP_MS = 24 * 3_600_000;
 const MAX_MESSAGE = 20_000;
-const NOT_TYPED = /^\s*<(task-notification|command-name|command-message|local-command)/;
+const NOT_TYPED = /^\s*(?:\/|<(?:task-notification|command-name|command-message|local-command))/;
 
 function flat(text: string): string {
   return text.normalize("NFKC").toLowerCase().replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, " ").trim();
 }
 
-function holds(message: string, words: string): boolean {
-  const wordy = (ch: string | undefined) => ch !== undefined && /[a-z0-9]/.test(ch);
-  for (let at = message.indexOf(words); at !== -1; at = message.indexOf(words, at + 1)) {
-    const before = wordy(message[at - 1]) && wordy(words[0]);
-    const after = wordy(message[at + words.length]) && wordy(words.at(-1));
-    if (!before && !after) return true;
-  }
-  return false;
+function sentences(text: string): string[] {
+  return text
+    .split(/\n|(?<=[.!?])\s+|(?<=[。！？])/)
+    .map((part) =>
+      flat(part)
+        .replace(/^(?:[-*•]|\d+[.)])\s+/, "")
+        .replace(/[\s.,!?。、]+$/, ""),
+    )
+    .filter((part) => part !== "");
 }
 
-function forget(db: DatabaseSync, now: Date): void {
+function holds(message: string, words: string[]): boolean {
+  const parts = sentences(message);
+  return parts.some((_, at) => words.every((w, i) => parts[at + i] === w));
+}
+
+export function forget(db: DatabaseSync, now: Date): void {
   db.prepare("DELETE FROM said WHERE at < ?").run(new Date(now.getTime() - KEEP_MS).toISOString());
 }
 
@@ -33,13 +39,19 @@ export function hear(ctx: Ctx, session: string, text: string): void {
     .run(session, nowIso(ctx.now), text.slice(0, MAX_MESSAGE));
 }
 
-export function checkSaid(ctx: Ctx, words: string, since: string | null): void {
-  const wanted = flat(words);
-  if (wanted === "") throw new DocketError("said is empty: quote the human's own words");
+export function checkSaid(ctx: Ctx, words: string, since: string | null, session: string | null): string {
+  const wanted = sentences(words);
+  if (wanted.length === 0) throw new DocketError("said is empty: quote the human's own words");
   forget(ctx.db, ctx.now);
-  const messages = all<{ text: string }>(ctx.db, "SELECT text FROM said WHERE at >= ?", since ?? "");
-  if (messages.some((m) => holds(flat(m.text), wanted))) return;
+  const messages = all<{ text: string }>(
+    ctx.db,
+    "SELECT text FROM said WHERE at >= ?1 AND (?2 IS NULL OR session = ?2) ORDER BY id DESC",
+    since ?? "",
+    session,
+  );
+  const message = messages.find((m) => holds(m.text, wanted));
+  if (message !== undefined) return message.text;
   throw new DocketError(
-    "no message typed since the gate opened holds those words: quote the human exactly, or leave the gate to them on the dashboard",
+    "no message typed in this session since the gate opened has that sentence: quote a whole sentence the human typed, or leave the gate to them on the dashboard",
   );
 }

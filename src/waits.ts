@@ -62,6 +62,16 @@ function openWait(ctx: Ctx, given: string): WaitRow {
   return row;
 }
 
+export function remind(ctx: Ctx, key: string, until: string | null): void {
+  const w = openWait(ctx, key);
+  if (w.closed_at !== null) throw new DocketError(`${waitDid(ctx, w.id)} is closed`);
+  const after = until === null ? null : laterTime(ctx.now, until, ctx.config.timezone, ctx.config.laterHour, "until");
+  transaction(ctx.db, () => {
+    ctx.db.prepare("UPDATE wait SET ping_after = ? WHERE id = ?").run(after, w.id);
+    ctx.db.prepare("UPDATE ticket SET updated_at = ? WHERE id = ?").run(nowIso(ctx.now), w.ticket_id);
+  });
+}
+
 export function pinged(ctx: Ctx, key: string, again: string): Result {
   const w = openWait(ctx, key);
   if (w.closed_at !== null) throw new DocketError(`${waitDid(ctx, w.id)} is closed`);

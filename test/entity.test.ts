@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
@@ -218,26 +218,124 @@ describe("set", () => {
       /already has an open gate/,
     );
     const answer = (c: commands.Ctx, state: string, said?: string) =>
-      call(c, "gate", "set", { key: String(g.key), fields: { state, ...(said === undefined ? {} : { said }) } });
+      call(c, "gate", "set", {
+        session: "s1",
+        key: String(g.key),
+        fields: { state, ...(said === undefined ? {} : { said }) },
+      });
     assert.match(String(refused(() => answer(at(1), "yes")).error), /quote the words/);
-    assert.match(String(refused(() => answer(at(1), "yes", "ship it")).error), /no message typed since the gate/);
+    assert.match(String(refused(() => answer(at(1), "yes", "yes, ship it")).error), /no message typed in this session/);
+    hear(at(2), "s1", "no, do not ship it yet");
+    hear(at(2), "s1", "/deploy yes, ship it");
+    hear(at(2), "s2", "yes, ship it");
+    assert.match(String(refused(() => answer(at(3), "yes", "ship it")).error), /quote a whole sentence/);
+    assert.match(String(refused(() => answer(at(3), "yes", "yes, ship it")).error), /no message typed in this session/);
     hear(at(2), "s1", "Good.  Ship it\nnow, I\u2019m sure");
-    assert.match(String(refused(() => answer(at(3), "yes", "go")).error), /no message typed/);
     assert.match(String(refused(() => answer(at(3), "dropped", "ship it")).error), /said goes with/);
-    assert.equal(answer(at(3), "yes", "ship it now, I'm sure").state, "yes");
+    assert.equal(answer(at(3), "yes", "good. ship it").state, "yes");
     const log = call(ctx, "log", "list", { parent: "ENG-1" }).lines as Data[];
-    assert.ok(log.some((e) => e.text === 'gate answered yes from chat: "ship it now, I\'m sure"'));
+    assert.ok(log.some((e) => e.text === 'gate answered yes from chat: "Good. Ship it now, I\u2019m sure"'));
 
     const again = call(at(4), "gate", "add", { parent: "ENG-1", fields: { question: "Announce it?" } });
-    hear(at(5), "s1", "いいえ、まだです");
+    hear(at(5), "s1", "いいえ、まだです。明日また聞いて");
     assert.equal(
-      call(at(6), "gate", "set", { key: String(again.key), fields: { state: "no", said: "まだ" } }).state,
+      call(at(6), "gate", "set", { key: String(again.key), fields: { state: "no", said: "いいえ、まだです" } }).state,
       "no",
     );
     const last = call(at(7), "gate", "add", { parent: "ENG-1", fields: { question: "Post it?" } });
     const dropped = call(ctx, "gate", "set", { key: String(last.key), fields: { state: "dropped" } });
     assert.equal(dropped.state, "dropped");
     assert.equal(dropped.title, "Post it?");
+  });
+
+  test("a gate without a question mark and an id that is no folder name are refused before anything is written", () => {
+    const ctx = setup();
+    ticketWithSteps(ctx);
+    const gate = refused(() => call(ctx, "gate", "add", { parent: "ENG-1", fields: { question: "Ship now" } }));
+    assert.match(String(gate.error), /end it with "\?"/);
+    assert.equal(call(ctx, "gate", "list", { parent: "ENG-1", all: true }).total, 0);
+    refused(() => call(ctx, "ticket", "add", { fields: { id: "NEW-a/b", title: "x" } }));
+    assert.equal(call(ctx, "ticket", "list").total, 1);
+  });
+
+  test("a draft's send time reads the same on set as on add", () => {
+    const ctx = setup();
+    ticketWithSteps(ctx);
+    const d = call(ctx, "draft", "add", { parent: "ENG-1", fields: { label: "r", text: "hi", at: "tomorrow 12:00" } });
+    const sendAt = () => all<{ send_at: string | null }>(ctx.db, "SELECT send_at FROM draft")[0]?.send_at;
+    const added = sendAt();
+    call(ctx, "draft", "set", { key: String(d.key), fields: { at: "30m" } });
+    assert.equal(sendAt(), "2026-12-06T01:30:00.000Z");
+    call(ctx, "draft", "set", { key: String(d.key), fields: { at: "tomorrow 12:00" } });
+    assert.equal(sendAt(), added);
+    call(ctx, "draft", "set", { key: String(d.key), fields: { at: null } });
+    assert.equal(sendAt(), null);
+  });
+
+  test("moving a wait's ping is not recorded as the human pinging, and open takes the time off", () => {
+    const ctx = setup();
+    ticketWithSteps(ctx);
+    const fields = { who: "Ana", url: "https://acme.slack.com/archives/C1/p1", until: "1d" };
+    const w = call(ctx, "wait", "add", { parent: "ENG-1", fields });
+    assert.equal(call(ctx, "wait", "set", { key: String(w.key), fields: { until: "3d" } }).state, "later");
+    assert.equal(all(ctx.db, "SELECT * FROM event WHERE source = 'human'").length, 0);
+    assert.equal(call(ctx, "wait", "set", { key: String(w.key), fields: { state: "open" } }).state, "open");
+  });
+
+  test("merge carries an open gate and the summary over, refuses two gates, and never replaces a file", () => {
+    const ctx = setup();
+    const file = (id: string, body: string) => {
+      mkdirSync(join(ctx.files, id), { recursive: true });
+      writeFileSync(join(ctx.files, id, "plan.md"), body);
+    };
+    call(ctx, "ticket", "add", { fields: { id: "ENG-1", title: "Target" } });
+    file("ENG-1", "target");
+    const source = (body: string) => {
+      call(ctx, "ticket", "add", { fields: { id: "ENG-2", title: "Source" } });
+      file("ENG-2", body);
+    };
+    source("first");
+    call(ctx, "ticket", "set", { key: "ENG-2", fields: { summary: "half done" } });
+    call(ctx, "gate", "add", { parent: "ENG-2", fields: { question: "Pay it?" } });
+    call(ctx, "ticket", "set", { key: "ENG-2", fields: { into: "ENG-1" } });
+    const gates = call(ctx, "gate", "list", { parent: "ENG-1" }).items as Data[];
+    assert.deepEqual(
+      gates.map((g) => g.title),
+      ["Pay it?"],
+    );
+    const log = call(ctx, "log", "list", { parent: "ENG-1" }).lines as Data[];
+    assert.ok(log.some((e) => e.text === "merged ENG-2: Source · summary: half done"));
+    source("second");
+    call(ctx, "gate", "add", { parent: "ENG-2", fields: { question: "Again?" } });
+    const both = refused(() => call(ctx, "ticket", "set", { key: "ENG-2", fields: { into: "ENG-1" } }));
+    assert.match(String(both.error), /both have an open gate/);
+    call(ctx, "gate", "set", { key: String(gates[0]?.key), fields: { state: "dropped" } });
+    call(ctx, "ticket", "set", { key: "ENG-2", fields: { into: "ENG-1" } });
+    const read = (name: string) => readFileSync(join(ctx.files, "ENG-1", name), "utf8");
+    assert.deepEqual(
+      [read("plan.md"), read("plan (from ENG-2).md"), read("plan (from ENG-2 2).md")],
+      ["target", "first", "second"],
+    );
+  });
+
+  test("a search on one ticket finds its log lines behind newer ones elsewhere, and a page's next command keeps the filters", () => {
+    const ctx = setup();
+    ticketWithSteps(ctx);
+    call(ctx, "ticket", "add", { fields: { id: "ENG-2", title: "Other" } });
+    call(ctx, "log", "add", { parent: "ENG-1", fields: { text: "kubernetes upgraded" } });
+    for (let i = 0; i < 60; i++) call(ctx, "log", "add", { parent: "ENG-2", fields: { text: `kubernetes ${i}` } });
+    const hits = (entity.itemFind(ctx, "kubernetes", "ENG-1", 10).json as { items: Data[] }).items;
+    assert.deepEqual(
+      hits.map((h) => h.match),
+      ["kubernetes upgraded"],
+    );
+    const day = call(ctx, "log", "list", { fields: { date: "2026-12-06", kind: "log" } });
+    assert.equal((day.lines as Data[])[0]?.text, "kubernetes 59");
+    assert.equal(day.try, "docket log list date 2026-12-06 kind log -n 10 --offset 10");
+    assert.equal(
+      call(ctx, "step", "list", { parent: "ENG-1", fields: { state: "open" }, n: 1 }).try,
+      "docket step list ENG-1 state open -n 1 --offset 1",
+    );
   });
 
   test("what the human typed is kept for a day, and messages the harness writes are not", () => {

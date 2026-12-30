@@ -182,6 +182,7 @@ function entityCall(ctx: Ctx, a: Args, hooks: Hooks): Result {
         ...(a.all === true ? { all: true } : {}),
         ...(a.full === true ? { full: true } : {}),
         ...(a.since === undefined ? {} : { since: str(a, "since") }),
+        ...(a.agent === undefined ? {} : { session: str(a, "agent") }),
       },
       hooks,
       opt(a, "stdin"),

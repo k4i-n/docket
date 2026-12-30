@@ -243,7 +243,15 @@ function entityCall(kind: string, rest: string[], values: Values, io: Io): Call 
   }
   const [key, ...fieldArgs] = args;
   if (key === undefined) fail(`docket ${kind} ${verb} <key>: a key is FR-9, FR-9#15, a link or d#2440`);
-  return c("entity", { kind, verb, key, fields: pairs(fieldArgs, io, false), ...full });
+  const session = kind === "gate" ? io.env.CLAUDE_CODE_SESSION_ID : undefined;
+  return c("entity", {
+    kind,
+    verb,
+    key,
+    fields: pairs(fieldArgs, io, false),
+    ...(session === undefined ? {} : { agent: session }),
+    ...full,
+  });
 }
 
 function itemCall(rest: string[], values: Values): Call {
