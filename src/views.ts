@@ -1983,7 +1983,7 @@ function ticketWork(ctx: Ctx, id: string): { items: ItemRow[]; waits: WaitRow[];
   return { items, waits, loose: drafts.filter((d) => d.item === null || !answered.has(d.item)) };
 }
 
-function handledRows(ctx: Ctx, items: ItemRow[], waits: WaitRow[], loose: DraftRow[]): Handled[] {
+function handledRows(items: ItemRow[], waits: WaitRow[], loose: DraftRow[]): Handled[] {
   return [
     ...items.filter((i) => itemFinished(i) && !prOpen(i)).map((i) => ({ at: i.closed_at ?? i.changed_at, item: i })),
     ...waits.filter((w) => w.closed_at !== null).map((w) => ({ at: w.closed_at ?? w.asked_at, wait: w })),
@@ -2027,7 +2027,7 @@ export function ticketMore(ctx: Ctx, id: string, part: MorePart, dir: string): s
     return fileList(ctx, t.id, at);
   }
   const { items, waits, loose } = ticketWork(ctx, t.id);
-  const rows = handledRows(ctx, items, waits, loose).map((h) => ({ at: h.at, html: handledRow(ctx, h) }));
+  const rows = handledRows(items, waits, loose).map((h) => ({ at: h.at, html: handledRow(ctx, h) }));
   const list = t.recurring === 1 ? handledByDay(ctx, rows) : rows.map((r) => r.html).join("");
   return `<ul class="rows needs-list">${list}</ul>`;
 }
@@ -2103,7 +2103,7 @@ export function ticketPane(ctx: Ctx, id: string): string {
     ...live.map((n) => needRow(ctx, { ...n, ticket: null }, pinned.has(n.key))),
     ...loose.filter((d) => d.status === "draft").map((d) => draftRow(ctx, d)),
   ];
-  const handled = handledRows(ctx, items, waits, loose);
+  const handled = handledRows(items, waits, loose);
   const handledFold =
     handled.length === 0
       ? ""
