@@ -9,7 +9,7 @@ docket fetches GitHub, Linear, Slack and script sources by itself every few minu
 
 ## 1. Context
 
-Run `docket item list --sync`. It lists open tickets, unsent drafts, drafts sent with wording pending (counted only when there is nothing to judge), open waits, "to judge" (the engineer's own sent messages docket fetched, and fetched items a source could not judge), "maybe done" and Unplaced: items that need the engineer and that no ticket id, thread or `recurring` rule placed, open ones first, then those handled within the horizon, each with why (the same set as the dashboard's Unplaced tab and `docket item list --all`).
+Run `docket item list --sync`. It lists open tickets, unsent drafts, drafts sent with wording pending (counted only when there is nothing to judge), open waits, "to judge" (the engineer's own sent messages docket fetched, and fetched items a source could not judge), "maybe done" and Unplaced: items that need the engineer and that no ticket id, thread or `placement` rule placed, open ones first, then those handled within the horizon, each with why (the same set as the dashboard's Unplaced tab and `docket item list --all`).
 
 Step 6 needs `docket config source list`: its first line names the sources docket fetches itself (never read those), then each source's cursor.
 
@@ -58,7 +58,7 @@ Each Unplaced item gets one decision, or none when unsure:
 | Asks the engineer for new work that no open ticket covers | `docket ticket add id <id> title "<title>"`, then `docket link set d#<n> parent <id>` |
 | Already handled (its line says `closed` just before `why:`) and no open ticket covers it | nothing; it leaves the list after the horizon |
 
-Never drop an item that needs the engineer: whether it needs them is docket's rule, not yours. Items that recur (alerts from one channel, review requests, admin mail) belong to a recurring ticket through a `recurring` rule; say so in the finish line instead of attaching them one by one. `docket item show d#<n>` reads any row in full (an item's text, author, drafts and replies) when the title is not enough; a Slack message's `File:` line ends with the path of the saved copy when docket could read the file: open that path when the file matters. Never read the database.
+Never drop an item that needs the engineer: whether it needs them is docket's rule, not yours. Items that recur (alerts from one channel, review requests, admin mail) belong on one standing ticket through a `placement` rule; say so in the finish line instead of attaching them one by one. `docket item show d#<n>` reads any row in full (an item's text, author, drafts and replies) when the title is not enough; a Slack message's `File:` line ends with the path of the saved copy when docket could read the file: open that path when the file matters. Never read the database.
 
 docket asks "Review?" on every new review request itself; do not ask it. The engineer's answer shows on the item's plate row (`Review? yes`) and under "From you"; review only on yes, never answer it yourself.
 

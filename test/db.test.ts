@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { describe, test } from "node:test";
 import * as commands from "../src/commands.ts";
 import { loadConfig } from "../src/config.ts";
-import { all, openDb, transaction } from "../src/db.ts";
+import { all, one, openDb, transaction } from "../src/db.ts";
 import { reindex } from "../src/files.ts";
 import * as items from "../src/items.ts";
 import * as steps from "../src/steps.ts";
@@ -194,4 +194,23 @@ describe("numbers on a ticket", () => {
     again.close();
     rmSync(dir, { recursive: true, force: true });
   });
+});
+
+test("a v51 database: recurring tickets become plain ones and their rules move to placement", () => {
+  const path = join(mkdtempSync(join(tmpdir(), "docket-v51-")), "docket.db");
+  const db = openDb(path);
+  db.exec(`ALTER TABLE ticket ADD COLUMN recurring INTEGER NOT NULL DEFAULT 0;
+    INSERT INTO ticket(id, title, dir, recurring) VALUES ('OPS-1', 'Alerts', 'inprogress', 1);
+    INSERT INTO config(key, value, updated_at) VALUES ('recurring', '[{"ticket":"OPS-1","source":"slack"}]', '');
+    UPDATE meta SET value = '51' WHERE key = 'schema_version';`);
+  db.close();
+  const up = openDb(path);
+  assert.deepEqual(loadConfig(up).placement, [{ ticket: "OPS-1", source: "slack" }]);
+  assert.deepEqual(
+    { ...one<{ id: string; dir: string }>(up, "SELECT id, dir FROM ticket") },
+    { id: "OPS-1", dir: "inprogress" },
+  );
+  assert.equal(one(up, "SELECT 1 FROM pragma_table_info('ticket') WHERE name = 'recurring'"), undefined);
+  up.close();
+  rmSync(dirname(path), { recursive: true, force: true });
 });

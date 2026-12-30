@@ -59,7 +59,7 @@ Steps are numbered 1 to N in their order: the first step is `ENG-42#1`, the date
 
 ## Dashboard
 
-`docket service run` also serves a live dashboard on `http://127.0.0.1:7420`. A list on the left (Inbox, Tickets, Recurring, PRs, Unplaced) and the open ticket on the right, with its status, steps, items, notes, files and log; drag the line between them to resize. Log, which opens with a chart of how much you clear and the work you do each day, and Settings open as a panel over the right side. Search sits in the header, across everything or only the open ticket. Any write from the CLI or an agent shows within a second. Light and dark themes follow the system, or the choice in Settings:
+`docket service run` also serves a live dashboard on `http://127.0.0.1:7420`. A list on the left (Inbox, Tickets, PRs, Unplaced) and the open ticket on the right, with its status, steps, items, notes, files and log; drag the line between them to resize. Log, which opens with a chart of how much you clear and the work you do each day, and Settings open as a panel over the right side. Search sits in the header, across everything or only the open ticket. Any write from the CLI or an agent shows within a second. Light and dark themes follow the system, or the choice in Settings:
 
 ![Dashboard in the dark theme](docs/images/dashboard-dark.png)
 

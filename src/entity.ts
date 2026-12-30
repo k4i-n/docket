@@ -95,7 +95,6 @@ const SPECS: Record<Kind, Spec> = {
       worktree: "text",
       branch: "text",
       priority: "text",
-      recurring: "bool",
       updated: "date",
       after: "key",
       into: "key",
@@ -428,7 +427,6 @@ function ticketEntity(ctx: Ctx, d: DidRow): Entity {
     worktree: filled(t.worktree),
     branch: filled(t.branch),
     priority: filled(t.tracker_priority),
-    recurring: t.recurring === 1 ? true : null,
     updated: filled(t.updated),
     tracker: t.tracker_url,
     folder: ticketFolder(ctx.files, t.id),
@@ -928,7 +926,6 @@ function setTicket(ctx: Ctx, d: DidRow, fields: Values, hooks: Hooks | null): Di
     ["worktree", "worktree"],
     ["branch", "branch"],
     ["priority", "priority"],
-    ["recurring", "recurring"],
     ["updated", "updated"],
   ];
   for (const [field, column] of plain) {
@@ -936,7 +933,7 @@ function setTicket(ctx: Ctx, d: DidRow, fields: Values, hooks: Hooks | null): Di
     const value = text(fields, field) ?? "";
     if (field === "priority" && value !== "" && !PRIORITIES.some((p) => p.toLowerCase() === value.toLowerCase()))
       fail(`priority is one of ${PRIORITIES.join(", ")}`, { field, allowed: PRIORITIES });
-    commands.set(ctx, id, column, field === "recurring" ? (value === "true" ? "yes" : "no") : value);
+    commands.set(ctx, id, column, value);
   }
   if (has(fields, "state")) commands.move(ctx, id, text(fields, "state") ?? "");
   if (has(fields, "after")) commands.order(ctx, id, ticketPlace(ctx, id, text(fields, "after")));

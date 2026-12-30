@@ -64,7 +64,7 @@ item    item show <key>              any kind
 output  lists one line per row; --full every row and field as YAML; --json JSON
 
 fields  ticket  add id title [state]; set state id title summary owner repo worktree branch
-                priority recurring updated after into
+                priority updated after into
         step    add title [after <n>] [date] [description]; set state title after date description evidence
                 states open started done dropped; closing one returns next
         gate    add question; set state dropped, or yes|no said "<the human's exact words>"

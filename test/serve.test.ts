@@ -2400,7 +2400,7 @@ describe("today", () => {
     const version = () => (db.prepare("PRAGMA data_version").get() as { data_version: number }).data_version;
     await home();
     const before = version();
-    for (const tab of ["inbox", "tickets", "recurring", "prs", "log"]) await home(`&tab=${tab}`);
+    for (const tab of ["inbox", "tickets", "prs", "log"]) await home(`&tab=${tab}`);
     await home();
     assert.equal(version(), before);
     db.close();
@@ -2558,7 +2558,6 @@ describe("home panes", () => {
     const marks: Record<string, RegExp> = {
       inbox: /<ul class="rows needs-list plate-list">/,
       tickets: /<div class="tickets">/,
-      recurring: /<p class="empty">No recurring tickets<\/p>/,
       prs: /data-group="prs:/,
       unplaced: /<p class="empty">No unplaced items<\/p>|<li data-open="\/\?tab=unplaced/,
     };
@@ -2577,7 +2576,6 @@ describe("home panes", () => {
         [
           ["inbox", "Inbox", "/?tab=inbox&amp;t=ENG-7", tab === "inbox"],
           ["tickets", "Tickets", "/?tab=tickets&amp;t=ENG-7", tab === "tickets"],
-          ["recurring", "Recurring", "/?tab=recurring&amp;t=ENG-7", tab === "recurring"],
           ["prs", "PRs", "/?tab=prs&amp;t=ENG-7", tab === "prs"],
           ["unplaced", "Unplaced", "/?tab=unplaced&amp;t=ENG-7", tab === "unplaced"],
         ],
@@ -2594,7 +2592,6 @@ describe("home panes", () => {
     assert.deepEqual(counts, {
       inbox: needs,
       tickets: [...(lists.tickets ?? "").matchAll(/<li class="ticket" data-key="t-/g)].length,
-      recurring: 0,
       prs: needRows(lists.prs ?? "").length,
       unplaced: needRows(lists.unplaced ?? "").length,
     });
@@ -2657,49 +2654,38 @@ describe("home panes", () => {
     );
   });
 
-  test("a recurring ticket leaves the Tickets tab for Recurring, and its pane shows the places that feed it", async () => {
-    const before = await page("/?tab=tickets&part=1");
-    assert.match(listBody(before.html), /data-key="t-ENG-7"/);
-    await docket(["set", "ENG-7", "recurring", "yes"]);
+  test("a ticket fed by placement rules is a plain ticket that shows them; a long handled list groups by day", async () => {
     await docket([
       "config",
-      "recurring",
+      "placement",
       '[{"ticket":"ENG-7","source":"slack","kind":"alert","channel":"alerts"},{"ticket":"ENG-7","author":"Grafana"},{"ticket":"ENG-42","source":"grafana"}]',
     ]);
-    await docket(
-      ["item", "put", "--stdin"],
-      JSON.stringify({ source: "grafana", kind: "alert", ref: "r-1", title: "disk full", ticket: "ENG-7" }),
-    );
-    await call("POST", `/items/${encodeURIComponent("r-1")}/close`, {});
-
-    const tickets = await page("/?tab=tickets&part=1");
-    assert.doesNotMatch(listBody(tickets.html), /data-key="t-ENG-7"/);
-    const count = (html: string, tab: string) => Number(tabs(html).find((b) => b.tab === tab)?.count ?? Number.NaN);
-    assert.equal(count(tickets.html, "tickets"), count(before.html, "tickets") - 1);
-    assert.equal(count(tickets.html, "recurring"), 1);
-
-    const recurring = await page("/?tab=recurring&part=1");
-    const row = listBody(recurring.html);
+    const close = async (from: number, to: number) => {
+      const refs = Array.from({ length: to - from }, (_, i) => `r-${from + i}`);
+      await docket(
+        ["item", "put", "--stdin"],
+        refs
+          .map((ref) =>
+            JSON.stringify({ source: "grafana", kind: "alert", ref, title: `disk full ${ref}`, ticket: "ENG-7" }),
+          )
+          .join("\n"),
+      );
+      for (const ref of refs) await call("POST", `/items/${ref}/close`, {});
+    };
+    await close(0, 1);
+    assert.match(listBody((await page("/?tab=tickets&part=1")).html), /data-key="t-ENG-7"/);
+    assert.match((await page("/?tab=recurring&part=1")).html, /data-tab="inbox"/);
+    const pane = async () => rightPane(await wholePage(`${server.url}/?tab=tickets&t=ENG-7&part=1`));
+    const few = await pane();
+    assert.match(few, /<dt>Places<\/dt><dd class="md"><p>slack · alert · #alerts; Grafana<\/p><\/dd>/);
+    assert.doesNotMatch(few, /class="steps-sec"|class="day-head"/);
+    await close(1, 51);
     assert.match(
-      row,
-      /^<ul class="rows ticket-list"><li class="ticket recurring" data-key="r-ENG-7" data-id="ENG-7" data-href="\/t\/ENG-7" data-open="\/\?tab=recurring&amp;t=ENG-7">\n<div class="t-top"><span class="prio tone-grey" aria-hidden="true"><svg[\s\S]*?<\/svg><\/span><a class="tid" href="\/t\/ENG-7" title="ENG-7">ENG-7<\/a><span class="t-title">Add a rate limit to the export endpoint<\/span><\/div>\n<div class="t-meta"><span class="t-next">–<\/span><span class="chips"><span class="chip tone-grey" title="[^"]+">last [^<]+<\/span><\/span><\/div>\n<\/li><\/ul>$/,
+      await pane(),
+      /<summary>51 handled<\/summary><ul class="rows needs-list"><li class="day-head">[A-Z][a-z]{2} \d{4}-\d{2}-\d{2}<\/li>/,
     );
-    assert.doesNotMatch(row, /draggable|class="t-progress/);
-    const pane = rightPane(await wholePage(`${server.url}/?tab=recurring&t=ENG-7&part=1`));
-    assert.match(pane, /<span class="pill tone-violet">Recurring<\/span>/);
-    assert.match(pane, /<dt>Places<\/dt><dd class="md"><p>slack · alert · #alerts; Grafana<\/p><\/dd>/);
-    assert.doesNotMatch(pane, /class="steps-sec"/);
-    assert.match(
-      pane,
-      /<details class="handled" data-key="handled-ENG-7"><summary>1 handled<\/summary><ul class="rows needs-list"><li class="day-head">[A-Z][a-z]{2} \d{4}-\d{2}-\d{2}<\/li><li class="need[^"]*" data-key="item-\d+"[\s\S]*?disk full/,
-    );
-    const other = rightPane((await page("/?t=ENG-42&part=1")).html);
-    assert.doesNotMatch(other, /<dt>Places<\/dt>/);
-    await docket(["step", "add", "ENG-7", "rotate the export key"]);
-    assert.match(
-      listBody((await page("/?tab=recurring&part=1")).html),
-      /data-key="r-ENG-7"[\s\S]*?<span class="t-next">rotate the export key<\/span>/,
-    );
+    await docket(["ticket-new", "ENG-8", "No rule", "--dir", "todo"]);
+    assert.doesNotMatch(rightPane((await page("/?t=ENG-8&part=1")).html), /<dt>Places<\/dt>/);
   });
 
   test("an unplaced item opens in the right pane; unplaced rows offer Attach to… and Drop in ⋯, attached rows Detach", async () => {

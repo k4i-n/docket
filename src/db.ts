@@ -4,7 +4,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { DEFAULTS, REVIEW_ASK, WORKSPACE } from "./config.ts";
 import { DocketError, nowIso, nowTs } from "./util.ts";
 
-export const SCHEMA_VERSION = "51";
+export const SCHEMA_VERSION = "52";
 
 export type Ticket = {
   id: string;
@@ -28,7 +28,6 @@ export type Ticket = {
   position: number | null;
   created_at: string | null;
   updated_at: string | null;
-  recurring: number;
 };
 
 export type EventRow = {
@@ -178,7 +177,6 @@ export const SETTABLE_FIELDS = [
   "gate",
   "owner",
   "priority",
-  "recurring",
   "updated",
 ] as const;
 export const PRIORITIES = ["Urgent", "High", "Medium", "Low"] as const;
@@ -440,7 +438,7 @@ CREATE TABLE ticket(
   title TEXT, dir TEXT, path TEXT,
   status TEXT, repo TEXT, worktree TEXT, branch TEXT, gate TEXT, owner TEXT, updated TEXT,
   tracker_state TEXT, tracker_priority TEXT, tracker_assignee TEXT, tracker_url TEXT, tracker_updated TEXT, tracker_json TEXT,
-  team TEXT, position INTEGER, created_at TEXT, updated_at TEXT, recurring INTEGER NOT NULL DEFAULT 0, gate_at TEXT);
+  team TEXT, position INTEGER, created_at TEXT, updated_at TEXT, gate_at TEXT);
 ${SAID}
 CREATE TABLE event(id INTEGER PRIMARY KEY, ticket_id TEXT, ts TEXT, kind TEXT, text TEXT, source TEXT, ref TEXT, created_at TEXT);
 CREATE INDEX event_ticket ON event(ticket_id, ts);
@@ -635,6 +633,11 @@ INSERT INTO did(kind, row) SELECT 'answer', id FROM event e WHERE kind = 'answer
     sql: (db) => `${SAID}
 ${hasColumn(db, "ticket", "gate_at") ? "" : "ALTER TABLE ticket ADD COLUMN gate_at TEXT;"}
 UPDATE ticket SET gate_at = strftime('%Y-%m-%dT%H:%M:%fZ') WHERE trim(coalesce(gate, '')) NOT IN ('', '-');`,
+  },
+  "51": {
+    to: "52",
+    sql: (db) => `UPDATE config SET key = 'placement' WHERE key = 'recurring';
+${hasColumn(db, "ticket", "recurring") ? "ALTER TABLE ticket DROP COLUMN recurring;" : ""}`,
   },
 };
 

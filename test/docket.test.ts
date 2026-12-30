@@ -642,16 +642,14 @@ describe("items", () => {
     assert.match(await eventsOf("ENG-42", "-n", "1"), /Attached Alert API 5xx above 2%$/);
   });
 
-  test("recurring rules place items no ticket id claims, by source, kind, channel and author", async () => {
+  test("placement rules place items no ticket id claims, by source, kind, channel and author", async () => {
     await imported();
     const rules = JSON.stringify([
       { ticket: "ENG-42", source: "slack", kind: "alert", channel: "#alerts" },
       { ticket: "ENG-7", source: "github", kind: "review_request" },
       { ticket: "NOPE-1", author: "bot" },
     ]);
-    await ok("config", "recurring", rules);
-    assert.match(await ok("set", "ENG-42", "recurring", "yes"), /ENG-42 recurring set/);
-    assert.match(await ok("ticket", "ENG-42"), /\| recurring$/m);
+    await ok("config", "placement", rules);
     stdin = [
       { source: "slack-acme", kind: "alert", ref: "a1", title: "#alerts · grafana: API 5xx", needs_me: true },
       { source: "slack-acme", kind: "alert", ref: "a2", title: "#other · grafana: API 5xx", needs_me: true },
@@ -675,9 +673,8 @@ describe("items", () => {
         ["m1", null],
       ],
     );
-    assert.match((await docket("config", "recurring", '[{"ticket":"ENG-42"}]')).err, /matches nothing/);
-    assert.match((await docket("config", "recurring", '[{"ticket":"ENG-42","room":"x"}]')).err, /unknown key room/);
-    assert.match((await docket("set", "ENG-42", "recurring", "maybe")).err, /recurring is yes or no/);
+    assert.match((await docket("config", "placement", '[{"ticket":"ENG-42"}]')).err, /matches nothing/);
+    assert.match((await docket("config", "placement", '[{"ticket":"ENG-42","room":"x"}]')).err, /unknown key room/);
   });
 
   test("item put refuses a bad line and writes nothing from the batch", async () => {
@@ -1888,7 +1885,7 @@ describe("cli", () => {
       ["item", "put", "--stdin"],
       ["item", item],
       ["ticket-new", "ENG-60", "Export retries", "--dir", "todo"],
-      ["set", "ENG-60", "status", "reading the handler", "owner", "me", "recurring", "no"],
+      ["set", "ENG-60", "status", "reading the handler", "owner", "me"],
       ["step", "add", "ENG-60", "read the handler"],
       ["start", () => did("ENG-60#1")],
       ["log", "ENG-60", "read it", "--kind", "reading"],

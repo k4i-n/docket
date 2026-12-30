@@ -256,7 +256,7 @@ export function ticket(ctx: Ctx, id: string, options: TicketOptions = {}): Resul
     `repo: ${v(t.repo)} | worktree: ${v(t.worktree)} | branch: ${v(t.branch)}`,
     `pulls: ${pulls.length > 0 ? cut(pulls.map(pullLabel).join(", "), 150) : "-"}`,
     `gate: ${asks(t.gate) ? `${d.ticket("gate", t.id)} ${t.gate}` : v(t.gate)}`,
-    `owner: ${v(t.owner)} | updated: ${v(t.updated)} | order: ${t.position ?? "-"}${t.recurring ? " | recurring" : ""}`,
+    `owner: ${v(t.owner)} | updated: ${v(t.updated)} | order: ${t.position ?? "-"}`,
     `tracker: ${v(t.tracker_state)} | ${v(t.tracker_priority)} | ${v(t.tracker_url)}`,
     `path: ${v(t.path)}`,
     `steps: ${steps.done}/${steps.total}`,
@@ -639,13 +639,6 @@ function priorityLabel(value: string): string | null {
   return label;
 }
 
-function yesNo(value: string): number {
-  const v = value.trim().toLowerCase();
-  if (["yes", "true", "1"].includes(v)) return 1;
-  if (["no", "false", "0", ""].includes(v)) return 0;
-  throw new DocketError(`recurring is yes or no, not ${value}`);
-}
-
 function setUpdated(ctx: Ctx, id: string, value: string): Result {
   getTicket(ctx.db, id);
   const at = pastTime(ctx.now, value, ctx.config.timezone, "updated");
@@ -664,8 +657,7 @@ export function set(ctx: Ctx, id: string, field: string, value: string): Result 
   const updated = today(ctx.now, ctx.config.timezone);
   const column = field === "priority" ? "tracker_priority" : field;
   const cleared = field === "gate" && !has(value);
-  const stored =
-    field === "priority" ? priorityLabel(value) : field === "recurring" ? yesNo(value) : cleared ? null : value;
+  const stored = field === "priority" ? priorityLabel(value) : cleared ? null : value;
   ctx.db
     .prepare(`UPDATE ticket SET ${column} = ?, updated = ?, updated_at = ? WHERE id = ?`)
     .run(stored, updated, nowIso(ctx.now), id);

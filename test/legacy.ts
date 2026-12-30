@@ -36,7 +36,7 @@ rows:   done <row id> [--file <sent text> | --stdin] [--ref <permalink>] [--chan
         later <row id> [--for 1d] | drop <row id> [--why <text>] | reopen <row id> | start <row id>
         (row ids are d#<n>, as plate shows them; <id> is a ticket id or its d#)
 write:  ticket-new <id> <title> [--dir todo] | set <id> <field> <value> [<field> <value> ...]
-        (fields: title status repo worktree branch gate owner priority recurring updated dir order rename)
+        (fields: title status repo worktree branch gate owner priority updated dir order rename)
         step add <id> <title> [--after <d#>] [--date <day>] [--description <text>] | step edit <d#> [title] [...]
         log <id> [text] [--kind log] [--ref <url>] [--question <q>] | note-save <id> <title> (--file <path> | --stdin)
         draft <id | item url> <label> (--file <path> | --stdin) [--channel <c>] [--send-at <when>] [--item <url>]
