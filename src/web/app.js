@@ -462,6 +462,34 @@ let again = false;
 let dragging = null;
 let refreshAfterDrag = false;
 
+const BLOCKS = "header.top, .home-tabs, .list-body, .tpane > *, aside.drawer";
+let drawn = null;
+
+function blocksIn(root) {
+  return [...root.querySelectorAll(BLOCKS)].filter((e) => !e.parentElement?.closest(BLOCKS));
+}
+
+function parsed(html) {
+  const page = document.createElement("template");
+  page.innerHTML = html;
+  const blocks = blocksIn(page.content);
+  const texts = blocks.map((b) => b.outerHTML);
+  for (const b of blocks) b.replaceWith(document.createComment("block"));
+  return { shell: page.innerHTML, blocks, texts };
+}
+
+// A block the server sent unchanged stays as it is, unless it holds rows kept on screen past their time.
+function draw(html) {
+  const next = parsed(html);
+  const live = blocksIn(app);
+  if (drawn === null || drawn.shell !== next.shell || live.length !== next.blocks.length) app.innerHTML = html;
+  else
+    for (const [i, block] of next.blocks.entries())
+      if (drawn.texts[i] !== next.texts[i] || live[i].querySelector(".leaving")) live[i].replaceWith(block);
+  drawn = { shell: next.shell, texts: next.texts };
+  for (const name of ["sel", "hl", "fresh"]) for (const e of app.querySelectorAll(`.${name}`)) e.classList.remove(name);
+}
+
 async function refresh() {
   if (app.querySelector("[data-still]")) return;
   if (dragging || resizing) {
@@ -497,7 +525,7 @@ async function refresh() {
       after: li.previousElementSibling?.dataset.key ?? null,
       group: groupLabel(li.parentElement),
     }));
-    app.innerHTML = html;
+    draw(html);
     keepLeftPlateRows(plateBefore);
     for (const d of app.querySelectorAll("details[data-key]"))
       if (open.has(d.dataset.key)) {
@@ -519,7 +547,7 @@ async function refresh() {
         runSearch(query, true);
       }
     }
-    if (focusKey && !boxFocused)
+    if (focusKey && !boxFocused && document.activeElement === document.body)
       app.querySelector(`[data-key="${CSS.escape(focusKey)}"] button`)?.focus({ preventScroll: true });
     const jumping = highlight !== null;
     afterRender(false, shown);
