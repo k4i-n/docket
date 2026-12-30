@@ -72,3 +72,21 @@ describe("items a source cannot judge", () => {
     assert.throws(() => put(ctx, { title: "x", judge: true, needs_me: false }), /leave needs_me out/);
   });
 });
+
+test("sync lists an open step whose subject a later log entry covers, and no other", () => {
+  const ctx = setup();
+  const at = (minutes: number) => ({ ...ctx, now: new Date(NOW.getTime() + minutes * 60_000) });
+  const add = (c: commands.Ctx, kind: "step" | "log", fields: Record<string, string>) =>
+    entity.run(c, { kind, verb: "add", parent: "FAM-1", fields });
+  add(ctx, "log", { text: "First article backfill planned" });
+  add(at(1), "step", { title: "Check the first article backfill", date: "2026-12-20" });
+  add(at(1), "step", { title: "Book the winter camp", date: "2026-12-20" });
+  assert.match(syncContext(at(2)).text, /^maybe done[^\n]*: none$/m);
+  add(at(2), "log", { text: "First article backfill finished, 14 published" });
+  const text = syncContext(at(3)).text;
+  assert.match(
+    text,
+    /\| FAM-1 \| \(1\/2\) Check the first article backfill\n {4}\S+ \S+ First article backfill finished/,
+  );
+  assert.doesNotMatch(text, /backfill planned|Book the winter camp/);
+});

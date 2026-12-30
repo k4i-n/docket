@@ -1,13 +1,25 @@
 import type { Ctx, Result } from "./commands.ts";
-import { all, type DraftRow, draftOwner, type ItemRow, one, type Ticket, type WaitRow } from "./db.ts";
-import { dids } from "./did.ts";
+import {
+  all,
+  type DraftRow,
+  draftOwner,
+  type EventRow,
+  type ItemRow,
+  one,
+  type StepRow,
+  type Ticket,
+  type WaitRow,
+} from "./db.ts";
+import { dids, findLiveDid } from "./did.ts";
 import { itemLine, KIND_NAME, UNPLACED_HINT, unplacedItems, unplacedWhy } from "./items.ts";
+import { buildPlate, type PlateRow } from "./plate.ts";
 import { sources as sourceList } from "./sources.ts";
 import { cut, nowTs } from "./util.ts";
 
 const MAX_ROWS = 40;
 const MAX_LINE = 160;
 const MAX_BODY = 1500;
+const MAX_LOG = 200;
 
 function section(title: string, lines: string[], whole = false): string[] {
   if (lines.length === 0) return [`${title}: none`];
@@ -38,6 +50,62 @@ export function sourceBrief(ctx: Ctx): Result {
     ...section("sources", sources.text === "no sources synced yet" ? [] : sources.text.split("\n"), true),
   ];
   return { text: lines.join("\n"), json: { fetched, sources: sources.json } };
+}
+
+const MIN_WORD = 4;
+const MIN_SHARED = 2;
+const MAX_LATER_LOG = 2;
+const COMMON_SHARE = 0.2;
+const COMMON_FROM = 10;
+
+function words(text: string): Set<string> {
+  return new Set(
+    (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w.length >= MIN_WORD && !/^\d+$/.test(w)),
+  );
+}
+
+type MaybeDone = { row: PlateRow; log: EventRow[] };
+type TicketLog = { entry: EventRow & { created_at: string | null }; words: Set<string> }[];
+
+function workLog(ctx: Ctx, ticket: string): TicketLog {
+  const log = all<EventRow & { created_at: string | null }>(
+    ctx.db,
+    "SELECT * FROM event WHERE ticket_id = ? AND source != 'sync' AND kind NOT IN ('step', 'action') ORDER BY id DESC",
+    ticket,
+  ).map((entry) => ({ entry, words: words(entry.text) }));
+  if (log.length < COMMON_FROM) return log;
+  const uses = new Map<string, number>();
+  for (const l of log) for (const w of l.words) uses.set(w, (uses.get(w) ?? 0) + 1);
+  const telling = (w: string) => (uses.get(w) ?? 0) <= log.length * COMMON_SHARE;
+  return log.map((l) => ({ entry: l.entry, words: new Set([...l.words].filter(telling)) }));
+}
+
+function rowSubject(ctx: Ctx, row: PlateRow): { title: string; since: string } | null {
+  if (row.kind !== "step" && row.kind !== "draft") return null;
+  const sql =
+    row.kind === "step"
+      ? "SELECT title, created_at AS since FROM step WHERE id = ?"
+      : "SELECT label AS title, created_at AS since FROM draft WHERE id = ?";
+  return one<{ title: string; since: string }>(ctx.db, sql, findLiveDid(ctx.db, row.id).row) ?? null;
+}
+
+function maybeDone(ctx: Ctx): MaybeDone[] {
+  const logs = new Map<string, TicketLog>();
+  return buildPlate(ctx).rows.flatMap((row) => {
+    const subject = rowSubject(ctx, row);
+    if (row.ticket === null || subject === null) return [];
+    const ticketLog = logs.get(row.ticket) ?? workLog(ctx, row.ticket);
+    logs.set(row.ticket, ticketLog);
+    const wanted = words(subject.title);
+    const log = ticketLog
+      .filter((l) => (l.entry.created_at ?? "") > (subject.since ?? ""))
+      .map((l) => ({ entry: l.entry, shared: [...l.words].filter((w) => wanted.has(w)).length }))
+      .filter((l) => l.shared >= MIN_SHARED)
+      .sort((a, b) => b.shared - a.shared || b.entry.id - a.entry.id)
+      .slice(0, MAX_LATER_LOG)
+      .map((l) => l.entry);
+    return log.length === 0 ? [] : [{ row, log }];
+  });
 }
 
 export function syncContext(ctx: Ctx, full = false): Result {
@@ -71,6 +139,7 @@ export function syncContext(ctx: Ctx, full = false): Result {
     ctx.db,
     "SELECT * FROM item WHERE judge = 1 AND ignored IS NULL ORDER BY first_seen, id",
   );
+  const maybe = maybeDone(ctx);
   const comments = (d: DraftRow) => {
     const n = one<{ n: number }>(ctx.db, "SELECT count(*) AS n FROM draft_comment WHERE draft_id = ?", d.id)?.n ?? 0;
     return n === 0 ? [] : [`${n} comment${n === 1 ? "" : "s"}`];
@@ -122,6 +191,16 @@ export function syncContext(ctx: Ctx, full = false): Result {
       ),
       true,
     ),
+    ...section(
+      "maybe done, each open row with later log lines on its subject",
+      maybe.map(({ row, log }) =>
+        [
+          cut(`${row.id} | ${row.ticket} | ${row.text}`, MAX_LINE),
+          ...log.map((e) => `    ${cut(`${e.ts} ${firstLine(e.text)}`, MAX_LOG)}`),
+        ].join("\n"),
+      ),
+      true,
+    ),
     ...(kinds.length === 0 ? section("unplaced", []) : [`unplaced, each: ${UNPLACED_HINT}`]),
     ...kinds.flatMap((k) =>
       section(
@@ -135,6 +214,7 @@ export function syncContext(ctx: Ctx, full = false): Result {
     json: {
       to_judge: toJudge,
       fetched_to_judge: fetched,
+      maybe_done: maybe,
       tickets,
       drafts,
       pending,

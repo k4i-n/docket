@@ -9,9 +9,9 @@ docket fetches GitHub, Linear, Slack and script sources by itself every few minu
 
 ## 1. Context
 
-Run `docket item list --sync`. It lists open tickets, unsent drafts, drafts sent with wording pending (counted only when there is nothing to judge), open waits, "to judge" (the engineer's own sent messages docket fetched, and fetched items a source could not judge) and Unplaced: items that need the engineer and that no ticket id, thread or `recurring` rule placed, open ones first, then those handled within the horizon, each with why (the same set as the dashboard's Unplaced tab and `docket item list --all`).
+Run `docket item list --sync`. It lists open tickets, unsent drafts, drafts sent with wording pending (counted only when there is nothing to judge), open waits, "to judge" (the engineer's own sent messages docket fetched, and fetched items a source could not judge), "maybe done" and Unplaced: items that need the engineer and that no ticket id, thread or `recurring` rule placed, open ones first, then those handled within the horizon, each with why (the same set as the dashboard's Unplaced tab and `docket item list --all`).
 
-Step 5 needs `docket config source list`: its first line names the sources docket fetches itself (never read those), then each source's cursor.
+Step 6 needs `docket config source list`: its first line names the sources docket fetches itself (never read those), then each source's cursor.
 
 ## 2. Judge the sent messages
 
@@ -36,7 +36,19 @@ Each row under "to judge, fetched items" (`d#<n> | <ticket> | <title>`, then its
 | Yes, or you are not sure | `docket link set d#<n> needs_me true` |
 | Clearly not | `docket link set d#<n> needs_me false` |
 
-## 4. Place the Unplaced
+## 4. Close what is already done
+
+Each row under "maybe done" is an open step or draft with later log lines on its subject. Read the lines against the row:
+
+| The log lines | Record |
+|---|---|
+| Say the work was done, all of it | `docket step set d#<n> state done evidence "<the log line's date and result>"`; for a draft, name it in the finish line instead |
+| Look like it, or cover only part | nothing; name it in the finish line as "looks done, close?" |
+| Only mention the subject | nothing |
+
+Never report a row as work to do without reading its lines first.
+
+## 5. Place the Unplaced
 
 Each Unplaced item gets one decision, or none when unsure:
 
@@ -50,7 +62,7 @@ Never drop an item that needs the engineer: whether it needs them is docket's ru
 
 docket asks "Review?" on every new review request itself; do not ask it. The engineer's answer shows on the item's plate row (`Review? yes`) and under "From you"; review only on yes, never answer it yourself.
 
-## 5. Sources docket does not fetch
+## 6. Sources docket does not fetch
 
 Only for sources not named in the first line of `docket config source list`, and only through a connector this session has. Read the delta since the source's cursor (no cursor: the last 2 days). A source with no connector: `docket config source set <name> error "no connector"`. A failed read: `docket config source set <name> error "<what failed>"` with no cursor, then go on.
 
@@ -59,6 +71,6 @@ Only for sources not named in the first line of `docket config source list`, and
 
 Write each source's items in one `docket link add -` (one JSON object per line on stdin), then `docket config source set <name> cursor <c>`.
 
-## 6. Finish
+## 7. Finish
 
 Reply with one line, for example `judged 3 (2 sent, 1 match) | fetched 5 (1 needs you) | placed 2 (1 attached, 1 new ticket) | mail: 2 new`, and nothing else.
