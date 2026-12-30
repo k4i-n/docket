@@ -1014,7 +1014,7 @@ function setGate(ctx: Ctx, d: DidRow, fields: Values, session: string | null): v
   if (said !== null && answer === null) fail("said goes with state yes or no", { field: "said" });
   if (answer !== null && said === null)
     fail("a gate is the human's to answer: quote the words they typed", {
-      try: `docket gate set ${keyOf(ctx, d)} state ${answer} said "<their exact words>"`,
+      try: `docket gate set ${keyOf(ctx, d)} state ${answer} said "<a whole sentence they typed>"`,
     });
   if (state === null || state === "open") return;
   if (openGate(ctx, d.ticket ?? "")?.id !== d.id) fail(`${keyOf(ctx, d)} is not the open gate`);

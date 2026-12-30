@@ -67,7 +67,7 @@ fields  ticket  add id title [state]; set state id title summary owner repo work
                 priority updated after into
         step    add title [after <n>] [date] [description]; set state title after date description evidence
                 states open started done dropped; closing one returns next
-        gate    add question; set state dropped, or yes|no said "<the human's exact words>"
+        gate    add question; set state dropped, or yes|no said "<a whole sentence the human typed>"
         wait    add who url [until 1d]; set state until; states open later answered dropped
         draft   add <ticket | link> label [text channel at link verdict comments internal]
                 set state label text channel at link verdict comments internal sent ref match match_ref
