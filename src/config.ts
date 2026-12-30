@@ -47,6 +47,7 @@ export type Config = {
   backupEvery: string;
   backupDir: string;
   backupKeep: number;
+  stalledDays: number;
   laterHour: number;
   listWidth: number;
   recordActions: string[];
@@ -222,6 +223,7 @@ export const DEFAULTS: Config = {
   backupEvery: "1d",
   backupDir: "",
   backupKeep: 14,
+  stalledDays: 14,
   laterHour: 9,
   listWidth: 30,
   recordActions: [
@@ -280,6 +282,8 @@ function semanticError(key: Key, value: unknown): string | undefined {
   ) {
     return `backupKeep is a count from ${KEEP_RANGE[0]} to ${KEEP_RANGE[1]}`;
   }
+  if (key === "stalledDays" && !(Number.isInteger(value) && Number(value) >= 1 && Number(value) <= 365))
+    return "stalledDays is a count of days from 1 to 365";
   if (key === "slackWorkspaces") {
     const names = value as string[];
     const bad = names.find((n) => !WORKSPACE.test(n));

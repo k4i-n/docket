@@ -1232,6 +1232,8 @@ function dayNav(ctx: Ctx, shown: string, now: string): string {
 
 const PLATE_VERB: Record<string, { verb: string; tone: Tone }> = {
   doing: { verb: "Doing", tone: "blue" },
+  due: { verb: "Due", tone: "green" },
+  stalled: { verb: "Stalled", tone: "orange" },
   dated: { verb: "Dated", tone: "teal" },
   later: { verb: "Later", tone: "grey" },
   next: { verb: "Next", tone: "grey" },
@@ -1268,7 +1270,10 @@ function plateNeed(ctx: Ctx, r: PlateRow): Need {
     dim: null,
     ok: step === null ? null : { label: "Done", data: { act: "step-done", ...step } },
     undo: null,
-    later: r.group === "dated" || r.group === "later" ? { act: "row-later", data: { row: r.id } } : null,
+    later:
+      ["dated", "later", "due", "stalled"].includes(r.group) && step !== null
+        ? { act: "row-later", data: { row: r.id } }
+        : null,
     ...(step === null ? {} : { drop: { act: "step-remove", ...step } }),
     id: { shown: r.id, token: r.id },
     pin: false,
@@ -1795,6 +1800,7 @@ const NEED_TONE: Record<string, string> = {
   review: "violet",
   reply: "teal",
   due: "green",
+  stalled: "orange",
   decide: "amber",
 };
 

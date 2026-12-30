@@ -13,6 +13,7 @@ Cold start: docket item list (the plate: everything open, by group); --open (onl
 Steps are what is next, in order: docket step add FR-9 title "<title>" [after <n>] [date tomorrow] [description @file]; docket step set FR-9#15 state done [evidence <url>] prints the next step; state started when work begins.
 During work: docket log add FR-9 text "<what changed>" [ref <url>] [kind decision] [step 3 closes that step with it]; docket ticket set FR-9 summary "<where it stands>"; a decision waiting on the human is a gate: docket gate add FR-9 question "<yes/no question?>".
 Waiting on someone: docket wait add FR-9 who <name> url <thread> until 1d; it shows under Due when the ping is due.
+A Stalled row is a ticket that went quiet: do the step, date it (docket step set <key> date <day>), drop it, or add the wait it is held by.
 Drafts for humans to post: docket draft add FR-9 label <label> text - (a reply to a PR or message: link <its url>, or the link's key as parent when there is no ticket; a PR review adds verdict and comments @file.json; text for your own use, such as a PR body: internal true). When sent: docket draft set FR-9#16 state sent ref <permalink> sent - with the wording actually sent.
 Values: quote text; @path reads a file, - reads stdin (pass long text with a quoted heredoc, <<'EOF'), null clears. A set changes all its fields or none; an error says what to type in try.
 A ticket's documents (plans, reports, data) are files in its folder (docket ticket show gives it); read and edit them there with your own file tools, never through docket.

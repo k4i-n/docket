@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { Ctx, Result } from "./commands.ts";
 import { all, getTicket, numberSteps, one, type StepRow, transaction } from "./db.ts";
 import { didText, findLiveDid, isDid, rowDid } from "./did.ts";
+import { namedDate } from "./stalled.ts";
 import { DocketError, isDate, nowIso, nowTs, shiftDate, today } from "./util.ts";
 
 const MAX_NAME = 80;
@@ -159,8 +160,10 @@ export function add(
   });
   const n = numberOf(ctx, made);
   const did = stepDid(ctx.db, made);
+  const named = date === null ? namedDate(title) : null;
+  const hint = named === null ? "" : `\nthe title names ${named}: docket step set ${did} date ${named}`;
   return {
-    text: `${did}  ${id}  ${title}${date === null ? "" : ` · on ${date}`} · added`,
+    text: `${did}  ${id}  ${title}${date === null ? "" : ` · on ${date}`} · added${hint}`,
     json: { did, ticket_id: id, n, title, on: date, description: about },
   };
 }
@@ -200,8 +203,6 @@ export function edit(
 
 export function later(ctx: Ctx, id: string, n: string, when: string): Result {
   const step = getStep(ctx, id, n);
-  if (step.on_date === null)
-    throw new DocketError(`step ${stepDid(ctx.db, step)} on ${id} has no date; step it with on to date it`);
   const date = onDate(ctx, when);
   if (date === null) throw new DocketError("later takes a date: tomorrow, 2d or YYYY-MM-DD");
   transaction(ctx.db, () => {
