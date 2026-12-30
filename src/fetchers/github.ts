@@ -12,14 +12,14 @@ const MAX_DETAIL = 240;
 
 const FACT_FIELDS = `additions deletions changedFiles baseRefName totalCommentsCount
         repository { defaultBranchRef { name } }
-        latestReviews(first: 20) { nodes { state author { login } } }
+        latestReviews(first: 20) { nodes { state submittedAt author { login } } }
         reviewRequests(first: 10) { nodes { requestedReviewer { ... on User { login } ... on Team { name } } } }`;
 const HTML_TAG =
   /<\/?(?:a|b|blockquote|br|code|del|details|div|em|h[1-6]|hr|i|img|li|ol|p|pre|span|strong|sub|summary|sup|table|tbody|td|th|thead|tr|ul)\b[^>]*>/gi;
 
 const PR_FIELDS = `url title headRefName body state merged isDraft reviewDecision viewerDidAuthor author { login avatarUrl(size: 40) }
         ${FACT_FIELDS}
-        commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }`;
+        commits(last: 1) { nodes { commit { committedDate statusCheckRollup { state } } } }`;
 
 const REVIEWED: Record<string, string> = { APPROVED: "approved", CHANGES_REQUESTED: "changes", COMMENTED: "commented" };
 
@@ -60,9 +60,9 @@ type Pr = {
   baseRefName?: string;
   totalCommentsCount?: number;
   repository?: { defaultBranchRef: { name: string } | null };
-  latestReviews?: { nodes: { state: string; author?: { login: string } | null }[] };
+  latestReviews?: { nodes: { state: string; submittedAt?: string | null; author?: { login: string } | null }[] };
   reviewRequests?: { nodes: { requestedReviewer: { login?: string; name?: string } | null }[] };
-  commits?: { nodes: { commit: { statusCheckRollup: { state: string } | null } }[] };
+  commits?: { nodes: { commit: { committedDate?: string; statusCheckRollup: { state: string } | null } }[] };
   viewerLatestReview?: { url: string; body: string; state: string; submittedAt: string | null } | null;
 };
 type Searched = { requested: { nodes: Pr[] }; mine: { nodes: Pr[] } };
@@ -118,6 +118,15 @@ function decision(pr: Pr): string | null {
   if (pr.reviewDecision) return pr.reviewDecision;
   const states = (pr.latestReviews?.nodes ?? []).map((r) => r.state);
   return ["CHANGES_REQUESTED", "APPROVED"].find((s) => states.includes(s)) ?? null;
+}
+
+function askedAt(pr: Pr, state: string): string | undefined {
+  if (state === "checks failing") return pr.commits?.nodes[0]?.commit.committedDate;
+  if (state !== "changes requested") return undefined;
+  return (pr.latestReviews?.nodes ?? [])
+    .flatMap((r) => (r.state === "CHANGES_REQUESTED" && r.submittedAt ? [r.submittedAt] : []))
+    .sort()
+    .at(-1);
 }
 
 export function prState(pr: Pr): { state: string; needsMe: boolean } {
@@ -204,6 +213,7 @@ async function fetchGithub(sys: System, ctx: Ctx, cursor: string | null): Promis
       avatar: pr.author?.avatarUrl,
       state: s.state,
       needs_me: s.needsMe && pr.viewerDidAuthor === true,
+      asked_at: askedAt(pr, s.state),
       context: context(pr),
       body: body(pr),
       detail: detail(pr),
