@@ -7,6 +7,7 @@ import {
   existsSync,
   mkdirSync,
   readdirSync,
+  renameSync,
   rmSync,
   statSync,
 } from "node:fs";
@@ -19,6 +20,7 @@ import { DocketError } from "./util.ts";
 export type Backup = { name: string; path: string; size: number; at: string };
 export type BackupState = { at: string; name: string | null; error: string | null };
 
+const PARTIAL = ".partial";
 const NAME = /^docket-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})(-before-(?:restore|delete|merge))?(-\d+)?\.db$/;
 
 export function backupDir(setting: string, dbPath: string): string {
@@ -31,6 +33,15 @@ export function backupDir(setting: string, dbPath: string): string {
 function copyFiles(from: string, to: string): void {
   if (platform() === "darwin") execFileSync("/bin/cp", ["-cRp", from, to]);
   else cpSync(from, to, { recursive: true, preserveTimestamps: true, mode: constants.COPYFILE_FICLONE });
+}
+
+function forgetSaid(path: string): void {
+  const db = new DatabaseSync(path);
+  try {
+    db.exec("PRAGMA secure_delete = ON; DELETE FROM said;");
+  } finally {
+    db.close();
+  }
 }
 
 function stamp(now: Date): string {
@@ -59,10 +70,21 @@ export function backup(db: DatabaseSync, dir: string, files: string, now: Date, 
   let name = `docket-${stamp(now)}${suffix}.db`;
   for (let n = 2; existsSync(join(dir, name)); n++) name = `docket-${stamp(now)}${suffix}-${n}.db`;
   const path = join(dir, name);
-  db.prepare("VACUUM INTO ?").run(path);
-  chmodSync(path, 0o600);
-  if (existsSync(files)) copyFiles(files, filesOf(path));
-  else mkdirSync(filesOf(path), { mode: 0o700 });
+  for (const left of readdirSync(dir).filter((f) => f.startsWith("docket-") && f.endsWith(PARTIAL)))
+    rmSync(join(dir, left), { recursive: true, force: true });
+  const [newDb, newFiles] = [path + PARTIAL, filesOf(path) + PARTIAL];
+  try {
+    db.prepare("VACUUM INTO ?").run(newDb);
+    chmodSync(newDb, 0o600);
+    forgetSaid(newDb);
+    if (existsSync(files)) copyFiles(files, newFiles);
+    else mkdirSync(newFiles, { mode: 0o700 });
+    renameSync(newFiles, filesOf(path));
+    renameSync(newDb, path);
+  } catch (error) {
+    for (const made of [newDb, newFiles, filesOf(path)]) rmSync(made, { recursive: true, force: true });
+    throw error;
+  }
   for (const old of listBackups(dir).slice(keep)) {
     rmSync(old.path);
     rmSync(filesOf(old.path), { recursive: true, force: true });
