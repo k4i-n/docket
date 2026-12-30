@@ -21,7 +21,7 @@ import {
   type WaitRow,
 } from "./db.ts";
 import { type DidKind, type DidRow, didRow, didText, goneError, isDid } from "./did.ts";
-import { reindex, ticketFolder } from "./files.ts";
+import { listFiles, reindex, ticketFolder } from "./files.ts";
 import * as items from "./items.ts";
 import { type Level, plate } from "./plate.ts";
 import * as steps from "./steps.ts";
@@ -183,6 +183,7 @@ const DEFAULT_PAGE = 50;
 const MAX_PAGE = 500;
 const LOG_PAGE = 10;
 const LOG_FULL_PAGE = 20;
+const FILES_SHOWN = 20;
 const MAX_LINE = 160;
 
 function fail(message: string, data: Record<string, unknown> = {}): never {
@@ -638,6 +639,17 @@ function logLine(e: EventRow): Entity {
   return { at: e.ts, ticket: e.ticket_id, kind: e.kind, source: e.source, text: e.text, ref: e.ref };
 }
 
+function newestFiles(ctx: Ctx, ticket: string, files: Entity[]): Entity[] {
+  if (files.length <= FILES_SHOWN) return files;
+  const newest = new Set(
+    listFiles(ctx.files, ticket)
+      .sort((a, b) => b.modified.localeCompare(a.modified))
+      .slice(0, FILES_SHOWN)
+      .map((f) => f.path),
+  );
+  return files.filter((f) => newest.has(String(f.title)));
+}
+
 function ticketShow(ctx: Ctx, d: DidRow, full: boolean): Entity {
   const t = getTicket(ctx.db, d.ticket ?? "");
   reindex(ctx.db, ctx.files);
@@ -648,7 +660,9 @@ function ticketShow(ctx: Ctx, d: DidRow, full: boolean): Entity {
     const open = full ? list : list.filter((e) => !CLOSED.includes(String(e.state)));
     const shut = list.length - open.length;
     if (shut > 0) closed.push(`${shut} ${name} (docket ${KIND_OF[kind]} list ${t.id} --all)`);
-    out[name] = open.length === 0 ? null : open;
+    const shown = kind === "file" && !full ? newestFiles(ctx, t.id, open) : open;
+    if (shown.length < open.length) closed.push(`${open.length - shown.length} more files (docket file list ${t.id})`);
+    out[name] = shown.length === 0 ? null : shown;
   }
   out.closed = closed.length === 0 ? null : closed;
   const log = all<EventRow>(

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
@@ -513,4 +513,21 @@ describe("unknown kind and verb", () => {
     assert.deepEqual(refused(() => call(ctx, "task", "list")).allowed, [...entity.KINDS]);
     assert.deepEqual(refused(() => call(ctx, "log", "show", { key: "x" })).allowed, ["list", "add"]);
   });
+});
+
+test("a ticket shows its newest 20 files and names the rest", () => {
+  const ctx = setup();
+  ticketWithSteps(ctx);
+  const folder = join(ctx.files, "ENG-1");
+  mkdirSync(folder, { recursive: true });
+  for (let i = 0; i < 25; i++) {
+    const path = join(folder, `f${String(i).padStart(2, "0")}.md`);
+    writeFileSync(path, "x");
+    utimesSync(path, 1_700_000_000 + i, 1_700_000_000 + i);
+  }
+  const shown = call(ctx, "ticket", "show", { key: "ENG-1" });
+  const files = (shown.files as Data[]).map((f) => f.title);
+  assert.equal(files.length, 20);
+  assert.ok(files.includes("f24.md") && !files.includes("f04.md"));
+  assert.ok((shown.closed as string[]).includes("5 more files (docket file list ENG-1)"));
 });
