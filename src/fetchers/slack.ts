@@ -437,6 +437,12 @@ async function nameOf(dir: Directory, m: Match, fallback: string): Promise<strin
   return m.user ? await dir.user(m.user) : (m.username ?? fallback);
 }
 
+function isCalled(name: string, who: string): boolean {
+  const want = who.trim().replace(/^@/, "").toLowerCase();
+  const full = name.toLowerCase();
+  return want !== "" && (full === want || full.split(/\s+/)[0] === want);
+}
+
 async function byline(dir: Directory, m: Match): Promise<{ author: string | null; avatar: string | null }> {
   if (!m.user) return { author: m.username ?? null, avatar: null };
   return { author: await dir.user(m.user), avatar: await dir.avatar(m.user) };
@@ -619,7 +625,11 @@ async function search(sys: System, way: Way, query: string, floor: number): Prom
       sort_dir: "desc",
       count: String(SEARCH_COUNT),
       page: String(page),
+    }).catch((error: unknown) => {
+      if (page === 1) throw error;
+      return null;
     });
+    if (r === null) return { found, cut: true };
     const matches = r.messages?.matches ?? [];
     found.push(...matches);
     if (matches.length < SEARCH_COUNT || Number(matches.at(-1)?.ts) <= floor) return { found, cut: false };
@@ -665,10 +675,16 @@ async function fetchSlack(sys: System, ctx: Ctx, cursor: string | null, spec: Ke
   const kept = (m: Match) => !ignored(m);
   const since = cursor ?? String(Math.floor(ctx.now.getTime() / 1000) - FIRST_LOOK_S);
   const day = (s: number) => new Date((s - DAY_S) * 1000).toISOString().slice(0, 10);
-  const after = day(Number(since) - (cursor === null ? 0 : SEARCH_LAG_S));
+  // Search can list a message minutes late, so look back past the cursor for ones not stored yet.
+  const floor = cursor === null ? Number(since) : Math.min(Number(since), ctx.now.getTime() / 1000 - SEARCH_LAG_S);
+  const after = day(floor);
   const threadsAfter = day(Math.min(Number(since), Math.floor(ctx.now.getTime() / 1000) - THREAD_LOOK_S));
   const known = (message: string) =>
-    one(ctx.db, "SELECT 1 FROM item WHERE instr(url, ?) = 1 LIMIT 1", message) !== undefined;
+    one(
+      ctx.db,
+      "SELECT 1 FROM item WHERE instr(url, ?1) = 1 UNION ALL SELECT 1 FROM item_fold WHERE instr(url, ?1) = 1 LIMIT 1",
+      message,
+    ) !== undefined;
   const answers = all<ItemRow>(ctx.db, "SELECT * FROM item WHERE source = 'slack' AND kind = 'thread'").flatMap((i) => {
     const thread = threadOf(i.url ?? "");
     return thread === null ? [] : [{ ...thread, at: Date.parse(i.changed_at) / 1000 }];
@@ -679,8 +695,6 @@ async function fetchSlack(sys: System, ctx: Ctx, cursor: string | null, spec: Ke
       thread !== null && answers.some((a) => a.channel === thread.channel && a.ts === thread.ts && a.at >= Number(m.ts))
     );
   };
-  // Search can list a message minutes late, so look back past the cursor for ones not stored yet.
-  const floor = cursor === null ? Number(since) : Number(since) - SEARCH_LAG_S;
   const newer = (m: Match) =>
     Number(m.ts) > Number(since) ||
     (Number(m.ts) > floor && !known(m.permalink.split("?")[0] ?? m.permalink) && !inAnswer(m));
@@ -889,9 +903,11 @@ async function fetchSlack(sys: System, ctx: Ctx, cursor: string | null, spec: Ke
     if (messages === null) continue;
     const after = messages.filter((m) => m.user !== me && Number(m.ts) > Number(askedAt) && m.ts !== thread.ts);
     const waitedOn = after.length === 0 ? new Set<string>() : await dir.idsOf(w.who);
-    const reply = after.find(
+    let reply = after.find(
       (m) => waitedOn !== null && (waitedOn.size === 0 || (m.user !== undefined && waitedOn.has(m.user))),
     );
+    if (waitedOn === null)
+      for (const m of after) if (reply === undefined && isCalled(await nameOf(dir, m, ""), w.who)) reply = m;
     const aside = after.at(-1);
     let title: string | null = null;
     let body: string | undefined;

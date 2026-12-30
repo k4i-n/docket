@@ -2051,6 +2051,11 @@ describe("slack", () => {
     found = [...many.slice(0, 5), mention(ts(105, "500000")), ...many.slice(5)];
     assert.match(await docket("fetch", "slack-acme"), /items: 1 new/);
     assert.match(await docket("fetch", "slack-acme"), /nothing new|items: 0 new/);
+    const paged = httpAnswer;
+    found = [...Array.from({ length: 130 }, (_, i) => mention(ts(130 - i, "900000"))).reverse(), ...found];
+    found.sort((a, b) => Number(b.ts) - Number(a.ts));
+    httpAnswer = (url, body) => (url.includes("page=2") ? { status: 429, body: "" } : paged(url, body));
+    assert.match(await docket("fetch", "slack-acme"), /items: \d+ new/);
   });
 
   test("a wait whose thread cannot be read is a warning; the rest still syncs, and an unknown sender does not answer it", async () => {
@@ -2061,6 +2066,7 @@ describe("slack", () => {
     await docket("wait", "ENG-42", "Ana", permalink(gone));
     await docket("wait", "ENG-42", "Ana", permalink(live));
     const reply = (Date.now() / 1000 + 5).toFixed(6);
+    let replier = "bob";
     const ok = (body: unknown) => ({ status: 200, body: JSON.stringify({ ok: true, ...(body as object) }) });
     const channel = { id: "C01", name: "ops" };
     httpAnswer = (url) => {
@@ -2070,7 +2076,7 @@ describe("slack", () => {
       if (u.pathname === "/api/conversations.replies")
         return u.searchParams.get("ts") === gone
           ? { status: 200, body: JSON.stringify({ ok: false, error: "thread_not_found" }) }
-          : ok({ messages: [{ ts: reply, user: "U9", username: "bob", text: "not Ana", channel }] });
+          : ok({ messages: [{ ts: reply, username: replier, text: "done", channel }] });
       if (u.pathname !== "/api/search.messages")
         return { status: 200, body: JSON.stringify({ ok: false, error: "internal_error" }) };
       const mine = (u.searchParams.get("query") ?? "").startsWith(`<@${ME}>`);
@@ -2080,6 +2086,9 @@ describe("slack", () => {
     await docket("fetch", "slack-acme");
     assert.match(await itemsOf("--needs-me"), /urgent/);
     assert.equal((await waitsText(dbFile, new Date())).trim().split("\n").length, 2);
+    replier = "ana";
+    await docket("fetch", "slack-acme");
+    assert.equal((await waitsText(dbFile, new Date())).trim().split("\n").length, 1);
     const db = new DatabaseSync(dbFile);
     const warning = db.prepare("SELECT warning FROM source WHERE name = 'slack-acme'").get() as { warning: string };
     db.close();
