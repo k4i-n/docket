@@ -25,7 +25,7 @@ import { listFiles, reindex, ticketFolder } from "./files.ts";
 import * as items from "./items.ts";
 import { type Level, plate } from "./plate.ts";
 import * as steps from "./steps.ts";
-import { cut, DocketError, nowIso, today } from "./util.ts";
+import { cut, DocketError, nowIso, sendTime, today } from "./util.ts";
 import * as waits from "./waits.ts";
 import { yaml } from "./yaml.ts";
 
@@ -45,6 +45,7 @@ export type EntityCall = {
   all?: boolean;
   full?: boolean;
   since?: string;
+  session?: string;
 };
 export type Entity = Record<string, unknown>;
 
@@ -688,6 +689,10 @@ function show(ctx: Ctx, d: DidRow, full = false): Entity {
   return d.kind === "ticket" ? ticketShow(ctx, d, full) : rowEntity(ctx, d, true);
 }
 
+function quoted(value: string): string {
+  return /^[\w.:/#@-]+$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`;
+}
+
 function page(list: Entity[], call: EntityCall, kind: string, parent: string | null): Entity {
   const n = call.n ?? DEFAULT_PAGE;
   if (!Number.isInteger(n) || n < 1 || n > MAX_PAGE) fail(`n is a count from 1 to ${MAX_PAGE}`);
@@ -695,13 +700,16 @@ function page(list: Entity[], call: EntityCall, kind: string, parent: string | n
   const shown = list.slice(offset, offset + n);
   const more = list.length - offset - shown.length;
   const all = call.all === true ? " --all" : "";
+  const where = Object.entries(call.fields ?? {}).flatMap(([field, wanted]) =>
+    field === "parent" ? [] : (wanted ?? "null").split("\u0000").map((w) => ` ${field} ${quoted(w)}`),
+  );
   return {
     items: shown,
     total: list.length,
     more: more > 0 ? more : null,
     try:
       more > 0
-        ? `docket ${kind} list${parent === null ? "" : ` ${parent}`} -n ${n} --offset ${offset + n}${all}`
+        ? `docket ${kind} list${parent === null ? "" : ` ${parent}`}${where.join("")} -n ${n} --offset ${offset + n}${all}`
         : null,
   };
 }
@@ -817,16 +825,15 @@ function logList(ctx: Ctx, call: EntityCall): Entity {
     ...(since === null ? [] : [since]),
     ...(filters.kind === undefined || filters.kind === null ? [] : [filters.kind]),
   ];
-  const lines = all<EventRow>(
-    ctx.db,
-    `SELECT * FROM event WHERE ${where.join(" AND ")} ORDER BY id ${ticket === null ? "ASC" : "DESC"}`,
-    ...args,
-  ).map(logLine);
+  const lines = all<EventRow>(ctx.db, `SELECT * FROM event WHERE ${where.join(" AND ")} ORDER BY id DESC`, ...args).map(
+    logLine,
+  );
   const shown = lines.slice(offset, offset + n);
   const more = lines.length - offset - shown.length;
   const query = [
     ticket === null ? "" : ` ${ticket}`,
     date === null ? "" : ` date ${date}`,
+    filters.kind ? ` kind ${filters.kind}` : "",
     since === null ? "" : ` --since ${since}`,
   ].join("");
   return {
@@ -916,7 +923,7 @@ function stepAfter(ctx: Ctx, ticket: string, value: string | null): number | nul
   return step.n;
 }
 
-function setTicket(ctx: Ctx, d: DidRow, fields: Values, hooks: Hooks | null): DidRow {
+function setTicket(ctx: Ctx, d: DidRow, fields: Values): DidRow {
   let id = d.ticket ?? "";
   const plain: [string, string][] = [
     ["title", "title"],
@@ -944,8 +951,6 @@ function setTicket(ctx: Ctx, d: DidRow, fields: Values, hooks: Hooks | null): Di
   }
   if (has(fields, "into")) {
     const into = liveTicket(ctx, text(fields, "into") ?? "");
-    commands.checkMerge(ctx, id, into);
-    hooks?.backupBefore("merge");
     commands.mergeTicket(ctx, id, into);
     return ticketDidRow(ctx, into, "ticket") as DidRow;
   }
@@ -1002,19 +1007,19 @@ function reopenStep(ctx: Ctx, s: StepRow, did: string): void {
   }
 }
 
-function setGate(ctx: Ctx, d: DidRow, fields: Values): void {
+function setGate(ctx: Ctx, d: DidRow, fields: Values, session: string | null): void {
   const state = text(fields, "state");
   const said = text(fields, "said");
   const answer = state === "yes" || state === "no" ? state : null;
   if (said !== null && answer === null) fail("said goes with state yes or no", { field: "said" });
   if (answer !== null && said === null)
     fail("a gate is the human's to answer: quote the words they typed", {
-      try: `docket gate set ${keyOf(ctx, d)} state ${answer} said "<their exact words>"`,
+      try: `docket gate set ${keyOf(ctx, d)} state ${answer} said "<a whole sentence they typed>"`,
     });
   if (state === null || state === "open") return;
   if (openGate(ctx, d.ticket ?? "")?.id !== d.id) fail(`${keyOf(ctx, d)} is not the open gate`);
   if (answer !== null && said !== null) {
-    commands.answerGateFromChat(ctx, d.ticket ?? "", answer, said);
+    commands.answerGateFromChat(ctx, d.ticket ?? "", answer, said, session);
     return;
   }
   commands.set(ctx, d.ticket ?? "", "gate", "");
@@ -1026,7 +1031,7 @@ function setWait(ctx: Ctx, d: DidRow, fields: Values): void {
   const state = text(fields, "state");
   const now = waitState(ctx, w);
   if (state === "open" && now !== "open") {
-    if (now === "later") waits.unpinged(ctx, key, null, null);
+    if (now === "later") waits.remind(ctx, key, null);
     else waits.reopenWait(ctx, key);
   }
   if (state === "answered" && now !== "answered") {
@@ -1039,7 +1044,7 @@ function setWait(ctx: Ctx, d: DidRow, fields: Values): void {
   }
   if (state === "later" || has(fields, "until")) {
     if (now === "answered" || now === "dropped") waits.reopenWait(ctx, key);
-    waits.pinged(ctx, key, text(fields, "until") ?? "1d");
+    waits.remind(ctx, key, text(fields, "until") ?? "1d");
   }
 }
 
@@ -1079,7 +1084,11 @@ function setDraft(ctx: Ctx, d: DidRow, fields: Values): void {
       ctx.db.prepare("UPDATE draft SET send_at = ? WHERE id = ?").run(sendAt, r.id);
     reread();
   }
-  if (has(fields, "at")) commands.draftSendAt(ctx, owner, r.label, text(fields, "at"));
+  if (has(fields, "at")) {
+    const at = text(fields, "at");
+    const send = at === null ? null : sendTime(ctx.now, at, ctx.config.timezone, ctx.config.laterHour, "at");
+    commands.draftSendAt(ctx, owner, r.label, send);
+  }
   if (has(fields, "match") || has(fields, "match_ref")) {
     const match = text(fields, "match");
     const ref = text(fields, "match_ref");
@@ -1155,15 +1164,19 @@ function nextStep(ctx: Ctx, ticket: string): Entity | null {
   return d === undefined ? null : summary(rowEntity(ctx, d, false));
 }
 
-function set(ctx: Ctx, kind: Kind, d: DidRow, fields: Values, hooks: Hooks | null): Entity {
+function set(ctx: Ctx, kind: Kind, d: DidRow, fields: Values, hooks: Hooks | null, session: string | null): Entity {
   checkFields(kind, "set", fields, statesOf(ctx, kind));
   checkRev(d, fields);
   const changes = Object.keys(fields).filter((f) => f !== "rev");
   if (changes.length === 0) fail(`give at least one field to set: ${Object.keys(SPECS[kind].set).join(", ")}`);
+  if (kind === "ticket" && has(fields, "into")) {
+    commands.checkMerge(ctx, d.ticket ?? "", liveTicket(ctx, text(fields, "into") ?? ""));
+    hooks?.backupBefore("merge");
+  }
   const after = transaction(ctx.db, () => {
-    if (kind === "ticket") return setTicket(ctx, d, fields, hooks);
+    if (kind === "ticket") return setTicket(ctx, d, fields);
     if (kind === "step") setStep(ctx, d, fields);
-    if (kind === "gate") setGate(ctx, d, fields);
+    if (kind === "gate") setGate(ctx, d, fields, session);
     if (kind === "wait") setWait(ctx, d, fields);
     if (kind === "draft") setDraft(ctx, d, fields);
     if (kind === "note") setNote(ctx, d, fields);
@@ -1227,7 +1240,9 @@ function add(ctx: Ctx, kind: Kind, call: EntityCall, stdin: string | null): Enti
     if (kind === "gate") {
       if (openGate(ctx, ticket) !== null)
         fail(`${ticket} already has an open gate`, { try: `docket gate set ${ticket} state dropped` });
-      commands.set(ctx, ticket, "gate", text(fields, "question") ?? "");
+      const question = text(fields, "question") ?? "";
+      if (!commands.asks(question)) fail('a gate is a yes/no question: end it with "?"', { field: "question" });
+      commands.set(ctx, ticket, "gate", question);
       return openGate(ctx, ticket) as DidRow;
     }
     if (kind === "wait") {
@@ -1272,24 +1287,30 @@ function addDraft(ctx: Ctx, parent: string, fields: Values): Entity {
   return show(ctx, made);
 }
 
+function checkEmpty(ctx: Ctx, d: DidRow): void {
+  const id = d.ticket ?? "";
+  const held = all<DidRow>(
+    ctx.db,
+    "SELECT * FROM did WHERE ticket = ? AND kind <> 'ticket' AND gone_at IS NULL",
+    id,
+  ).filter((c) => c.kind !== "gate" || gateState(ctx, c) !== "dropped");
+  const events = one<{ n: number }>(ctx.db, "SELECT count(*) AS n FROM event WHERE ticket_id = ?", id)?.n ?? 0;
+  if (held.length > 0 || events > 0)
+    fail(`${id} holds ${held.length} entities and ${events} log lines; only an empty ticket is removed`, {
+      try: `docket ticket set ${id} state done`,
+    });
+}
+
 function remove(ctx: Ctx, kind: Kind, d: DidRow, fields: Values, hooks: Hooks | null): Entity {
   checkRev(d, fields);
   const before = { ...show(ctx, d), state: "removed" };
+  if (kind === "ticket") {
+    checkEmpty(ctx, d);
+    hooks?.backupBefore("delete");
+  }
   transaction(ctx.db, () => {
     if (kind === "ticket") {
-      const id = d.ticket ?? "";
-      const held = all<DidRow>(
-        ctx.db,
-        "SELECT * FROM did WHERE ticket = ? AND kind <> 'ticket' AND gone_at IS NULL",
-        id,
-      ).filter((c) => c.kind !== "gate" || gateState(ctx, c) !== "dropped");
-      const events = one<{ n: number }>(ctx.db, "SELECT count(*) AS n FROM event WHERE ticket_id = ?", id)?.n ?? 0;
-      if (held.length > 0 || events > 0)
-        fail(`${id} holds ${held.length} entities and ${events} log lines; only an empty ticket is removed`, {
-          try: `docket ticket set ${id} state done`,
-        });
-      hooks?.backupBefore("delete");
-      commands.deleteTicket(ctx, id);
+      commands.deleteTicket(ctx, d.ticket ?? "");
       return;
     }
     if (kind === "step") {
@@ -1345,7 +1366,7 @@ function dispatch(ctx: Ctx, call: EntityCall, hooks: Hooks | null, stdin: string
   const d = resolveKey(ctx, key, kind);
   checkKind(ctx, d, kind, verb, key);
   if (verb === "show") return show(ctx, d, call.full === true);
-  if (verb === "set") return set(ctx, kind, d, call.fields ?? {}, hooks);
+  if (verb === "set") return set(ctx, kind, d, call.fields ?? {}, hooks, call.session ?? null);
   return remove(ctx, kind, d, call.fields ?? {}, hooks);
 }
 
@@ -1487,11 +1508,11 @@ function findHits(ctx: Ctx, q: string, ticket: string | null): Entity[] {
     if (inTicket(g.ticket)) add(g, g.label ?? "", g.label ?? "");
   const logs = all<EventRow>(
     ctx.db,
-    `SELECT * FROM event WHERE ${hasTerms(["text"], terms.length)} ORDER BY id DESC LIMIT ${FIND_LOGS}`,
+    `SELECT * FROM event WHERE ${hasTerms(["text"], terms.length)}${ticket === null ? "" : ` AND ticket_id = ?${terms.length + 1}`}
+     ORDER BY id DESC LIMIT ${FIND_LOGS}`,
     ...likes,
-  )
-    .filter((e) => inTicket(e.ticket_id))
-    .map((e): Entity => ({ kind: "log", ticket: e.ticket_id, at: e.ts, match: snippet(e.text, terms) }));
+    ...(ticket === null ? [] : [ticket]),
+  ).map((e): Entity => ({ kind: "log", ticket: e.ticket_id, at: e.ts, match: snippet(e.text, terms) }));
   return [...first, ...titled, ...rest, ...logs];
 }
 

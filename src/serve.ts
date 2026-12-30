@@ -19,6 +19,7 @@ import { fileHref, filesRoot, insideFolder, looksText, reindex, show } from "./f
 import { type System, system } from "./keys.ts";
 import { isPaired, loadPhones, newPhone, phoneName, phonesPath, savePhones } from "./phones.ts";
 import { qrSvg } from "./qr.ts";
+import { forget } from "./said.ts";
 import { loadToken, tokenPath } from "./token.ts";
 import { afterDuration, DocketError, nowIso } from "./util.ts";
 import {
@@ -294,6 +295,7 @@ export function serve(options: ServeOptions): Promise<Server> {
   const backupIfDue = () => {
     try {
       const c = ctx();
+      forget(db, c.now);
       if (!c.config.autoBackup) return;
       const every = Date.parse(afterDuration(new Date(0), c.config.backupEvery, "backupEvery"));
       const newest = listBackups(folder())[0];
@@ -307,6 +309,7 @@ export function serve(options: ServeOptions): Promise<Server> {
   function restore(name: string): Result {
     const source = checkRestorable(folder(), name);
     const saved = backup(db, folder(), files, options.now(), Number.POSITIVE_INFINITY, "-before-restore");
+    runner.forget();
     db.close();
     watch.close();
     try {

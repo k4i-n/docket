@@ -77,12 +77,18 @@ export class Runner {
   private readonly sys: System;
   private readonly ctx: () => Ctx;
   private readonly changed: () => void;
+  private database = 0;
 
   constructor(builtIns: (c: Ctx) => Fetcher[], sys: System, ctx: () => Ctx, changed: () => void = () => {}) {
     this.builtIns = builtIns;
     this.sys = sys;
     this.ctx = ctx;
     this.changed = changed;
+  }
+
+  // A fetch that began before a restore read the replaced database's cursor, so its result must not reach the restored one.
+  forget(): void {
+    this.database++;
   }
 
   fetchers(c: Ctx): Fetcher[] {
@@ -118,14 +124,18 @@ export class Runner {
     const state = this.state(f.name);
     if (state.running) return `${f.name}: already running`;
     state.running = true;
+    const database = this.database;
+    const replaced = () => database !== this.database;
     this.changed();
     try {
       state.check = await f.check(this.sys);
       if (!state.check.ok) throw new DocketError(state.check.how);
       const cursor = one<SourceRow>(this.ctx().db, "SELECT * FROM source WHERE name = ?", f.name)?.cursor ?? null;
       const fetched = await f.fetch(this.sys, this.ctx(), cursor);
+      if (replaced()) return `${f.name}: skipped, the database was restored meanwhile`;
       return `${f.name}: ${write(this.ctx(), f.name, fetched)}`;
     } catch (error) {
+      if (replaced()) return `${f.name}: skipped, the database was restored meanwhile`;
       const message = error instanceof Error ? lastLine(error.message) : String(error);
       sources.synced(this.ctx(), f.name, { cursor: null, error: message, warning: null });
       return `${f.name}: ${message}`;

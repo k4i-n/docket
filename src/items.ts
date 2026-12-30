@@ -46,6 +46,7 @@ export type ItemInput = {
   body: string | null;
   detail: string | null;
   handled: string | null;
+  asked_at: string | null;
   judge: boolean;
 };
 
@@ -79,6 +80,7 @@ const INPUT_KEYS = [
   "body",
   "detail",
   "handled",
+  "asked_at",
   "judge",
 ];
 
@@ -471,13 +473,18 @@ function writeItem(ctx: Ctx, given: ItemInput, withEvents: boolean): Upsert {
     judge: input.judge && reworded ? 1 : existing.judge,
   };
   const fields = Object.keys(next) as (keyof typeof next)[];
-  if (fields.every((f) => next[f] === existing[f])) return "unchanged";
+  const askedSince =
+    next.needs_me === 1 &&
+    existing.closed_at !== null &&
+    input.asked_at !== null &&
+    input.asked_at > existing.closed_at;
+  if (!askedSince && fields.every((f) => next[f] === existing[f])) return "unchanged";
   const stateChanged = next.state !== existing.state;
   const ignored = existing.ignored ?? (repoExcluded(ctx.config, { ...existing, ...next }) ? "repo" : null);
   const needsAgain = next.needs_me === 1 && existing.needs_me === 0;
   const isReview = next.kind === "review_request";
   const requestedAgain = needsAgain || (next.needs_me === 1 && FINISHED_STATES.includes(existing.state ?? ""));
-  const reopen = ignored === null && (isReview ? requestedAgain : stateChanged || needsAgain);
+  const reopen = ignored === null && (isReview ? requestedAgain : stateChanged || needsAgain || askedSince);
   const closedAt = reopen ? null : ignored === null ? existing.closed_at : (existing.closed_at ?? at);
   const snoozedUntil = reopen ? null : existing.snoozed_until;
   const askAgain = reopen && isReview;
@@ -516,6 +523,13 @@ function avatarUrl(line: number, value: unknown): string | null {
   const url = text(line, "avatar", value);
   if (url !== null && !url.startsWith("https://")) throw new DocketError(`line ${line}: avatar must be an https URL`);
   return url;
+}
+
+function askedAt(line: number, value: unknown): string | null {
+  const at = text(line, "asked_at", value);
+  if (at === null) return null;
+  if (Number.isNaN(Date.parse(at))) throw new DocketError(`line ${line}: asked_at must be an ISO time`);
+  return new Date(at).toISOString();
 }
 
 function detailText(line: number, value: unknown): string | null {
@@ -580,6 +594,7 @@ export function parseItems(ctx: Ctx, input: string): ItemInput[] {
       body: text(line, "body", o.body),
       detail: detailText(line, o.detail),
       handled: text(line, "handled", o.handled),
+      asked_at: askedAt(line, o.asked_at),
       judge: o.judge === true,
     });
   }
@@ -825,6 +840,7 @@ export function link(ctx: Ctx, id: string, url: string, options: LinkOptions): R
       body: null,
       detail: null,
       handled: null,
+      asked_at: null,
     },
     false,
   );

@@ -148,7 +148,8 @@ export function mergeFolder(root: string, id: string, into: string): void {
   for (const name of readdirSync(from)) {
     const ext = extname(name);
     const stem = name.slice(0, name.length - ext.length);
-    const dest = existsSync(join(target, name)) ? `${stem} (from ${id})${ext}` : name;
+    let dest = name;
+    for (let n = 1; existsSync(join(target, dest)); n++) dest = `${stem} (from ${id}${n === 1 ? "" : ` ${n}`})${ext}`;
     moveAcross(join(from, name), join(target, dest));
   }
   rmSync(from, { recursive: true });

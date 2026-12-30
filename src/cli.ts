@@ -67,7 +67,7 @@ fields  ticket  add id title [state]; set state id title summary owner repo work
                 priority updated after into
         step    add title [after <n>] [date] [description]; set state title after date description evidence
                 states open started done dropped; closing one returns next
-        gate    add question; set state dropped, or yes|no said "<the human's exact words>"
+        gate    add question; set state dropped, or yes|no said "<a whole sentence the human typed>"
         wait    add who url [until 1d]; set state until; states open later answered dropped
         draft   add <ticket | link> label [text channel at link verdict comments internal]
                 set state label text channel at link verdict comments internal sent ref match match_ref
@@ -243,7 +243,15 @@ function entityCall(kind: string, rest: string[], values: Values, io: Io): Call 
   }
   const [key, ...fieldArgs] = args;
   if (key === undefined) fail(`docket ${kind} ${verb} <key>: a key is FR-9, FR-9#15, a link or d#2440`);
-  return c("entity", { kind, verb, key, fields: pairs(fieldArgs, io, false), ...full });
+  const session = kind === "gate" ? io.env.CLAUDE_CODE_SESSION_ID : undefined;
+  return c("entity", {
+    kind,
+    verb,
+    key,
+    fields: pairs(fieldArgs, io, false),
+    ...(session === undefined ? {} : { agent: session }),
+    ...full,
+  });
 }
 
 function itemCall(rest: string[], values: Values): Call {

@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { chmodSync, mkdirSync, statSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { DEFAULTS, REVIEW_ASK, WORKSPACE } from "./config.ts";
@@ -16,6 +16,7 @@ export type Ticket = {
   worktree: string | null;
   branch: string | null;
   gate: string | null;
+  gate_at: string | null;
   owner: string | null;
   updated: string | null;
   tracker_state: string | null;
@@ -744,7 +745,8 @@ export function opensAs(version: string | undefined): boolean {
 export function openDb(path: string): DatabaseSync {
   if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
-  db.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;");
+  if (path !== ":memory:" && (statSync(path).mode & 0o077) !== 0) chmodSync(path, 0o600);
+  db.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;");
   const hasMeta = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'meta'").get();
   if (!hasMeta) {
     transaction(db, () => db.exec(SCHEMA));

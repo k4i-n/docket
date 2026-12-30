@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { backup, backupDir, checkRestorable, filesOf, listBackups, replaceDb } from "../src/backup.ts";
-import { openDb, opensAs, SCHEMA_VERSION } from "../src/db.ts";
+import { all, openDb, opensAs, SCHEMA_VERSION } from "../src/db.ts";
 
 let dir = "";
 
@@ -93,4 +93,33 @@ test("a backup copies the files folder beside it, pruning drops both, and restor
   writeFileSync(old, readFileSync(kept.path));
   replaceDb(dbFile, files, old);
   assert.equal(readFileSync(join(files, "ENG-1", "plan.md"), "utf8"), "v1");
+});
+
+test("a backup that fails leaves nothing behind, and the next one clears what a crash left", () => {
+  const db = openDb(join(dir, "docket.db"));
+  const files = join(dir, "files");
+  const folder = join(dir, "backups");
+  mkdirSync(join(files, "ENG-1"), { recursive: true });
+  const locked = join(files, "ENG-1", "locked.md");
+  writeFileSync(locked, "x");
+  chmodSync(locked, 0o000);
+  assert.throws(() => backup(db, folder, files, new Date(Date.UTC(2026, 7, 6)), 3));
+  assert.deepEqual(readdirSync(folder), []);
+  chmodSync(locked, 0o600);
+  mkdirSync(join(folder, "docket-20260805-000000.files.partial"));
+  backup(db, folder, files, new Date(Date.UTC(2026, 7, 6)), 3);
+  assert.deepEqual(readdirSync(folder).sort(), ["docket-20260806-000000.db", "docket-20260806-000000.files"]);
+  db.close();
+});
+
+test("what the human typed stays out of backups, and only the owner can read the database", () => {
+  const path = join(dir, "docket.db");
+  writeFileSync(path, "", { mode: 0o644 });
+  const db = openDb(path);
+  assert.equal(statSync(path).mode & 0o777, 0o600);
+  db.exec("INSERT INTO said(session, at, text) VALUES ('s1', '2026-08-06T00:00:00.000Z', 'hunter2-secret')");
+  const made = backup(db, join(dir, "backups"), join(dir, "files"), new Date(Date.UTC(2026, 7, 6)), 3);
+  assert.equal(readFileSync(made.path).includes("hunter2-secret"), false);
+  assert.equal(all(db, "SELECT * FROM said").length, 1);
+  db.close();
 });
