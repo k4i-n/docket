@@ -30,6 +30,7 @@ import { itemByGithubRef, itemLabel, itemName, prBodyTitle } from "./items.ts";
 import { fileTitle } from "./parse.ts";
 import { checkSaid } from "./said.ts";
 import { listSteps, progress, stepLine } from "./steps.ts";
+import { keepRemoved } from "./usage.ts";
 import { cut, DocketError, nowIso, nowTs, pastTime, sendTime, today } from "./util.ts";
 
 export type Ctx = { db: DatabaseSync; config: Config; now: Date; files: string };
@@ -1220,6 +1221,7 @@ export function rename(ctx: Ctx, id: string, to: string): Result {
     match.length,
     match,
   );
+  keepRemoved(ctx.db, id, to);
   pointIdAt(ctx, id, to);
   event(ctx, to, `renamed from ${id}`);
   files.moveFolder(ctx.files, id, to);
@@ -1292,6 +1294,7 @@ export function mergeTicket(ctx: Ctx, id: string, into: string): Result {
   dropPins(ctx, id);
   pointIdAt(ctx, id, into);
   exec(ctx, "DELETE FROM ticket WHERE id = ?", id);
+  keepRemoved(ctx.db, id, into);
   exec(ctx, "UPDATE ticket SET updated_at = ? WHERE id = ?", nowIso(ctx.now), into);
   const said = [
     from.title ?? "",

@@ -3096,3 +3096,75 @@ button.stack-part.on {
 .tip-dot.is-blank {
   visibility: hidden;
 }
+
+/* what the models cost */
+.cost-panel {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 18px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--line);
+}
+.cost-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.cost-total {
+  font-size: 15px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.combo.columns {
+  grid-template-columns: 44px minmax(0, 1fr);
+  grid-template-rows: 120px auto;
+}
+.column {
+  width: min(60%, 24px);
+  border-radius: 4px 4px 0 0;
+  background: var(--accent);
+}
+.cost-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.cost-table td {
+  padding: 4px 12px 4px 0;
+  vertical-align: baseline;
+}
+.cost-table td.num {
+  width: 1%;
+  padding: 4px 0 4px 12px;
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.cost-table tbody + tbody td {
+  color: var(--muted);
+}
+.cost-table tbody + tbody tr:first-child td {
+  border-top: 1px solid var(--line);
+}
+.cost-key {
+  width: 1%;
+  white-space: nowrap;
+}
+.cost-title {
+  overflow-wrap: anywhere;
+}
+details.cost {
+  padding: 0;
+  border-top: 0;
+}
+.cost-sum {
+  font-variant-numeric: tabular-nums;
+}
+.cost-types,
+.n-cost {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}

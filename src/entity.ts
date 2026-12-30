@@ -26,6 +26,7 @@ import * as items from "./items.ts";
 import { type Level, plate } from "./plate.ts";
 import { namedDate } from "./stalled.ts";
 import * as steps from "./steps.ts";
+import { itemSum, mark, pair, ticketSum } from "./usage.ts";
 import { cut, DocketError, nowIso, sendTime, today } from "./util.ts";
 import * as waits from "./waits.ts";
 import { yaml } from "./yaml.ts";
@@ -796,7 +797,7 @@ function list(ctx: Ctx, kind: Kind, call: EntityCall): Entity {
   };
 }
 
-function sinceDay(ctx: Ctx, since: string): string {
+export function sinceDay(ctx: Ctx, since: string): string {
   if (/^\d{4}-\d{2}-\d{2}$/.test(since)) return since;
   const days = /^(\d+)d$/.exec(since);
   if (days === null) return fail(`--since takes days like 7d or a date like 2026-12-01, not ${since}`);
@@ -1352,8 +1353,38 @@ function remove(ctx: Ctx, kind: Kind, d: DidRow, fields: Values, hooks: Hooks | 
   return before;
 }
 
+function withCost(ctx: Ctx, d: DidRow, data: Entity): Entity {
+  const sum = d.kind === "ticket" ? ticketSum(ctx.db, d.ticket ?? "") : itemSum(ctx.db, d.id);
+  return sum === null ? data : { ...data, cost: pair(sum, ", ") };
+}
+
+function addedLink(ctx: Ctx, stdin: string | null): DidRow | undefined {
+  const lines = (stdin ?? "").trim().split("\n");
+  if (lines.length !== 1) return undefined;
+  const { ref, url } = JSON.parse(lines[0] ?? "") as { ref?: string; url?: string };
+  return linkDid(ctx, ref ?? url ?? "");
+}
+
+function planned(call: EntityCall): boolean {
+  if (call.verb === "add") return call.kind !== "draft" && call.kind !== "note";
+  return call.kind === "step" && call.fields?.state === "started";
+}
+
+function worked(ctx: Ctx, call: EntityCall, data: Entity, stdin: string | null): DidRow | undefined {
+  if (call.kind === "link" && call.verb === "add") return addedLink(ctx, stdin);
+  const step = call.kind === "log" ? (call.fields?.step ?? null) : null;
+  if (step !== null) return resolveKey(ctx, isDid(step) ? step : `${data.ticket}#${step}`, "step");
+  const ticket = (data.kind === "ticket" ? data.key : (data.parent ?? data.ticket)) as string | null | undefined;
+  if (planned(call) || call.verb === "remove" || call.kind === "log") return ticketDidRow(ctx, ticket ?? "", "ticket");
+  return didRow(ctx.db, Number(String(data.did).slice(2)));
+}
+
 export function run(ctx: Ctx, call: EntityCall, hooks: Hooks | null = null, stdin: string | null = null): Result {
   const data = dispatch(ctx, call, hooks, stdin);
+  if (call.session !== undefined && ["add", "set", "remove"].includes(call.verb)) {
+    const d = worked(ctx, call, data, stdin);
+    if (d !== undefined) mark(ctx, call.session, d.id);
+  }
   return { text: rendered(call, data), json: data };
 }
 
@@ -1368,14 +1399,14 @@ function dispatch(ctx: Ctx, call: EntityCall, hooks: Hooks | null, stdin: string
   const key = call.key ?? "";
   const d = resolveKey(ctx, key, kind);
   checkKind(ctx, d, kind, verb, key);
-  if (verb === "show") return show(ctx, d, call.full === true);
+  if (verb === "show") return withCost(ctx, d, show(ctx, d, call.full === true));
   if (verb === "set") return set(ctx, kind, d, call.fields ?? {}, hooks, call.session ?? null);
   return remove(ctx, kind, d, call.fields ?? {}, hooks);
 }
 
 export function itemShow(ctx: Ctx, key: string, full = false): Result {
   const d = resolveKey(ctx, key, "item");
-  const data = show(ctx, d, full);
+  const data = withCost(ctx, d, show(ctx, d, full));
   return { text: rendered({ kind: "item", verb: "show", full }, data), json: data };
 }
 

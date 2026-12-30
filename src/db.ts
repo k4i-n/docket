@@ -4,7 +4,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { DEFAULTS, REVIEW_ASK, WORKSPACE } from "./config.ts";
 import { DocketError, nowIso, nowTs } from "./util.ts";
 
-export const SCHEMA_VERSION = "52";
+export const SCHEMA_VERSION = "53";
 
 export type Ticket = {
   id: string;
@@ -245,6 +245,19 @@ const DID_ROW_TRIGGERS = DID_ROW_TABLES.map(didRowTriggers).join("\n");
 const SAID =
   "CREATE TABLE IF NOT EXISTS said(id INTEGER PRIMARY KEY, session TEXT NOT NULL, at TEXT NOT NULL, text TEXT NOT NULL);";
 
+// usage_since: a transcript older than the tracker is not counted when its session goes on.
+const USAGE = `CREATE TABLE IF NOT EXISTS usage(agent TEXT NOT NULL, id TEXT NOT NULL, session TEXT NOT NULL, at TEXT NOT NULL,
+  model TEXT NOT NULL, input INTEGER NOT NULL, cache_write INTEGER NOT NULL, cache_write_1h INTEGER NOT NULL,
+  cache_read INTEGER NOT NULL, output INTEGER NOT NULL, cost REAL, did INTEGER, PRIMARY KEY(agent, id)) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS usage_did ON usage(did);
+CREATE INDEX IF NOT EXISTS usage_session ON usage(session, at);
+CREATE INDEX IF NOT EXISTS usage_at ON usage(at);
+CREATE TABLE IF NOT EXISTS usage_mark(id INTEGER PRIMARY KEY, session TEXT NOT NULL, at TEXT NOT NULL, did INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS usage_mark_session ON usage_mark(session, at);
+CREATE INDEX IF NOT EXISTS usage_mark_did ON usage_mark(did);
+CREATE TABLE IF NOT EXISTS usage_log(path TEXT PRIMARY KEY, offset INTEGER NOT NULL);
+INSERT OR IGNORE INTO meta(key, value) VALUES ('usage_since', strftime('%Y-%m-%dT%H:%M:%fZ'));`;
+
 const DID_TABLE = `CREATE TABLE did(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, row INTEGER,
   ticket TEXT, gone_at TEXT);
 CREATE UNIQUE INDEX did_row ON did(kind, row) WHERE row IS NOT NULL AND gone_at IS NULL;
@@ -476,6 +489,7 @@ ${ftsTable("draft", "draft_fts", "id", ["ticket_id", "label", "body", "sent_text
 ${FILE}
 ${DID_TABLE}
 ${DID_TRIGGERS}
+${USAGE}
 INSERT INTO meta(key, value) VALUES ('schema_version', '${SCHEMA_VERSION}');
 `;
 
@@ -640,6 +654,7 @@ UPDATE ticket SET gate_at = strftime('%Y-%m-%dT%H:%M:%fZ') WHERE trim(coalesce(g
     sql: (db) => `UPDATE OR REPLACE config SET key = 'placement' WHERE key = 'recurring';
 ${hasColumn(db, "ticket", "recurring") ? "ALTER TABLE ticket DROP COLUMN recurring;" : ""}`,
   },
+  "52": { to: "53", sql: USAGE },
 };
 
 function hasColumn(db: DatabaseSync, table: string, column: string): boolean {

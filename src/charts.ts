@@ -131,3 +131,30 @@ export function combo(points: Point[], lineTone: string): string {
     .join("");
   return `<div class="combo"><div class="combo-y combo-left">${left}</div><div class="combo-plot">${grid}<div class="combo-cols">${cols}</div><svg class="combo-line tone-${lineTone}" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="combo-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0"/><stop offset="1"/></linearGradient></defs><path class="combo-area" d="${area}" fill="url(#combo-fill)"/><path class="combo-stroke" d="${curve}" vector-effect="non-scaling-stroke"/></svg><div class="combo-hits">${hits}</div></div><div class="combo-y combo-right">${right}</div><div class="combo-x">${xs}</div></div>`;
 }
+
+export type Column = { label: string; value: number; tip: TipLine[] };
+
+export function columns(points: Column[], format: (n: number) => string): string {
+  const n = points.length;
+  const top = niceMax(Math.max(0, ...points.map((p) => p.value)));
+  const every = Math.max(1, Math.ceil(n / 8));
+  const cols = points
+    .map(
+      (p) => `<span class="combo-slot"><i class="column" style="height:${round((p.value / top) * 100)}%"></i></span>`,
+    )
+    .join("");
+  const hits = points
+    .map((p, i) => `<span class="combo-hit">${tipBox(p.label, p.tip, i < n / 2 ? "right" : "left")}</span>`)
+    .join("");
+  const grid = [0, 50, 100].map((v) => `<i class="combo-grid" style="bottom:${v}%"></i>`).join("");
+  const ticks = [100, 50, 0]
+    .map((v) => `<span class="combo-tick" style="bottom:${v}%">${esc(format((top * v) / 100))}</span>`)
+    .join("");
+  const xs = points
+    .map(
+      (p, i) =>
+        `<span class="combo-xl">${i % every === 0 || i === n - 1 ? esc(i === n - 1 ? "today" : p.label) : ""}</span>`,
+    )
+    .join("");
+  return `<div class="combo columns"><div class="combo-y combo-left">${ticks}</div><div class="combo-plot">${grid}<div class="combo-cols">${cols}</div><div class="combo-hits">${hits}</div></div><div class="combo-x">${xs}</div></div>`;
+}

@@ -64,6 +64,24 @@ A value is one argument: quote text with spaces. `@path` reads the value from a 
 
 The plate lists, in this order: **Alerts** (alerts that need you; an alert that reports recovery closes the open alerts of its source with the same subject), **Ready to ship** (my approved PRs), **Fix PR** (my PRs with changes requested, failing checks or comments), **Review**, **Reply** (messages, threads, mail and other items that need you), **Unplaced** (issues that need you and have no ticket), **Due** (unsent drafts whose send time has come, waits past their ping time, steps whose title names a day that has come and that are not dated ahead, such as "before 2026-12-05"), **Stalled** (tickets in progress with no progress for `stalledDays`: the first open step and the day it went quiet; a step, a log line, a PR that opens or merges, or a step's day arriving counts as progress; a fetched update or a new summary does not; a ticket with an open gate, an open wait or a step whose date or title names a day ahead never stalls), **Send later** (drafts with a send time ahead), **Decide** (open gates, proposed draft matches), **Doing** (started steps), **Dated** (steps dated today or earlier), **Next** (for each ticket in progress, and to-do tickets marked Urgent or High: its first open step that is not started or dated; with no open step, its summary; with neither, Planning), **Fix ticket** (in-progress and to-do tickets missing summary or owner). Each row is one line under its group: the entity's `did` and `key`, `new` when it is new or changed since the caller's last look, and the plate's note. `--full` prints each row's `did`, `kind`, `key`, `state`, `title`, `note` and `new` as YAML. `also` counts what it does not list. `--new` lists only what is new since the caller's last look (the whole plate on a session's first look), `--open` only the groups that need processing, `--all` adds what `also` counts. `--as <session>` names the caller.
 
+### Usage: what the models cost
+
+| Command | |
+|---|---|
+| `docket usage list [--since 7d]` | API price and tokens by ticket, dearest first, then `unassigned`, then by model |
+| `docket usage list <key>` | the same for one ticket, split by item, or for one item |
+| `docket usage add -` | one JSON object per model call on stdin |
+
+`ticket show` and `item show` carry the total as `cost`. A row for `usage add`:
+
+```json
+{"agent":"my-agent","id":"msg_01","session":"5f1c","at":"2026-12-30T10:15:00Z","model":"claude-opus-5-6","input":2,"cache_write":9272,"cache_write_1h":9272,"cache_read":18387,"output":51}
+```
+
+`agent` and `id` name the call: one docket already has is skipped, so sending twice is safe. `input` leaves out cached tokens, and `cache_write_1h` is the part of `cache_write` kept for an hour. `speed` is `fast` for fast mode. `item` (a key; prefer a d#) puts the call on that item. `cost` in dollars replaces docket's own price, for a model docket has no price for; without either, only tokens show.
+
+A call without `item` goes to what its session wrote to docket next: a draft, note, link, or a step it closed. Adding or starting a step, a gate, a wait and a plain log line count on the ticket. Calls after the session's last write are unassigned until it writes again. So a call's tokens are exact, and their split between items is an estimate. The price is the public API price, not what a subscription costs.
+
 ### Errors
 
 An error prints YAML on stderr and exits 1: `error` says what is wrong, `try` the command to type, `field` the field at fault and `allowed` its allowed values or fields. A bad flag exits 2. The commands of earlier versions (`plate`, `done`, `ticket-new`, `step add <id> <title>`, `item put`, …) are refused with the new form in `try`.
@@ -85,7 +103,7 @@ try: docket note show FR-9#15
 | `docket config source remove <name>`, `docket config source run [<name>]` | removes a source; fetches the sources that are on, or one, now |
 | `docket config backup list \| add \| restore <name>` | lists the backups newest first; backs up the database and files folder now; restores one (after backing up the current state as `…-before-restore.db`) while docket keeps running |
 | `docket service add [--port 7420] [--lan-host <name>.local] \| show \| remove \| run` | see [Dashboard](dashboard.md) |
-| `docket hook run plate \| record \| gate` | the Claude Code hooks, see [Agents](agents.md) |
+| `docket hook run plate \| record \| gate \| usage` | the Claude Code hooks, see [Agents](agents.md) |
 
 Answering gates, item questions and draft matches are dashboard actions, not commands.
 
