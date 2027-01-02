@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { type Args, COMMAND_KEYS, params, ROUTES } from "./api.ts";
@@ -14,11 +15,13 @@ import { filesRoot } from "./files.ts";
 import { gate, type StopInput } from "./gate.ts";
 import { itemByRef } from "./items.ts";
 import { LEVELS } from "./plate.ts";
-import { type PostToolInput, record } from "./record.ts";
+import { record } from "./record.ts";
 import { addScript, removeScript, setScript } from "./scripts.ts";
 import { serve } from "./serve.ts";
 import * as service from "./service.ts";
 import { tokenPath } from "./token.ts";
+import { concernsTickets, type PostToolInput, touch } from "./touch.ts";
+import { RUN_ENV } from "./usage.ts";
 import { DocketError } from "./util.ts";
 import { addWorkspace, removeWorkspace } from "./workspaces.ts";
 import { yaml } from "./yaml.ts";
@@ -63,6 +66,8 @@ item    item show <key>              any kind
         item list --sync             what a sync judges: tickets, drafts, waits, sent messages, Unplaced
 
 usage   usage list [<key>] [--since 7d]   tokens and API price by ticket, or of one ticket or item
+        usage list unassigned             sessions that found no ticket; pending: those still open
+        usage set <ticket> [session <id>]   puts a session's loose cost on a ticket, or on triage
         usage add -                       one JSON object per model call on stdin: id agent session at model
                                           input cache_write cache_write_1h cache_read output [speed cost item]
 
@@ -237,7 +242,7 @@ function entityCall(kind: string, rest: string[], values: Values, io: Io): Call 
     ...(values.since === undefined ? {} : { since: values.since }),
   };
   const full = values.full === true ? { full: true } : {};
-  const session = io.env.CLAUDE_CODE_SESSION_ID ?? io.env.DOCKET_SESSION;
+  const session = sessionOf(io);
   const agent = session === undefined ? {} : { agent: session };
   if (kind === "link" && verb === "add") {
     if (args.length !== 1 || args[0] !== "-") fail("docket link add - with one JSON object per line on stdin");
@@ -260,13 +265,26 @@ function entityCall(kind: string, rest: string[], values: Values, io: Io): Call 
   });
 }
 
+function sessionOf(io: Io): string | undefined {
+  return io.env.CLAUDE_CODE_SESSION_ID ?? io.env.DOCKET_SESSION;
+}
+
 function usageCall(rest: string[], values: Values, io: Io): Call {
   const [verb, key, ...more] = rest;
   if (verb === "add") {
     if (key !== "-" || more.length > 0) fail("docket usage add - with one JSON object per model call on stdin");
     return c("usage_add", { stdin: io.readStdin() });
   }
-  if (verb !== "list" || more.length > 0) fail("docket usage list [<key>] | add -", { allowed: ["list", "add"] });
+  if (verb === "set") {
+    const [field, given] = more;
+    if (key === undefined || (more.length > 0 && (more.length !== 2 || field !== "session")))
+      fail("docket usage set <ticket> | triage [session <id>]");
+    const session = given ?? sessionOf(io);
+    if (session === undefined) fail("docket usage set <ticket> session <id>: this shell has no session of its own");
+    return c("usage_set", { target: key, session, named: given !== undefined });
+  }
+  if (verb !== "list" || more.length > 0)
+    fail("docket usage list [<key>] | set <ticket> | add -", { allowed: ["list", "set", "add"] });
   if (key !== undefined && values.since !== undefined) fail("--since goes with usage list for all tickets");
   return c("usage_list", { key, since: values.since });
 }
@@ -589,7 +607,7 @@ function usageHook(values: Values, io: Io): number {
     if (!existsSync(path)) return 0;
     const db = openDb(path);
     try {
-      readUsage(db, input);
+      readUsage(db, input, io.now(), io.env[RUN_ENV] === "sync" ? "sync" : null);
     } finally {
       db.close();
     }
@@ -606,10 +624,13 @@ function recordHook(values: Values, io: Io): number {
   try {
     const input = JSON.parse(io.readStdin()) as PostToolInput;
     const path = dbPath(values.db, io.env);
-    if (!existsSync(path)) return 0;
+    const files = filesRoot(path);
+    if (!existsSync(path) || !concernsTickets(files, input)) return 0;
     const db = openDb(path);
     try {
-      const result = record({ db, config: loadConfig(db), now: io.now(), files: filesRoot(path) }, input, branchOf);
+      const ctx = { db, config: loadConfig(db), now: io.now(), files };
+      touch(ctx, input, homedir());
+      const result = record(ctx, input, branchOf);
       if (result !== "") io.stdout(result);
     } finally {
       db.close();

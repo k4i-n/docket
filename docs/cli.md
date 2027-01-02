@@ -68,8 +68,10 @@ The plate lists, in this order: **Alerts** (alerts that need you; an alert that 
 
 | Command | |
 |---|---|
-| `docket usage list [--since 7d]` | API price and tokens by ticket, dearest first, then `unassigned`, then by model |
+| `docket usage list [--since 7d]` | API price and tokens by ticket, dearest first, then the lines that are no ticket, then by model |
 | `docket usage list <key>` | the same for one ticket, split by item, or for one item |
+| `docket usage list unassigned` | the sessions that found no ticket, with date and cost; `pending` lists those still open |
+| `docket usage set <ticket> [session <id>]` | puts a session's pending and unassigned cost on a ticket, or on `triage`; your own session without `session` |
 | `docket usage add -` | one JSON object per model call on stdin |
 
 `ticket show` and `item show` carry the total as `cost`. A row for `usage add`:
@@ -80,7 +82,17 @@ The plate lists, in this order: **Alerts** (alerts that need you; an alert that 
 
 `agent` and `id` name the call: one docket already has is skipped, so sending twice is safe. `input` leaves out cached tokens, and `cache_write_1h` is the part of `cache_write` kept for an hour. `speed` is `fast` for fast mode. `item` (a key; prefer a d#) puts the call on that item. `cost` in dollars replaces docket's own price, for a model docket has no price for; without either, only tokens show.
 
-A call without `item` goes to what its session wrote to docket next: a draft, note, link, or a step it closed. Adding or starting a step, a gate, a wait and a plain log line count on the ticket. Calls after the session's last write are unassigned until it writes again. So a call's tokens are exact, and their split between items is an estimate. The price is the public API price, not what a subscription costs.
+A call without `item` goes to what its session wrote to docket next: a draft, note, link, or a step it closed. Adding or starting a step, a gate, a wait and a plain log line count on the ticket. Changing a file in a [ticket's folder](#ticket-files) counts as a write on the ticket. Calls after the session's last write are `pending` until it writes again. So a call's tokens are exact, and their split between items is an estimate.
+
+When the session ends, or nothing came from it for an hour, docket settles what is pending, and a settled call moves only by `docket usage set`:
+
+1. The session changed a ticket before: the last one it changed.
+2. It changed none and read exactly one (`docket ticket show`, or a file in its folder): that one. The plate and searches do not count as reading.
+3. Otherwise: `unassigned`.
+
+A subagent's calls go to the ticket the subagent changed; one that changed none follows its main session.
+
+Lines that are no ticket: `triage`, a turn whose prompt starts with `/triage` or "triage", whatever it changes; `sync`, docket's [agent sync](dashboard.md); `judge`, the away judge; `pending`; and `unassigned`. The price is the public API price, not what a subscription costs.
 
 ### Errors
 

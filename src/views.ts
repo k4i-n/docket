@@ -1827,10 +1827,17 @@ function figureCells(sum: usage.Sum): string {
 }
 
 const COST_TICKETS = 5;
+const LINE_NAME: Record<usage.Label | usage.LooseLine, string> = {
+  triage: "Triage",
+  sync: "Sync",
+  judge: "Judge",
+  pending: "Pending",
+  unassigned: "Unassigned",
+};
 
 function costTickets(tab: string, sums: ReturnType<typeof usage.ticketSums>): string {
   const placed = sums.filter((s) => s.ticket !== null);
-  const loose = sums.find((s) => s.ticket === null);
+  const loose = sums.filter((s) => s.ticket === null);
   const rows = placed
     .slice(0, COST_TICKETS)
     .map(
@@ -1846,7 +1853,8 @@ function costTickets(tab: string, sums: ReturnType<typeof usage.ticketSums>): st
     };
     rows.push(`<tr><td colspan="2">${rest.length} more</td>${figureCells({ ...(rest[0] as usage.Sum), ...sum })}</tr>`);
   }
-  if (loose !== undefined) rows.push(`<tr><td colspan="2">Unassigned</td>${figureCells(loose)}</tr>`);
+  for (const s of loose)
+    rows.push(`<tr><td colspan="2">${LINE_NAME[s.line ?? "unassigned"]}</td>${figureCells(s)}</tr>`);
   return `<table class="cost-table">${rows.join("")}</table>`;
 }
 

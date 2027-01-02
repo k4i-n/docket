@@ -11,7 +11,7 @@ import {
   type SlackChannelKey,
   sameChannel,
 } from "./config.ts";
-import { usageAdd, usageList } from "./costs.ts";
+import { usageAdd, usageList, usageSet } from "./costs.ts";
 import { getTicket, NEXT_GONE, one, SETTABLE_FIELDS, transaction, type WaitRow } from "./db.ts";
 import { isDid, resolveDids } from "./did.ts";
 import * as entity from "./entity.ts";
@@ -26,6 +26,7 @@ import { workspacesByTeam } from "./slackteam.ts";
 import * as sources from "./sources.ts";
 import * as steps from "./steps.ts";
 import { sourceBrief, syncContext } from "./sync.ts";
+import { pendingQuestion, startTurn } from "./usage.ts";
 import { cut, DocketError, githubRef, nowIso, nowTs } from "./util.ts";
 import * as waits from "./waits.ts";
 import { addWorkspace, removeWorkspace } from "./workspaces.ts";
@@ -236,6 +237,17 @@ export const ROUTES: Route[] = [
     path: "/usage",
     query: { key: { type: "string" }, since: { type: "string" } },
     run: (ctx, a) => usageList(ctx, opt(a, "key"), opt(a, "since")),
+  },
+  {
+    name: "usage_set",
+    method: "POST",
+    path: "/usage/set",
+    body: {
+      target: { type: "string", required: true },
+      session: { type: "string", required: true },
+      named: { type: "boolean" },
+    },
+    run: (ctx, a) => usageSet(ctx, str(a, "target"), str(a, "session"), a.named === true),
   },
   {
     name: "ticket",
@@ -753,6 +765,7 @@ export const ROUTES: Route[] = [
     body: { agent: { type: "string", required: true }, text: { type: "string", required: true } },
     run: (ctx, a) => {
       hear(ctx, str(a, "agent"), str(a, "text"));
+      startTurn(ctx, str(a, "agent"), str(a, "text"));
       return { text: "", json: null };
     },
   },
@@ -779,7 +792,9 @@ export const ROUTES: Route[] = [
         });
       if (hook !== "start" && hook !== "prompt") throw new DocketError("hook is start or prompt");
       if (agent === undefined) throw new DocketError("a hook names its agent");
-      return { text: freshText(ctx, agent, hook === "start"), json: null };
+      const question = hook === "prompt" ? pendingQuestion(ctx, agent) : "";
+      const lines = [freshText(ctx, agent, hook === "start"), question].filter((t) => t !== "");
+      return { text: lines.join("\n"), json: null };
     },
   },
   {

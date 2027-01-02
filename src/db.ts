@@ -4,7 +4,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { DEFAULTS, REVIEW_ASK, WORKSPACE } from "./config.ts";
 import { DocketError, nowIso, nowTs } from "./util.ts";
 
-export const SCHEMA_VERSION = "53";
+export const SCHEMA_VERSION = "54";
 
 export type Ticket = {
   id: string;
@@ -258,6 +258,19 @@ CREATE INDEX IF NOT EXISTS usage_mark_did ON usage_mark(did);
 CREATE TABLE IF NOT EXISTS usage_log(path TEXT PRIMARY KEY, offset INTEGER NOT NULL);
 INSERT OR IGNORE INTO meta(key, value) VALUES ('usage_since', strftime('%Y-%m-%dT%H:%M:%fZ'));`;
 
+// settled: the call keeps its ticket or label for good. thread: the subagent that made it, '' for the main session.
+const USAGE_SETTLE = `ALTER TABLE usage ADD COLUMN thread TEXT NOT NULL DEFAULT '';
+ALTER TABLE usage ADD COLUMN label TEXT;
+ALTER TABLE usage ADD COLUMN settled INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE usage_mark ADD COLUMN thread TEXT NOT NULL DEFAULT '';
+UPDATE usage SET settled = 1 WHERE did IS NOT NULL;
+CREATE INDEX usage_open ON usage(session) WHERE settled = 0;
+CREATE TABLE usage_read(session TEXT NOT NULL, did INTEGER NOT NULL, PRIMARY KEY(session, did)) WITHOUT ROWID;
+CREATE TABLE usage_turn(id INTEGER PRIMARY KEY, session TEXT NOT NULL, at TEXT NOT NULL, triage INTEGER NOT NULL);
+CREATE INDEX usage_turn_session ON usage_turn(session, at);
+CREATE TABLE usage_seen(session TEXT PRIMARY KEY, seen_at TEXT NOT NULL, asked TEXT) WITHOUT ROWID;
+INSERT INTO usage_seen(session, seen_at) SELECT session, max(at) FROM usage GROUP BY session;`;
+
 const DID_TABLE = `CREATE TABLE did(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, row INTEGER,
   ticket TEXT, gone_at TEXT);
 CREATE UNIQUE INDEX did_row ON did(kind, row) WHERE row IS NOT NULL AND gone_at IS NULL;
@@ -490,6 +503,7 @@ ${FILE}
 ${DID_TABLE}
 ${DID_TRIGGERS}
 ${USAGE}
+${USAGE_SETTLE}
 INSERT INTO meta(key, value) VALUES ('schema_version', '${SCHEMA_VERSION}');
 `;
 
@@ -655,6 +669,7 @@ UPDATE ticket SET gate_at = strftime('%Y-%m-%dT%H:%M:%fZ') WHERE trim(coalesce(g
 ${hasColumn(db, "ticket", "recurring") ? "ALTER TABLE ticket DROP COLUMN recurring;" : ""}`,
   },
   "52": { to: "53", sql: USAGE },
+  "53": { to: "54", sql: (db) => (hasColumn(db, "usage", "settled") ? "" : USAGE_SETTLE) },
 };
 
 function hasColumn(db: DatabaseSync, table: string, column: string): boolean {

@@ -1,9 +1,10 @@
 import type { Ctx, Result } from "./commands.ts";
+import { one } from "./db.ts";
 import { type DidRow, didRow, didText } from "./did.ts";
 import { entity, keyOf, resolveKey, sinceDay } from "./entity.ts";
 import { modelName } from "./prices.ts";
 import * as usage from "./usage.ts";
-import { cut, startOfDayIso } from "./util.ts";
+import { cut, DocketError, nowTs, startOfDayIso } from "./util.ts";
 
 export type CostRow = usage.Sum & { did: string | null; key: string | null; kind: string; title: string };
 
@@ -42,6 +43,21 @@ function report(total: usage.Sum | null, rows: string[], models: (usage.Sum & { 
   ].join("\n");
 }
 
+function sessionList(ctx: Ctx, line: usage.LooseLine): Result {
+  const sessions = usage.looseSessions(ctx.db, line);
+  const rows = sessions.map((s) => `- ${s.session}  ${nowTs(new Date(s.at), ctx.config.timezone)}  ${figures(s)}`);
+  return { text: rows.length === 0 ? `nothing ${line}` : rows.join("\n"), json: { sessions } };
+}
+
+export function usageSet(ctx: Ctx, target: string, session: string, named: boolean): Result {
+  const did = target === "triage" ? null : resolveKey(ctx, target, "ticket").id;
+  if (named && one(ctx.db, "SELECT 1 FROM usage WHERE session = ?", session) === undefined)
+    throw new DocketError(`no usage of session ${session}`, { try: "docket usage list unassigned" });
+  const sum = usage.placeByHand(ctx, session, did);
+  const moved = sum === null ? "nothing was waiting" : usage.pair(sum, ", ");
+  return { text: `${target}: ${moved}`, json: { target, session, moved: sum } };
+}
+
 export function usageList(ctx: Ctx, key: string | null, since: string | null): Result {
   if (key === null) {
     const from = since === null ? "" : startOfDayIso(sinceDay(ctx, since), ctx.config.timezone);
@@ -49,10 +65,11 @@ export function usageList(ctx: Ctx, key: string | null, since: string | null): R
     const tickets = usage.ticketSums(ctx.db, from);
     const models = usage.modelSums(ctx.db, { from });
     const rows = tickets.map((t) =>
-      [t.ticket ?? "unassigned", figures(t), t.title === null ? "" : cut(t.title, MAX_TITLE)].join("  ").trimEnd(),
+      [t.ticket ?? t.line, figures(t), t.title === null ? "" : cut(t.title, MAX_TITLE)].join("  ").trimEnd(),
     );
     return { text: report(total, rows, models), json: { total, tickets, models } };
   }
+  if (key === "unassigned" || key === "pending") return sessionList(ctx, key);
   const d = resolveKey(ctx, key, "item");
   if (d.kind !== "ticket") {
     const total = usage.itemSum(ctx.db, d.id);
@@ -67,6 +84,6 @@ export function usageList(ctx: Ctx, key: string | null, since: string | null): R
 }
 
 export function usageAdd(ctx: Ctx, input: string): Result {
-  const counts = usage.store(ctx.db, usage.parseCalls(input), (key) => resolveKey(ctx, key, "item").id);
+  const counts = usage.store(ctx, usage.parseCalls(input), (key) => resolveKey(ctx, key, "item").id);
   return { text: `usage: ${counts.new} new, ${counts.known} already known`, json: counts };
 }

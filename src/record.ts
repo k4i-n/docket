@@ -3,19 +3,8 @@ import { all } from "./db.ts";
 import { rowDid } from "./did.ts";
 import { prUrls, withoutHeredocs } from "./gate.ts";
 import { itemByRef, link } from "./items.ts";
+import { type PostToolInput, text } from "./touch.ts";
 import { mark } from "./usage.ts";
-
-export type PostToolInput = {
-  session_id?: unknown;
-  tool_name?: unknown;
-  tool_input?: { command?: unknown };
-  tool_response?: { stdout?: unknown; stderr?: unknown };
-  cwd?: unknown;
-};
-
-function text(value: unknown): string {
-  return typeof value === "string" ? value : "";
-}
 
 export function record(ctx: Ctx, input: PostToolInput, branchOf: (cwd: string) => string | null): string {
   const command = text(input.tool_input?.command);
@@ -34,7 +23,7 @@ export function record(ctx: Ctx, input: PostToolInput, branchOf: (cwd: string) =
   const id = tickets[0]?.id ?? "";
   for (const url of urls) link(ctx, id, url, { kind: "pr", title: null });
   const did = rowDid(ctx.db, "item", itemByRef(ctx.db, urls[0] ?? "")?.id ?? 0);
-  if (typeof input.session_id === "string" && did !== null) mark(ctx, input.session_id, did);
+  if (typeof input.session_id === "string" && did !== null) mark(ctx, input.session_id, did, text(input.agent_id));
   return JSON.stringify({
     hookSpecificOutput: {
       hookEventName: "PostToolUse",

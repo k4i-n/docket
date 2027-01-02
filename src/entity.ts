@@ -26,7 +26,7 @@ import * as items from "./items.ts";
 import { type Level, plate } from "./plate.ts";
 import { namedDate } from "./stalled.ts";
 import * as steps from "./steps.ts";
-import { itemSum, mark, pair, ticketSum } from "./usage.ts";
+import { itemSum, mark, markRead, pair, ticketSum } from "./usage.ts";
 import { cut, DocketError, nowIso, sendTime, today } from "./util.ts";
 import * as waits from "./waits.ts";
 import { yaml } from "./yaml.ts";
@@ -212,7 +212,7 @@ function liveTicket(ctx: Ctx, given: string): string {
   return fail(`no ticket ${given}`, { try: "docket ticket list" });
 }
 
-function ticketDidRow(ctx: Ctx, ticket: string, kind: "ticket" | "gate"): DidRow | undefined {
+export function ticketDidRow(ctx: Ctx, ticket: string, kind: "ticket" | "gate"): DidRow | undefined {
   return one<DidRow>(
     ctx.db,
     "SELECT * FROM did WHERE kind = ? AND ticket = ? AND gone_at IS NULL ORDER BY id DESC LIMIT 1",
@@ -1385,6 +1385,8 @@ export function run(ctx: Ctx, call: EntityCall, hooks: Hooks | null = null, stdi
     const d = worked(ctx, call, data, stdin);
     if (d !== undefined) mark(ctx, call.session, d.id);
   }
+  if (call.session !== undefined && call.kind === "ticket" && call.verb === "show")
+    markRead(ctx, call.session, Number(String(data.did).slice(2)));
   return { text: rendered(call, data), json: data };
 }
 

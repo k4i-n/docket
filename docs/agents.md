@@ -42,7 +42,9 @@ A Stop and SubagentStop hook (`docket hook run gate`) blocks a session that ran 
 
 A PostToolUse hook (`docket hook run record`) records most of these without the agent: when a `recordActions` command prints a GitHub PR URL that no ticket has yet, and exactly one ticket has the checkout's current branch as its `branch`, it links the PR to that ticket and tells the agent so. An action whose printed PR is linked in docket no longer blocks the stop. Nothing is written when no ticket or more than one has that branch.
 
-A Stop and SessionEnd hook (`docket hook run usage`) sends the session's new model calls, its subagents' included, from Claude Code's transcript to docket's usage record. It reads only what was added since its last run, uses no model, and skips calls made before this version of docket first opened the database. [CLI](cli.md#usage-what-the-models-cost) says how calls find their item.
+A Stop and SessionEnd hook (`docket hook run usage`) sends the session's new model calls, its subagents' included, from Claude Code's transcript to docket's usage record. It reads only what was added since its last run, uses no model, and skips calls made before this version of docket first opened the database. At the end of the session it also settles what found no ticket yet. [CLI](cli.md#usage-what-the-models-cost) says how calls find their item.
+
+The PostToolUse hook also tells docket which ticket a session works on: a file read, edited or written in a ticket's folder, and a shell command that names the folder (a change when a file there really changed, else a read). When a session read several tickets and changed none, its next prompt carries one line, such as `cost pending: ENG-1 or ENG-2?`, and the agent answers with `docket usage set <ticket>` (or `triage`).
 
 ## Usage from another agent
 

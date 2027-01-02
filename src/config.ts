@@ -201,6 +201,8 @@ export const DEFAULTS: Config = {
     '{"alwaysThinkingEnabled":false}',
     "--system-prompt",
     "Answer with JSON only.",
+    "--output-format",
+    "json",
   ],
   judgePrompt:
     "Decide which items must bring an engineer who is away back to the computer now. Page for two reasons only. blocked: a person asked them something and waits (a DM or mention that asks or requests, a reply in a thread where they have an open wait or draft, or an ask repeated). incident: an alert that is real and theirs (still firing, repeating, critical, or touching the repo of a PR they merged recently or an open ticket, listed below). Never page thanks, FYI, bot posts or a one-off routine alert. Write ask and now so the engineer knows what to do without opening anything.",
