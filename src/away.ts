@@ -3,6 +3,7 @@ import { type Ctx, openTickets } from "./commands.ts";
 import { all, type DraftRow, type ItemRow, one, transaction, type WaitRow } from "./db.ts";
 import { folds } from "./items.ts";
 import { KEYCHAIN_SERVICE, lastLine, type System } from "./keys.ts";
+import { runResult, storeRun } from "./result.ts";
 import { afterDuration, cut, DocketError, githubRef, nowIso, nowTs, today } from "./util.ts";
 
 export type AwayState = {
@@ -618,10 +619,13 @@ export class Away {
     mkdirSync(this.judgeDir, { recursive: true });
     const input = judgeInput(c, groups);
     const ran = await this.sys.run(program, args, { input, timeoutMs: JUDGE_TIMEOUT_MS, cwd: this.judgeDir });
-    const verdicts = ran.code === 0 ? parseVerdicts(ran.stdout, groups, input) : null;
+    const result = runResult(program, ran.stdout);
+    if (result !== null) storeRun(c, program, result, "judge");
+    const answer = result?.text ?? ran.stdout;
+    const verdicts = ran.code === 0 ? parseVerdicts(answer, groups, input) : null;
     const error =
       ran.code !== 0
-        ? `judge exit ${ran.code}: ${lastLine(ran.stderr || ran.stdout)}`
+        ? `judge exit ${ran.code}: ${lastLine(ran.stderr || answer)}`
         : verdicts === null
           ? "judge answer was not JSON with a verdict per id"
           : null;

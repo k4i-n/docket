@@ -19,8 +19,10 @@ import { fileHref, filesRoot, insideFolder, looksText, reindex, show } from "./f
 import { type System, system } from "./keys.ts";
 import { isPaired, loadPhones, newPhone, phoneName, phonesPath, savePhones } from "./phones.ts";
 import { qrSvg } from "./qr.ts";
+import { type RunResult, runResult, storeRun } from "./result.ts";
 import { forget } from "./said.ts";
 import { loadToken, tokenPath } from "./token.ts";
+import { RUN_ENV, settleQuiet } from "./usage.ts";
 import { afterDuration, DocketError, nowIso } from "./util.ts";
 import {
   BRAND,
@@ -47,11 +49,13 @@ export type ServeOptions = {
   fetchCheckMs?: number;
   backupCheckMs?: number;
   awayCheckMs?: number;
+  settleCheckMs?: number;
   system?: System;
   fetchers?: Fetcher[];
 };
 export type Server = { url: string; token: string; close: () => Promise<void> };
 type SyncEnd = { ok: boolean; detail: string };
+type AgentEnd = SyncEnd & { result: RunResult | null };
 type SyncWhat = "sources" | "agent" | "all";
 
 const SYNC_WHAT: SyncWhat[] = ["sources", "agent", "all"];
@@ -67,6 +71,8 @@ const AUTO_SYNC_CHECK_MS = 60_000;
 const FETCH_CHECK_MS = 15_000;
 const BACKUP_CHECK_MS = 10 * 60_000;
 const AWAY_CHECK_MS = 60_000;
+const SETTLE_CHECK_MS = 60_000;
+const MAX_RESULT = 8_000_000;
 
 const VERSION = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string })
   .version;
@@ -274,6 +280,12 @@ export function serve(options: ServeOptions): Promise<Server> {
     away.check().catch(() => {});
   }, options.awayCheckMs ?? AWAY_CHECK_MS);
   awayTimer.unref();
+  const settleTimer = setInterval(() => {
+    try {
+      settleQuiet(db, options.now());
+    } catch {}
+  }, options.settleCheckMs ?? SETTLE_CHECK_MS);
+  settleTimer.unref();
   const folder = () => backupDir(ctx().config.backupDir, options.dbPath);
   const saveBackupState = (name: string | null, error: string | null) => {
     const state = JSON.stringify({ at: nowIso(options.now()), name, error });
@@ -334,30 +346,42 @@ export function serve(options: ServeOptions): Promise<Server> {
     for (const client of clients) client.write(": keepalive\n\n");
   }, KEEPALIVE_MS);
 
-  function runCommand(program: string, args: string[]): Promise<SyncEnd> {
+  function runCommand(program: string, args: string[]): Promise<AgentEnd> {
     return new Promise((done) => {
       let output = "";
-      const keep = (chunk: Buffer) => {
-        output = (output + chunk.toString("utf8")).slice(-OUTPUT_TAIL);
+      let printed = "";
+      const keep = (chunk: string) => {
+        output = (output + chunk).slice(-OUTPUT_TAIL);
       };
       const proc = spawn(program, args, {
         cwd: dirname(options.dbPath),
-        env: { ...options.env, DOCKET_DB: options.dbPath, DOCKET_URL: `http://127.0.0.1:${port}` },
+        env: {
+          ...options.env,
+          DOCKET_DB: options.dbPath,
+          DOCKET_URL: `http://127.0.0.1:${port}`,
+          [RUN_ENV]: "sync",
+        },
         stdio: ["ignore", "pipe", "pipe"],
       });
       child = proc;
       const timeout = setTimeout(() => proc.kill("SIGTERM"), SYNC_TIMEOUT_MS);
-      const end = (ok: boolean, detail: string) => {
+      const end = (ok: boolean, detail: string, result: RunResult | null = null) => {
         clearTimeout(timeout);
         child = null;
-        done({ ok, detail });
+        done({ ok, detail, result });
       };
+      proc.stderr?.setEncoding("utf8");
+      proc.stdout?.setEncoding("utf8");
       proc.stdout?.on("data", keep);
+      proc.stdout?.on("data", (chunk: string) => {
+        printed = (printed + chunk).slice(-MAX_RESULT);
+      });
       proc.stderr?.on("data", keep);
       proc.on("error", (error) => end(false, error.message));
       proc.on("close", (code) => {
-        const last = output.trim().split("\n").at(-1) ?? "";
-        end(code === 0, code === 0 ? last : `exit ${code ?? "signal"}: ${last}`);
+        const result = runResult(program, printed);
+        const last = (result?.text || output).trim().split("\n").at(-1) ?? "";
+        end(code === 0, code === 0 ? last : `exit ${code ?? "signal"}: ${last}`, result);
       });
     });
   }
@@ -371,7 +395,8 @@ export function serve(options: ServeOptions): Promise<Server> {
     agent = { status: "running", at: nowIso(options.now()), detail: null };
     broadcast();
     const [program = "", ...args] = command;
-    const end = await runCommand(program, args);
+    const { result, ...end } = await runCommand(program, args);
+    if (result !== null) storeRun(ctx(), program, result, "sync");
     agent = { status: end.ok ? "finished" : "failed", at: nowIso(options.now()), detail: end.detail };
     storeAgentRun(db, agent);
     await away.check();
@@ -719,6 +744,7 @@ export function serve(options: ServeOptions): Promise<Server> {
     clearInterval(fetchTimer);
     clearInterval(backupTimer);
     clearInterval(awayTimer);
+    clearInterval(settleTimer);
     child?.kill("SIGTERM");
     for (const client of clients) client.end();
     server.closeAllConnections();
@@ -735,6 +761,7 @@ export function serve(options: ServeOptions): Promise<Server> {
       clearInterval(fetchTimer);
       clearInterval(backupTimer);
       clearInterval(awayTimer);
+      clearInterval(settleTimer);
       db.close();
       watch.close();
       reject(error);

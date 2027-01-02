@@ -12,6 +12,7 @@ import * as items from "../src/items.ts";
 import type { Ran, System } from "../src/keys.ts";
 import { plate } from "../src/plate.ts";
 import { type Server, serve } from "../src/serve.ts";
+import { ticketSums } from "../src/usage.ts";
 import * as waits from "../src/waits.ts";
 
 const MIN = 60_000;
@@ -396,6 +397,7 @@ describe("judge", () => {
       "--setting-sources",
       "--no-session-persistence",
       "--system-prompt",
+      "--output-format",
     ]) {
       assert.ok(call.args.includes(flag), flag);
     }
@@ -515,6 +517,33 @@ describe("judge", () => {
     idle += MIN;
     await docket.check();
     assert.equal(judged.length, 1);
+  });
+
+  test("an answer wrapped in Claude Code's result is read, and its tokens count as judge", async () => {
+    const wrapped = (verdicts: object, more: object = {}) => ({
+      type: "result",
+      session_id: "j1",
+      result: JSON.stringify(verdicts),
+      modelUsage: { "claude-haiku-5-5": { inputTokens: 1224, outputTokens: 280, costUSD: 0.0004 } },
+      ...more,
+    });
+    const id = ids().p1 as number;
+    judge = () => ({ code: 0, stdout: JSON.stringify(wrapped({ [id]: { page: false } })), stderr: "" });
+    await away().check();
+    assert.equal(awayState(ctx()).judgeError, null);
+    assert.equal(all<ItemRow>(db, "SELECT * FROM item WHERE away_ping = 0 AND judged_at IS NOT NULL").length > 0, true);
+    const sums = ticketSums(db, "");
+    assert.deepEqual(
+      sums.map((s) => [s.line, s.tokens, s.cost]),
+      [["judge", 1504, 0.0004]],
+    );
+  });
+
+  test("a failed run that prints a result shows its words, not the JSON", async () => {
+    const failed = { type: "result", session_id: "j2", is_error: true, result: "limit reached", modelUsage: {} };
+    judge = () => ({ code: 1, stdout: JSON.stringify(failed), stderr: "" });
+    await away().check();
+    assert.equal(awayState(ctx()).judgeError, "judge exit 1: limit reached");
   });
 
   test("an answer that is not JSON is a failed judge", async () => {
