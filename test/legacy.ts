@@ -12,11 +12,12 @@ import { filesRoot } from "../src/files.ts";
 import { gate, type StopInput } from "../src/gate.ts";
 import { itemByRef } from "../src/items.ts";
 import { LEVELS } from "../src/plate.ts";
-import { type PostToolInput, record } from "../src/record.ts";
+import { record } from "../src/record.ts";
 import { addScript, removeScript, setScript } from "../src/scripts.ts";
 import { serve } from "../src/serve.ts";
 import * as service from "../src/service.ts";
 import { tokenPath } from "../src/token.ts";
+import type { PostToolInput } from "../src/touch.ts";
 import { DocketError } from "../src/util.ts";
 import { addWorkspace, removeWorkspace } from "../src/workspaces.ts";
 
