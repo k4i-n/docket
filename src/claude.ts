@@ -2,13 +2,14 @@ import { closeSync, existsSync, fstatSync, openSync, readdirSync, readSync } fro
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { one, transaction } from "./db.ts";
-import { type Call, store } from "./usage.ts";
+import { type Call, type Label, settle, store } from "./usage.ts";
 
-export type UsageInput = { transcript_path?: unknown };
+export type UsageInput = { transcript_path?: unknown; hook_event_name?: unknown; session_id?: unknown };
 
 type Entry = {
   type?: unknown;
   sessionId?: unknown;
+  agentId?: unknown;
   timestamp?: unknown;
   message?: {
     id?: unknown;
@@ -48,7 +49,7 @@ function callOf(line: string, since: string): Call | null {
   } catch {
     return null;
   }
-  const { message, sessionId, timestamp } = entry;
+  const { message, sessionId, agentId, timestamp } = entry;
   const usage = message?.usage;
   if (entry.type !== "assistant" || !usage) return null;
   if (typeof message.id !== "string" || typeof message.model !== "string") return null;
@@ -57,6 +58,7 @@ function callOf(line: string, since: string): Call | null {
     agent: "claude-code",
     id: message.id,
     session: sessionId,
+    thread: typeof agentId === "string" ? agentId : "",
     at: timestamp,
     model: message.model,
     input: usage.input_tokens ?? 0,
@@ -78,9 +80,7 @@ function transcripts(path: string): string[] {
   return [path, ...nested.map((f) => join(folder, f))];
 }
 
-export function readUsage(db: DatabaseSync, input: UsageInput): void {
-  const path = input.transcript_path;
-  if (typeof path !== "string" || !existsSync(path)) return;
+function readTranscripts(db: DatabaseSync, path: string, now: Date, label: Label | null): void {
   const since = one<{ value: string }>(db, "SELECT value FROM meta WHERE key = 'usage_since'")?.value ?? "";
   for (const file of transcripts(path)) {
     const offset = one<{ offset: number }>(db, "SELECT offset FROM usage_log WHERE path = ?", file)?.offset ?? 0;
@@ -88,8 +88,14 @@ export function readUsage(db: DatabaseSync, input: UsageInput): void {
     if (end === offset) continue;
     const calls = lines.map((l) => callOf(l, since)).filter((c) => c !== null);
     transaction(db, () => {
-      store(db, calls, () => 0);
+      store({ db, now }, calls, () => 0, label);
       db.prepare("INSERT OR REPLACE INTO usage_log(path, offset) VALUES (?, ?)").run(file, end);
     });
   }
+}
+
+export function readUsage(db: DatabaseSync, input: UsageInput, now: Date, label: Label | null = null): void {
+  const path = input.transcript_path;
+  if (typeof path === "string" && existsSync(path)) readTranscripts(db, path, now, label);
+  if (input.hook_event_name === "SessionEnd" && typeof input.session_id === "string") settle(db, input.session_id);
 }
